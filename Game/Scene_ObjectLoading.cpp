@@ -11,8 +11,8 @@ Scene_ObjectLoading::~Scene_ObjectLoading()
 
 void Scene_ObjectLoading::Initialize()
 {
-	GameObject* pGameObject{ new GameObject("Object") };
-	ModelComponent* pModelComponent{ new ModelComponent("../VanaheimEngine/Resources/Meshes/Crap.obj")};
+	GameObject* pGameObject{ new GameObject("Coldwatch Lighting Benchmark") };
+	ModelComponent* pModelComponent{ new ModelComponent("../VanaheimEngine/Resources/Meshes/ColdwatchBenchmark.obj")};
 	pModelComponent->AddMaterial(new Material_Basic());
 	pGameObject->AddComponent(pModelComponent);
 	AddGameObject(pGameObject);
