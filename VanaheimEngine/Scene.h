@@ -22,6 +22,8 @@ class Scene
 		virtual void FixedUpdate(const float timeEachUpdate);
 		virtual void LateUpdate();
 		virtual void Render() const;
+		void EnableShadows(bool enabled) { m_shadowsEnabled = enabled; }
+		HRESULT GetShadowStatus() const { return m_shadowStatus; }
 		HRESULT RenderShadowCasters(ID3D11ShaderResourceView* shadowMap, const DirectX::XMFLOAT4X4& lightMatrix, UINT resolution) const;
 
 		// Add prefabs
@@ -52,6 +54,10 @@ class Scene
 	private:
 		friend class SceneSerializer;
 
+		bool m_shadowsEnabled = false;
+		mutable HRESULT m_shadowStatus = S_FALSE;
+		mutable ID3D11DepthStencilView* m_shadowDepth = nullptr;
+		mutable ID3D11ShaderResourceView* m_shadowView = nullptr;
 		bool m_Cleanup;
 		bool m_IsActive;
 		std::string m_Name;
