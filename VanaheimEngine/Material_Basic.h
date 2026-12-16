@@ -62,6 +62,20 @@ class Material_Basic final : public Material
 		{ return SetPBRTexture("gBaseColorMap", "gUseBaseColorMap", texture); }
 		HRESULT SetMetallicRoughnessMap(ID3D11ShaderResourceView* texture)
 		{ return SetPBRTexture("gMetallicRoughnessMap", "gUseMetallicRoughnessMap", texture); }
+		HRESULT SetAtmosphere(float exposure, float fogDensity, const DirectX::XMFLOAT3& fogColor)
+		{
+			if (!m_pDirectXEffect || !m_pDirectXEffect->IsValid()) return E_UNEXPECTED;
+			if (!(exposure >= 0.0f && exposure <= 100.0f && fogDensity >= 0.0f)) return E_INVALIDARG;
+			auto* e = m_pDirectXEffect->GetVariableByName("gExposure")->AsScalar();
+			auto* f = m_pDirectXEffect->GetVariableByName("gFogDensity")->AsScalar();
+			auto* c = m_pDirectXEffect->GetVariableByName("gFogColor")->AsVector();
+			if (!e->IsValid() || !f->IsValid() || !c->IsValid()) return E_FAIL;
+			float color[4] = {fogColor.x, fogColor.y, fogColor.z, 0.0f};
+			HRESULT hr = e->SetFloat(exposure);
+			if (FAILED(hr)) return hr;
+			hr = f->SetFloat(fogDensity);
+			return FAILED(hr) ? hr : c->SetFloatVector(color);
+		}
 		HRESULT SetLighting(const DirectX::XMFLOAT3& direction, const DirectX::XMFLOAT3& color, float intensity, const DirectX::XMFLOAT3& ambient)
 		{
 			if (!m_pDirectXEffect || !m_pDirectXEffect->IsValid()) return E_UNEXPECTED;
