@@ -17,6 +17,13 @@ jobs:
           & .\Libs\Premake\premake5.exe vs2022
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (!(Test-Path VanaheimEngine.sln)) { throw 'Solution not generated' }
+      - name: Validate mesh lighting shader
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter fxc.exe -Recurse | Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$fxc) { throw 'Windows SDK shader compiler not found' }
+          & $fxc.FullName /nologo /T fx_5_0 /Fo "$env:RUNNER_TEMP\mesh-lighting.fxo" VanaheimEngine/Resources/Shaders/PosCol3D_MeshTest.fx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Compile Release x86
         shell: pwsh
         run: |
