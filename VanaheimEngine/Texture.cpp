@@ -5,6 +5,7 @@
 #include "Graphics.h"
 
 #include <algorithm>
+#include <cctype>
 
 Texture::Texture(const std::string& filePath)
 		: Texture(filePath, false)
@@ -24,7 +25,9 @@ Texture::~Texture()
 void Texture::Initialize(const std::string& filePath)
 {
 	// Reference: https://cpp.hotexamples.com/examples/-/-/LoadFromWICFile/cpp-loadfromwicfile-function-examples.html
-	ID3D11Device* pDevice{ Locator::GetGraphicsService()->GetDevice() };
+	auto* graphics = Locator::GetGraphicsService();
+	if (!graphics || !graphics->GetDevice() || filePath.empty()) return;
+	ID3D11Device* pDevice{ graphics->GetDevice() };
 
 	// ********************
 	// Load Image from File
@@ -32,6 +35,7 @@ void Texture::Initialize(const std::string& filePath)
 	DirectX::TexMetadata info{};
 	DirectX::ScratchImage* pImage{ new DirectX::ScratchImage() };
 	LoadImageFromFile(pImage, info, filePath);
+	if (!pImage->GetImages() || !pImage->GetImageCount()) { DELETE_POINTER(pImage); return; }
 
 	// *****************************
 	// Create a Shader Resource View
@@ -41,11 +45,15 @@ void Texture::Initialize(const std::string& filePath)
 	const DirectX::Image* srcImages{ pImage->GetImages() };
 	size_t nimages{ pImage->GetImageCount() };
 	const DirectX::TexMetadata& metadata{ info };
-	ID3D11ShaderResourceView** ppSRV{ &m_pShaderResourceView };
+	ID3D11ShaderResourceView* newView = nullptr;
+	ID3D11ShaderResourceView** ppSRV{ &newView };
 
 	// Explanation for all parameters in link below
 	// Reference: https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-createshaderresourceview
-	LOG_HRESULT(DirectX::CreateShaderResourceView(pD3DDevice, srcImages, nimages, metadata, ppSRV), "Texture::Initialize", __FILE__, std::to_string(__LINE__));
+	HRESULT hr = DirectX::CreateShaderResourceView(pD3DDevice, srcImages, nimages, metadata, ppSRV);
+	if (SUCCEEDED(hr)) { DELETE_RESOURCE(m_pShaderResourceView); m_pShaderResourceView = newView; m_Path = filePath; }
+	else if (newView) newView->Release();
+	LOG_HRESULT(hr, "Texture::Initialize", __FILE__, std::to_string(__LINE__));
 
 	DELETE_POINTER(pImage);
 }
@@ -54,7 +62,6 @@ void Texture::onNotify(ObserverEvent event)
 {
 	if (event == ObserverEvent::REBUILD_LANDSCAPE)
 	{
-		DELETE_RESOURCE(m_pShaderResourceView);
 		Initialize(m_Path);
 	}
 }
@@ -62,7 +69,9 @@ void Texture::onNotify(ObserverEvent event)
 void Texture::LoadImageFromFile(DirectX::ScratchImage* pImage, DirectX::TexMetadata& info, const std::string& filePath)
 {
 	// Reference: https://cpp.hotexamples.com/examples/-/-/LoadFromWICFile/cpp-loadfromwicfile-function-examples.html
-	std::string extension = filePath.substr(filePath.size() - 4, 4);
+	const auto dot = filePath.find_last_of('.');
+	std::string extension = dot == std::string::npos ? std::string{} : filePath.substr(dot);
+	std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 	std::wstring widePath = std::wstring(filePath.begin(), filePath.end());
 
 	if (extension.find(".dds") != std::string::npos)
