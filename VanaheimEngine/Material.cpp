@@ -19,18 +19,19 @@ Material::Material(const std::string& assetPath, const std::string& name)
 {}
 Material::~Material()
 {
-	if (m_pMat_WorldViewProjVariable) DELETE_RESOURCE_VALID(m_pMat_WorldViewProjVariable);
+	// Effect variables and techniques are borrowed from the owning effect.
+	m_pMat_WorldViewProjVariable = nullptr;
 	DELETE_RESOURCE(m_pSamplerState_Point);
 	DELETE_RESOURCE(m_pSamplerState_Linear);
 	DELETE_RESOURCE(m_pSamplerState_Anisotropic);
-	if (m_pSamplerVariable) DELETE_RESOURCE_VALID(m_pSamplerVariable);
-	if (m_pDefaultTechnique) DELETE_RESOURCE_VALID(m_pDefaultTechnique);
-	if (m_pDirectXEffect) DELETE_RESOURCE_VALID(m_pDirectXEffect);
+	m_pSamplerVariable = nullptr;
+	m_pDefaultTechnique = nullptr;
+	DELETE_RESOURCE(m_pDirectXEffect);
 }
 
 void Material::Initialize(ID3D11Device* pDevice)
 {
-	if (m_IsInitialized)
+	if (m_IsInitialized || !pDevice)
 		return;
 
 	// ********************************
@@ -47,10 +48,7 @@ void Material::Initialize(ID3D11Device* pDevice)
 	// Bind sampler state
 	// ********************************
 	m_pSamplerVariable = m_pDirectXEffect->GetVariableByName("gSamplerState")->AsSampler();
-	if (!m_pDirectXEffect->IsValid())
-	{
-		LOG(ErrorLevel::LOG_FATAL, "Sampler variable not found! \n File: Effect.cpp \n Line: 37;");
-	}
+	// Sampler binding is optional for untextured effects.
 
 	// ********************************
 	// Bind matrix variables
