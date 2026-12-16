@@ -118,6 +118,7 @@ struct Vertex_Input
 	DirectX::XMFLOAT3 InstancePos{};
 	DirectX::XMFLOAT4 InstanceLengthV1{};
 	DirectX::XMFLOAT4 InstanceLengthV2{};
+	DirectX::XMFLOAT3 Normal{ 0.f, 1.f, 0.f };
 
 	bool operator==(const Vertex_Input& v)
 	{
