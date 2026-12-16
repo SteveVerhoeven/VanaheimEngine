@@ -4,6 +4,10 @@ float4x4 gWorld;
 float3 gCameraPosition;
 float gRoughness = 0.65f;
 float gMetallic = 0.0f;
+float3 gSunDirection = float3(-0.45f, 0.8f, -0.35f);
+float3 gSunColor = float3(1.0f, 0.96f, 0.88f);
+float gSunIntensity = 2.5f;
+float3 gAmbientColor = float3(0.15f, 0.15f, 0.15f);
 Texture2D gBaseColorMap;
 Texture2D gNormalMap;
 bool gUseNormalMap = false;
@@ -70,7 +74,7 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
 		float3 perturbed = mapped.x * tangent + mapped.y * b + mapped.z * n;
 		if (dot(perturbed, perturbed) > 1e-8f) n = normalize(perturbed);
 	}
-	float3 light = normalize(float3(-0.45f, 0.8f, -0.35f));
+	float3 light = normalize(gSunDirection);
 	float3 v = normalize(gCameraPosition - input.WorldPosition + float3(0,0.00001f,0));
 	float3 h = normalize(v + light + float3(0,0.00001f,0));
 	float nl = saturate(dot(n, light));
@@ -90,7 +94,7 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
 	float3 fresnel = f0 + (1.0f-f0)*pow(1.0f-vh,5.0f);
 	float3 specular = distribution * geometry * fresnel / max(4.0f*nv*nl,0.001f);
 	float3 diffuse = (1.0f-fresnel)*(1.0f-metal)*base/3.14159265f;
-	return float4(saturate(base*0.15f + (diffuse+specular)*nl*2.5f),1.0f);
+	return float4(saturate(base*gAmbientColor + (diffuse+specular)*nl*gSunColor*gSunIntensity),1.0f);
 }
 
 // ------------------------
