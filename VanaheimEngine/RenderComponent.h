@@ -18,6 +18,7 @@ class RenderComponent final : public Component
 		RenderComponent& operator=(RenderComponent&&) noexcept = delete;
 
 		void Render3DMesh(ID3D11DeviceContext* pDeviceContext, Mesh* p3DMesh, Material* pEffect);
+		HRESULT RenderShadowMesh(ID3D11DeviceContext* context, Mesh* mesh, Material* material);
 		void RenderLine(ID3D11DeviceContext* pDeviceContext, Line* pLine, Material* pEffect);
 
 		void EnableRenderComponent() { m_CanRenderComponent = true; }
