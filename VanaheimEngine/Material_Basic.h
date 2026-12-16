@@ -62,6 +62,28 @@ class Material_Basic final : public Material
 		{ return SetPBRTexture("gBaseColorMap", "gUseBaseColorMap", texture); }
 		HRESULT SetMetallicRoughnessMap(ID3D11ShaderResourceView* texture)
 		{ return SetPBRTexture("gMetallicRoughnessMap", "gUseMetallicRoughnessMap", texture); }
+		// Matrix follows the same row-vector convention as the mesh shader.
+		HRESULT SetShadowMap(ID3D11ShaderResourceView* texture, const DirectX::XMFLOAT4X4& lightViewProjection, UINT resolution, float bias = 0.001f)
+		{
+			if (!m_pDirectXEffect || !m_pDirectXEffect->IsValid()) return E_UNEXPECTED;
+			if (texture && (!resolution || !(bias >= 0.0f))) return E_INVALIDARG;
+			auto* matrix = m_pDirectXEffect->GetVariableByName("gLightViewProjection")->AsMatrix();
+			auto* texel = m_pDirectXEffect->GetVariableByName("gShadowTexelSize")->AsVector();
+			auto* depthBias = m_pDirectXEffect->GetVariableByName("gShadowBias")->AsScalar();
+			if (!matrix->IsValid() || !texel->IsValid() || !depthBias->IsValid()) return E_FAIL;
+			if (!texture) return SetPBRTexture("gShadowMap", "gUseShadowMap", nullptr);
+			float m[16];
+			for (UINT row = 0; row < 4; ++row)
+				for (UINT col = 0; col < 4; ++col) m[row*4+col] = lightViewProjection.m[row][col];
+			float size[4] = {1.0f/resolution, 1.0f/resolution, 0, 0};
+			HRESULT hr = matrix->SetMatrix(m);
+			if (FAILED(hr)) return hr;
+			hr = texel->SetFloatVector(size);
+			if (FAILED(hr)) return hr;
+			hr = depthBias->SetFloat(bias);
+			if (FAILED(hr)) return hr;
+			return SetPBRTexture("gShadowMap", "gUseShadowMap", texture);
+		}
 		HRESULT SetAtmosphere(float exposure, float fogDensity, const DirectX::XMFLOAT3& fogColor)
 		{
 			if (!m_pDirectXEffect || !m_pDirectXEffect->IsValid()) return E_UNEXPECTED;
