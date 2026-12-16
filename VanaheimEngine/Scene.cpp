@@ -93,7 +93,7 @@ void Scene::Render() const
 		if (!m_shadowDepth || !m_shadowView)
 			m_shadowStatus = graphics->CreateShadowDepthResources(resolution, &m_shadowDepth, &m_shadowView);
 		if (SUCCEEDED(m_shadowStatus))
-			m_shadowStatus = Graphics::BuildShadowProjection({0,0,0}, {0.4f,0.8f,-0.4f}, 50.0f, lightMatrix);
+			m_shadowStatus = Graphics::BuildShadowProjection({0,0,0}, {-0.45f,0.8f,-0.35f}, 50.0f, lightMatrix);
 		if (SUCCEEDED(m_shadowStatus))
 		{
 			Graphics::ShadowPass pass(graphics->GetDeviceContext(), m_shadowDepth, resolution);
