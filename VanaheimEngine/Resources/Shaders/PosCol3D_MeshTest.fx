@@ -8,6 +8,19 @@ float3 gSunDirection = float3(-0.45f, 0.8f, -0.35f);
 float3 gSunColor = float3(1.0f, 0.96f, 0.88f);
 float gSunIntensity = 2.5f;
 float gExposure = 1.0f;
+Texture2D gShadowMap;
+float4x4 gLightViewProjection;
+bool gUseShadowMap = false;
+float2 gShadowTexelSize = float2(0.0009765625f, 0.0009765625f);
+float gShadowBias = 0.001f;
+SamplerComparisonState gShadowSampler
+{
+	Filter = COMPARISON_MIN_MAG_LINEAR_MIP_POINT;
+	AddressU = Border;
+	AddressV = Border;
+	BorderColor = float4(1,1,1,1);
+	ComparisonFunc = LESS_EQUAL;
+};
 float gFogDensity = 0.0f;
 float3 gFogColor = float3(0.35f, 0.40f, 0.45f);
 float3 gAmbientColor = float3(0.15f, 0.15f, 0.15f);
@@ -56,6 +69,21 @@ VS_OUTPUT VS(VS_INPUT input)
 // ------------------------
 // Pixel shader
 // ------------------------
+float ShadowVisibility(float3 worldPosition, float nl)
+{
+	if (!gUseShadowMap) return 1.0f;
+	float4 clip = mul(float4(worldPosition,1.0f), gLightViewProjection);
+	if (clip.w <= 0.0f) return 1.0f;
+	float3 p = clip.xyz / clip.w;
+	float2 uv = p.xy * float2(0.5f,-0.5f) + 0.5f;
+	if (any(uv < 0.0f) || any(uv > 1.0f) || p.z < 0.0f || p.z > 1.0f) return 1.0f;
+	float depth = p.z - gShadowBias * (1.0f + 2.0f*(1.0f-nl));
+	float visibility = 0.0f;
+	[unroll] for (int y=-1; y<=1; ++y)
+		[unroll] for (int x=-1; x<=1; ++x)
+			visibility += gShadowMap.SampleCmpLevelZero(gShadowSampler, uv + float2(x,y)*gShadowTexelSize, depth);
+	return visibility / 9.0f;
+}
 float4 PS(VS_OUTPUT input) : SV_TARGET
 {
 	float3 n = normalize(input.Normal + float3(0, 0.00001f, 0));
@@ -97,7 +125,7 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
 	float3 fresnel = f0 + (1.0f-f0)*pow(1.0f-vh,5.0f);
 	float3 specular = distribution * geometry * fresnel / max(4.0f*nv*nl,0.001f);
 	float3 diffuse = (1.0f-fresnel)*(1.0f-metal)*base/3.14159265f;
-	float3 radiance = max(base*gAmbientColor + (diffuse+specular)*nl*gSunColor*gSunIntensity, 0.0f);
+	float3 radiance = max(base*gAmbientColor + (diffuse+specular)*nl*gSunColor*gSunIntensity*ShadowVisibility(input.WorldPosition,nl), 0.0f);
 	float distanceToCamera = length(gCameraPosition - input.WorldPosition);
 	float transmittance = exp(-max(gFogDensity, 0.0f) * distanceToCamera);
 	radiance = lerp(max(gFogColor, 0.0f), radiance, transmittance);
