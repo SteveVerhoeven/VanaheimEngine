@@ -147,3 +147,18 @@ technique11 DefaultTechnique
 		SetPixelShader( CompileShader(ps_5_0, PS()) );
 	}
 }
+
+// Depth-only pass. Bind a shadow DSV with no color target before drawing.
+float4 ShadowVS(VS_INPUT input) : SV_POSITION
+{
+	return mul(mul(float4(input.Position, 1.0f), gWorld), gLightViewProjection);
+}
+technique11 ShadowDepthTechnique
+{
+	pass P0
+	{
+		SetVertexShader(CompileShader(vs_5_0, ShadowVS()));
+		SetGeometryShader(NULL);
+		SetPixelShader(NULL);
+	}
+}
