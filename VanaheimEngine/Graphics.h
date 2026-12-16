@@ -23,6 +23,7 @@ class Graphics final
 				m_context->AddRef();
 				m_context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, m_targets, &m_depth);
 				m_context->RSGetViewports(&m_viewportCount, m_viewports);
+				m_context->OMGetDepthStencilState(&m_depthState, &m_stencilRef);
 				// Unbind pixel shader resources before writing to the shadow texture.
 				ID3D11ShaderResourceView* empty[D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT]{};
 				m_context->PSSetShaderResources(0, D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT, empty);
@@ -38,6 +39,8 @@ class Graphics final
 				if (!m_context) return;
 				m_context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, m_targets, m_depth);
 				m_context->RSSetViewports(m_viewportCount, m_viewports);
+				m_context->OMSetDepthStencilState(m_depthState, m_stencilRef);
+				if (m_depthState) m_depthState->Release();
 				for (auto* target : m_targets) if (target) target->Release();
 				if (m_depth) m_depth->Release();
 				m_context->Release();
@@ -49,6 +52,8 @@ class Graphics final
 			ID3D11DeviceContext* m_context = nullptr;
 			ID3D11RenderTargetView* m_targets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
 			ID3D11DepthStencilView* m_depth = nullptr;
+			ID3D11DepthStencilState* m_depthState = nullptr;
+			UINT m_stencilRef = 0;
 			UINT m_viewportCount = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
 			D3D11_VIEWPORT m_viewports[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
 		};
