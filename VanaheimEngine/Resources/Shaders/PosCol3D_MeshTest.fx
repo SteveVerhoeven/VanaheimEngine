@@ -4,6 +4,7 @@ float4x4 gWorld;
 float3 gCameraPosition;
 float gRoughness = 0.65f;
 float gMetallic = 0.0f;
+bool gUseConcrete = false;
 float3 gSunDirection = float3(-0.45f, 0.8f, -0.35f);
 float3 gSunColor = float3(1.0f, 0.96f, 0.88f);
 float gSunIntensity = 2.5f;
@@ -84,6 +85,22 @@ float ShadowVisibility(float3 worldPosition, float nl)
 			visibility += gShadowMap.SampleCmpLevelZero(gShadowSampler, uv + float2(x,y)*gShadowTexelSize, depth);
 	return visibility / 9.0f;
 }
+float ConcreteNoise(float3 p)
+{
+	float3 cell = floor(p);
+	float3 f = frac(p);
+	f = f*f*(3.0f-2.0f*f);
+	float value = 0.0f;
+	[unroll] for (int z=0;z<2;++z)
+	[unroll] for (int y=0;y<2;++y)
+	[unroll] for (int x=0;x<2;++x)
+	{
+		float3 offset = float3(x,y,z);
+		float3 w = lerp(1.0f-f,f,offset);
+		value += w.x*w.y*w.z*frac(sin(dot(cell+offset,float3(12.9898f,78.233f,37.719f)))*43758.5453f);
+	}
+	return value;
+}
 float4 PS(VS_OUTPUT input) : SV_TARGET
 {
 	float3 n = normalize(input.Normal + float3(0, 0.00001f, 0));
@@ -121,6 +138,16 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
 	float k = (rough + 1.0f) * (rough + 1.0f) / 8.0f;
 	float geometry = (nv / (nv * (1.0f-k)+k)) * (nl / (nl * (1.0f-k)+k));
 	float3 base = gUseBaseColorMap ? gBaseColorMap.Sample(gSamplerState, input.UV).rgb : saturate(input.Color);
+	if (gUseConcrete)
+	{
+		float coarse = ConcreteNoise(input.WorldPosition*0.7f);
+		float grain = ConcreteNoise(input.WorldPosition*18.0f);
+		float stains = smoothstep(0.35f,0.65f,ConcreteNoise(input.WorldPosition*0.19f));
+		base = lerp(float3(0.19f,0.18f,0.16f),float3(0.48f,0.46f,0.41f),coarse);
+		base *= lerp(0.65f,1.0f,stains)*(0.85f+0.3f*grain);
+		rough = clamp(0.78f+0.18f*grain,0.045f,1.0f);
+		metal = 0.0f;
+	}
 	float3 f0 = lerp(float3(0.04f,0.04f,0.04f), base, metal);
 	float3 fresnel = f0 + (1.0f-f0)*pow(1.0f-vh,5.0f);
 	float3 specular = distribution * geometry * fresnel / max(4.0f*nv*nl,0.001f);
