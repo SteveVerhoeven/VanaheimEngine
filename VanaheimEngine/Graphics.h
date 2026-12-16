@@ -12,6 +12,47 @@ class Graphics final
 		Graphics(Graphics&&) = delete;
 		Graphics& operator=(Graphics&&) = delete;
 
+		// Scoped depth pass restores output targets and viewport state on exit.
+		class ShadowPass final
+		{
+		public:
+			ShadowPass(ID3D11DeviceContext* context, ID3D11DepthStencilView* depth, UINT resolution)
+			{
+				if (!context || !depth || !resolution || resolution > 16384) return;
+				m_context = context;
+				m_context->AddRef();
+				m_context->OMGetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, m_targets, &m_depth);
+				m_context->RSGetViewports(&m_viewportCount, m_viewports);
+				// Unbind pixel shader resources before writing to the shadow texture.
+				ID3D11ShaderResourceView* empty[D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT]{};
+				m_context->PSSetShaderResources(0, D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT, empty);
+				m_context->OMSetRenderTargets(0, nullptr, depth);
+				D3D11_VIEWPORT viewport{};
+				viewport.Width = viewport.Height = static_cast<float>(resolution);
+				viewport.MaxDepth = 1.0f;
+				m_context->RSSetViewports(1, &viewport);
+				m_context->ClearDepthStencilView(depth, D3D11_CLEAR_DEPTH, 1.0f, 0);
+			}
+			~ShadowPass()
+			{
+				if (!m_context) return;
+				m_context->OMSetRenderTargets(D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT, m_targets, m_depth);
+				m_context->RSSetViewports(m_viewportCount, m_viewports);
+				for (auto* target : m_targets) if (target) target->Release();
+				if (m_depth) m_depth->Release();
+				m_context->Release();
+			}
+			ShadowPass(const ShadowPass&) = delete;
+			ShadowPass& operator=(const ShadowPass&) = delete;
+			bool IsActive() const { return m_context != nullptr; }
+		private:
+			ID3D11DeviceContext* m_context = nullptr;
+			ID3D11RenderTargetView* m_targets[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
+			ID3D11DepthStencilView* m_depth = nullptr;
+			UINT m_viewportCount = D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE;
+			D3D11_VIEWPORT m_viewports[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{};
+		};
+
 		// Build a directional-light camera around a caller-supplied scene region.
 		static HRESULT BuildShadowProjection(const DirectX::XMFLOAT3& center, const DirectX::XMFLOAT3& towardLight, float radius, DirectX::XMFLOAT4X4& result)
 		{
