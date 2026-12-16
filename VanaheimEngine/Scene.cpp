@@ -2,6 +2,10 @@
 #include "Scene.h"
 
 #include "Material.h"
+#include "Material_Basic.h"
+#include "Graphics.h"
+#include "ModelComponent.h"
+#include "RenderComponent.h"
 #include "Material_GPUInstance.h"
 
 #include "Line.h"
@@ -79,6 +83,37 @@ void Scene::Render() const
 
 	for (GameObject* pObject : m_pGameObjects)
 		pObject->Render();
+}
+
+HRESULT Scene::RenderShadowCasters(ID3D11ShaderResourceView* shadowMap, const DirectX::XMFLOAT4X4& lightMatrix, UINT resolution) const
+{
+	if (!m_IsActive) return S_FALSE;
+	if (!shadowMap || !resolution) return E_INVALIDARG;
+	auto* graphics = Locator::GetGraphicsService();
+	if (!graphics || !graphics->GetDeviceContext()) return E_UNEXPECTED;
+	for (auto* object : m_pGameObjects)
+	{
+		if (!object || object->GetToBeRemoved()) continue;
+		auto* model = object->GetComponent<ModelComponent>();
+		auto* renderer = object->GetComponent<RenderComponent>();
+		if (!model || !renderer || !model->GetMesh()) continue;
+		auto* material = dynamic_cast<Material_Basic*>(model->GetMaterial());
+		if (!material) continue;
+		material->Update(object);
+		// Configure light matrix without binding the depth texture as an SRV during the write pass.
+		auto* effect = material->GetEffect();
+		if (!effect || !effect->IsValid()) return E_UNEXPECTED;
+		auto* matrix = effect->GetVariableByName("gLightViewProjection")->AsMatrix();
+		if (!matrix->IsValid()) return E_FAIL;
+		float values[16];
+		for (UINT row=0; row<4; ++row)
+			for (UINT col=0; col<4; ++col) values[row*4+col] = lightMatrix.m[row][col];
+		HRESULT hr = matrix->SetMatrix(values);
+		if (FAILED(hr)) return hr;
+		hr = renderer->RenderShadowMesh(graphics->GetDeviceContext(), model->GetMesh(), material);
+		if (FAILED(hr)) return hr;
+	}
+	return S_OK;
 }
 
 void Scene::AddEmptyGameObject()
