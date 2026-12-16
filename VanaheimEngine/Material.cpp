@@ -1,5 +1,6 @@
 #include "VanaheimPCH.h"
 #include "Material.h"
+#include <cmath>
 
 #include "GameObject.h"
 
@@ -83,6 +84,22 @@ void Material::Update(GameObject* pParentGameObject)
 
 	DirectX::XMMATRIX wvp{ matrix_world * matrix_view * matrix_projection };
 
+	// Optional world-space normal transform for lit effects.
+	auto* normalMatrix = m_pDirectXEffect->GetVariableByName("gWorldInverseTranspose")->AsMatrix();
+	if (normalMatrix->IsValid())
+	{
+		DirectX::XMVECTOR determinant = DirectX::XMMatrixDeterminant(matrix_world);
+		if (std::abs(DirectX::XMVectorGetX(determinant)) > 1e-8f)
+		{
+			DirectX::XMMATRIX inverseTranspose = DirectX::XMMatrixTranspose(DirectX::XMMatrixInverse(nullptr, matrix_world));
+			normalMatrix->SetMatrix((float*)&inverseTranspose);
+		}
+		else
+		{
+			DirectX::XMMATRIX identity = DirectX::XMMatrixIdentity();
+			normalMatrix->SetMatrix((float*)&identity);
+		}
+	}
 	HRESULT hr{ m_pMat_WorldViewProjVariable->SetMatrix((float*)&wvp) };
 	if (FAILED(hr))
 		LOG_HRESULT(hr, "Material::Update", __FILE__, std::to_string(__LINE__));
