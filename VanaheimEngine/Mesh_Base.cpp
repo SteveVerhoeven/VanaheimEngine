@@ -1,5 +1,6 @@
 #include "VanaheimPCH.h"
 #include "Mesh_Base.h"
+#include <cstddef>
 
 #include "Graphics.h"
 #include "OBJParser.h"
@@ -73,7 +74,7 @@ HRESULT Mesh_Base::CreateVertex_InputLayout(ID3D11Device* pDevice, Material* pMa
 	// ********************************
 	// Explanation for all parameters in link below
 	// Reference: https://docs.microsoft.com/en-us/windows/win32/api/d3d11/ns-d3d11-d3d11_input_element_desc
-	static const uint32_t numElements{ 6 /*4*/};
+	static const uint32_t numElements{ 7 };
 	D3D11_INPUT_ELEMENT_DESC vertexDesc[numElements]{};
 	{
 		/* D3D11_INPUT_ELEMENT_DESC - Parameters */
@@ -147,6 +148,7 @@ HRESULT Mesh_Base::CreateVertex_InputLayout(ID3D11Device* pDevice, Material* pMa
 	// ********************************
 	// Create Input Layout
 	// ********************************
+	vertexDesc[6] = { "NORMAL", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, static_cast<UINT>(offsetof(Vertex_Input, Normal)), D3D11_INPUT_PER_VERTEX_DATA, 0 };
 	D3DX11_PASS_DESC passDesc{};
 	HRESULT hr{ pMaterial->GetTechnique()->GetPassByIndex(0)->GetDesc(&passDesc) };
 	if (FAILED(hr))
