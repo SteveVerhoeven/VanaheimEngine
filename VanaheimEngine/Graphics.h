@@ -12,6 +12,27 @@ class Graphics final
 		Graphics(Graphics&&) = delete;
 		Graphics& operator=(Graphics&&) = delete;
 
+		// Build a directional-light camera around a caller-supplied scene region.
+		static HRESULT BuildShadowProjection(const DirectX::XMFLOAT3& center, const DirectX::XMFLOAT3& towardLight, float radius, DirectX::XMFLOAT4X4& result)
+		{
+			using namespace DirectX;
+			if (!(radius > 0.01f && radius < 1000000.0f)) return E_INVALIDARG;
+			XMVECTOR direction = XMLoadFloat3(&towardLight);
+			float lengthSquared = XMVectorGetX(XMVector3LengthSq(direction));
+			if (!(lengthSquared > 1e-8f && lengthSquared < 1e20f)) return E_INVALIDARG;
+			direction = XMVector3Normalize(direction);
+			XMVECTOR target = XMLoadFloat3(&center);
+			XMVECTOR eye = XMVectorAdd(target, XMVectorScale(direction, radius * 2.0f));
+			XMVECTOR up = XMVectorSet(0,1,0,0);
+			if (XMVectorGetX(XMVector3Dot(direction, up)) > 0.99f ||
+				XMVectorGetX(XMVector3Dot(direction, up)) < -0.99f)
+				up = XMVectorSet(0,0,1,0);
+			XMMATRIX view = XMMatrixLookAtLH(eye, target, up);
+			XMMATRIX projection = XMMatrixOrthographicLH(radius*2.0f, radius*2.0f, radius*0.5f, radius*3.5f);
+			XMStoreFloat4x4(&result, XMMatrixMultiply(view, projection));
+			return S_OK;
+		}
+
 		// Caller owns returned views. Both refer to the same depth texture.
 		HRESULT CreateShadowDepthResources(UINT resolution, ID3D11DepthStencilView** depth, ID3D11ShaderResourceView** shaderView)
 		{
