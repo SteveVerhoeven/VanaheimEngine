@@ -17,6 +17,8 @@ void Scene_ObjectLoading::Initialize()
 	pGameObject->AddComponent(pModelComponent);
 	AddGameObject(pGameObject);
 
+	// Exercise the integrated shadow pipeline in the existing object-loading demo.
+	EnableShadows(true);
 	ActivateScene();
 	Scene::Initialize();
 }
