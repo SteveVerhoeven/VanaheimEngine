@@ -54,6 +54,9 @@ void Material::Initialize(ID3D11Device* pDevice)
 	// Bind matrix variables
 	// ********************************
 	m_pMat_WorldViewProjVariable = BindMatrixVariable("gWorldViewProj");
+	m_WorldBinding = m_pDirectXEffect->GetVariableByName("gWorld")->AsMatrix();
+	m_NormalBinding = m_pDirectXEffect->GetVariableByName("gWorldInverseTranspose")->AsMatrix();
+	m_CameraBinding = m_pDirectXEffect->GetVariableByName("gCameraPosition")->AsVector();
 
 	// ********************************
 	// Create Sampler States
@@ -86,11 +89,11 @@ void Material::Update(GameObject* pParentGameObject)
 
 	DirectX::XMMATRIX wvp{ matrix_world * matrix_view * matrix_projection };
 
-	auto* worldVariable = m_pDirectXEffect->GetVariableByName("gWorld")->AsMatrix();
-	if (worldVariable->IsValid())
+	auto* worldVariable = m_WorldBinding;
+	if (worldVariable && worldVariable->IsValid())
 		worldVariable->SetMatrix((float*)&matrix_world);
-	auto* cameraVariable = m_pDirectXEffect->GetVariableByName("gCameraPosition")->AsVector();
-	if (cameraVariable->IsValid())
+	auto* cameraVariable = m_CameraBinding;
+	if (cameraVariable && cameraVariable->IsValid())
 	{
 		DirectX::XMMATRIX inverseView = DirectX::XMMatrixInverse(nullptr, matrix_view);
 		DirectX::XMFLOAT4 cameraPosition{};
@@ -98,8 +101,8 @@ void Material::Update(GameObject* pParentGameObject)
 		cameraVariable->SetFloatVector(&cameraPosition.x);
 	}
 	// Optional world-space normal transform for lit effects.
-	auto* normalMatrix = m_pDirectXEffect->GetVariableByName("gWorldInverseTranspose")->AsMatrix();
-	if (normalMatrix->IsValid())
+	auto* normalMatrix = m_NormalBinding;
+	if (normalMatrix && normalMatrix->IsValid())
 	{
 		DirectX::XMVECTOR determinant = DirectX::XMMatrixDeterminant(matrix_world);
 		if (std::abs(DirectX::XMVectorGetX(determinant)) > 1e-8f)
