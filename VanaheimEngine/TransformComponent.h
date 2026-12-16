@@ -35,9 +35,9 @@ class TransformComponent final : public Component
 		const DirectX::XMFLOAT3& GetWorldUp() const { return m_WorldUp; }
 		const DirectX::XMFLOAT4X4& GetWorld() const { return m_World; }
 
-		void SetLocalPosition(const DirectX::XMFLOAT3& position) { m_Position = position; }
-		void SetLocalRotation(const DirectX::XMFLOAT4& rotation) { m_Rotation = rotation; }
-		void SetLocalScale(const DirectX::XMFLOAT3& scale) { m_Scale = scale; }
+		void SetLocalPosition(const DirectX::XMFLOAT3& position) { m_Position = position; m_UpdateWorldMatrix = true; }
+		void SetLocalRotation(const DirectX::XMFLOAT4& rotation) { m_Rotation = rotation; m_UpdateWorldMatrix = true; }
+		void SetLocalScale(const DirectX::XMFLOAT3& scale) { m_Scale = scale; m_UpdateWorldMatrix = true; }
 		void SetWorldPosition(const DirectX::XMFLOAT3& position) { m_WorldPosition = position; }
 		void SetWorldRotation(const DirectX::XMFLOAT4& rotation) { m_WorldRotation = rotation; }
 		void SetWorldScale(const DirectX::XMFLOAT3& scale) { m_WorldScale = scale; }
