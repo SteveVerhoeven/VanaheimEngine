@@ -12,7 +12,7 @@ struct VertexCheck
 void OBJParser::LoadOBJModel(const std::string& filePath, std::vector<Vertex_Input>& vBuffer, std::vector<uint32_t>& iBuffer)
 {
 	std::string filePathCopy{ filePath };
-	filePathCopy.append(".vemeta2");
+	filePathCopy.append(".vemeta3");
 
 	if (CheckMeshFileExisting(filePathCopy))
 	{
@@ -28,7 +28,7 @@ void OBJParser::LoadOBJModel(const std::string& filePath, std::vector<Vertex_Inp
 void OBJParser::ConvertOBJtoBIN(const std::string& filePath)
 {
 	std::string filePathCopy{ filePath };
-	const std::string binFilePath{ filePathCopy.append(".vemeta2") };
+	const std::string binFilePath{ filePathCopy.append(".vemeta3") };
 
 	// Load OBJ into buffers (Vertex & Index)
 	std::vector<Vertex_Input> vBuffer{};
@@ -159,6 +159,10 @@ void OBJParser::LoadModel(const std::string& givenName, const std::string& fileP
 			if (!v1 || !v2 || !v3 || v1 > positions.size() || v2 > positions.size() || v3 > positions.size())
 				continue;
 			if (!vt1 || !vt2 || !vt3 || vt1 > UVs.size() || vt2 > UVs.size() || vt3 > UVs.size()) continue;
+			if (!vn1 || !vn2 || !vn3 || vn1 > normals.size() || vn2 > normals.size() || vn3 > normals.size()) continue;
+			vert0.Normal = normals[vn1 - 1];
+			vert1.Normal = normals[vn2 - 1];
+			vert2.Normal = normals[vn3 - 1];
 			vert0.UV = UVs[vt1 - 1];
 			vert1.UV = UVs[vt2 - 1];
 			vert2.UV = UVs[vt3 - 1];
@@ -219,17 +223,17 @@ void OBJParser::checkVertexExists(VertexCheck& vCheck0, VertexCheck& vCheck1, Ve
 {
 	for (size_t i{}; i < vBuffer.size(); ++i)
 	{
-		if (!vCheck0.found && vBuffer[i] == vCheck0.vertexToCheck && vBuffer[i].UV.x == vCheck0.vertexToCheck.UV.x && vBuffer[i].UV.y == vCheck0.vertexToCheck.UV.y)
+		if (!vCheck0.found && vBuffer[i] == vCheck0.vertexToCheck && vBuffer[i].UV.x == vCheck0.vertexToCheck.UV.x && vBuffer[i].UV.y == vCheck0.vertexToCheck.UV.y && vBuffer[i].Normal.x == vCheck0.vertexToCheck.Normal.x && vBuffer[i].Normal.y == vCheck0.vertexToCheck.Normal.y && vBuffer[i].Normal.z == vCheck0.vertexToCheck.Normal.z)
 		{
 			vCheck0.found = true;
 			vCheck0.foundIndex = (int)i;
 		}
-		if (!vCheck1.found && vBuffer[i] == vCheck1.vertexToCheck && vBuffer[i].UV.x == vCheck1.vertexToCheck.UV.x && vBuffer[i].UV.y == vCheck1.vertexToCheck.UV.y)
+		if (!vCheck1.found && vBuffer[i] == vCheck1.vertexToCheck && vBuffer[i].UV.x == vCheck1.vertexToCheck.UV.x && vBuffer[i].UV.y == vCheck1.vertexToCheck.UV.y && vBuffer[i].Normal.x == vCheck1.vertexToCheck.Normal.x && vBuffer[i].Normal.y == vCheck1.vertexToCheck.Normal.y && vBuffer[i].Normal.z == vCheck1.vertexToCheck.Normal.z)
 		{
 			vCheck1.found = true;
 			vCheck1.foundIndex = (int)i;
 		}
-		if (!vCheck2.found && vBuffer[i] == vCheck2.vertexToCheck && vBuffer[i].UV.x == vCheck2.vertexToCheck.UV.x && vBuffer[i].UV.y == vCheck2.vertexToCheck.UV.y)
+		if (!vCheck2.found && vBuffer[i] == vCheck2.vertexToCheck && vBuffer[i].UV.x == vCheck2.vertexToCheck.UV.x && vBuffer[i].UV.y == vCheck2.vertexToCheck.UV.y && vBuffer[i].Normal.x == vCheck2.vertexToCheck.Normal.x && vBuffer[i].Normal.y == vCheck2.vertexToCheck.Normal.y && vBuffer[i].Normal.z == vCheck2.vertexToCheck.Normal.z)
 		{
 			vCheck2.found = true;
 			vCheck2.foundIndex = (int)i;
