@@ -7,6 +7,7 @@ struct VS_INPUT
 {
 	float3 Position : POSITION;
 	float3 Color : COLOR;
+	float3 Normal : NORMAL;
 };
 struct VS_OUTPUT
 {
@@ -22,6 +23,7 @@ VS_OUTPUT VS(VS_INPUT input)
 	VS_OUTPUT output = (VS_OUTPUT)0;
 	output.Position = mul(float4(input.Position, 1.0f), gWorldViewProj);
 	output.Color    = input.Color;
+	output.Normal = input.Normal;
 	
 	return output;
 }
@@ -31,7 +33,10 @@ VS_OUTPUT VS(VS_INPUT input)
 // ------------------------
 float4 PS(VS_OUTPUT input) : SV_TARGET
 {
-	return float4(input.Color, 1.f);
+	float3 n = normalize(input.Normal + float3(0, 0.00001f, 0));
+	float3 light = normalize(float3(-0.45f, 0.8f, -0.35f));
+	float diffuse = saturate(dot(n, light));
+	return float4(input.Color * (0.25f + 0.75f * diffuse), 1.f);
 }
 
 // ------------------------
