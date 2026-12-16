@@ -27,6 +27,8 @@ class Material_Basic final : public Material
 			if (FAILED(hr)) return hr;
 			return enabled->SetBool(texture != nullptr);
 		}
+		HRESULT SetNormalMap(ID3D11ShaderResourceView* texture)
+		{ return SetPBRTexture("gNormalMap", "gUseNormalMap", texture); }
 		HRESULT SetBaseColorMap(ID3D11ShaderResourceView* texture)
 		{ return SetPBRTexture("gBaseColorMap", "gUseBaseColorMap", texture); }
 		HRESULT SetMetallicRoughnessMap(ID3D11ShaderResourceView* texture)
