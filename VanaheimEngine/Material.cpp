@@ -84,6 +84,17 @@ void Material::Update(GameObject* pParentGameObject)
 
 	DirectX::XMMATRIX wvp{ matrix_world * matrix_view * matrix_projection };
 
+	auto* worldVariable = m_pDirectXEffect->GetVariableByName("gWorld")->AsMatrix();
+	if (worldVariable->IsValid())
+		worldVariable->SetMatrix((float*)&matrix_world);
+	auto* cameraVariable = m_pDirectXEffect->GetVariableByName("gCameraPosition")->AsVector();
+	if (cameraVariable->IsValid())
+	{
+		DirectX::XMMATRIX inverseView = DirectX::XMMatrixInverse(nullptr, matrix_view);
+		DirectX::XMFLOAT4 cameraPosition{};
+		DirectX::XMStoreFloat4(&cameraPosition, inverseView.r[3]);
+		cameraVariable->SetFloatVector(&cameraPosition.x);
+	}
 	// Optional world-space normal transform for lit effects.
 	auto* normalMatrix = m_pDirectXEffect->GetVariableByName("gWorldInverseTranspose")->AsMatrix();
 	if (normalMatrix->IsValid())
