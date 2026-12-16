@@ -4,6 +4,11 @@ float4x4 gWorld;
 float3 gCameraPosition;
 float gRoughness = 0.65f;
 float gMetallic = 0.0f;
+Texture2D gBaseColorMap;
+Texture2D gMetallicRoughnessMap;
+bool gUseBaseColorMap = false;
+bool gUseMetallicRoughnessMap = false;
+SamplerState gSamplerState { Filter = ANISOTROPIC; MaxAnisotropy = 8; AddressU = Wrap; AddressV = Wrap; };
 
 // ------------------------
 // Input/Output structs
@@ -11,12 +16,14 @@ float gMetallic = 0.0f;
 struct VS_INPUT
 {
 	float3 Position : POSITION;
+	float2 UV : TEXCOORD0;
 	float3 Color : COLOR;
 	float3 Normal : NORMAL;
 };
 struct VS_OUTPUT
 {
 	float3 WorldPosition : TEXCOORD0;
+	float2 UV : TEXCOORD1;
 	float4 Position : SV_POSITION;			// SV = system variable
 	float3 Color : COLOR;
 	float3 Normal : NORMAL;
@@ -30,6 +37,7 @@ VS_OUTPUT VS(VS_INPUT input)
 	VS_OUTPUT output = (VS_OUTPUT)0;
 	output.Position = mul(float4(input.Position, 1.0f), gWorldViewProj);
 	output.Color    = input.Color;
+	output.UV = input.UV;
 	output.WorldPosition = mul(float4(input.Position, 1.0f), gWorld).xyz;
 	output.Normal = mul(input.Normal, (float3x3)gWorldInverseTranspose);
 	
@@ -49,14 +57,15 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
 	float nv = max(saturate(dot(n, v)), 0.001f);
 	float nh = saturate(dot(n, h));
 	float vh = saturate(dot(v, h));
-	float rough = clamp(gRoughness, 0.045f, 1.0f);
-	float metal = saturate(gMetallic);
+	float2 mr = gUseMetallicRoughnessMap ? gMetallicRoughnessMap.Sample(gSamplerState, input.UV).gb : float2(1.0f, 1.0f);
+	float rough = clamp(gRoughness * mr.x, 0.045f, 1.0f);
+	float metal = saturate(gMetallic * mr.y);
 	float a2 = rough * rough * rough * rough;
 	float d = nh * nh * (a2 - 1.0f) + 1.0f;
 	float distribution = a2 / max(3.14159265f * d * d, 0.000001f);
 	float k = (rough + 1.0f) * (rough + 1.0f) / 8.0f;
 	float geometry = (nv / (nv * (1.0f-k)+k)) * (nl / (nl * (1.0f-k)+k));
-	float3 base = saturate(input.Color);
+	float3 base = gUseBaseColorMap ? gBaseColorMap.Sample(gSamplerState, input.UV).rgb : saturate(input.Color);
 	float3 f0 = lerp(float3(0.04f,0.04f,0.04f), base, metal);
 	float3 fresnel = f0 + (1.0f-f0)*pow(1.0f-vh,5.0f);
 	float3 specular = distribution * geometry * fresnel / max(4.0f*nv*nl,0.001f);
