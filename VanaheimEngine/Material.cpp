@@ -37,9 +37,10 @@ void Material::Initialize(ID3D11Device* pDevice)
 	// Load effect
 	// ********************************
 	m_pDirectXEffect = LoadEffect(pDevice, m_AssetPath);
-	if (!m_pDirectXEffect->IsValid())
+	if (!m_pDirectXEffect || !m_pDirectXEffect->IsValid())
 	{
-		LOG(ErrorLevel::LOG_FATAL, "Effect not loaded! \n File: Effect.cpp \n Line: 30;");
+		LOG(ErrorLevel::LOG_FATAL, "Effect not loaded!");
+		return;
 	}
 
 	// ********************************
@@ -70,9 +71,12 @@ void Material::Initialize(ID3D11Device* pDevice)
 void Material::Update(GameObject* pParentGameObject)
 {
 	using namespace DirectX;
+	if (!m_IsInitialized || !pParentGameObject || !m_pDirectXEffect) return;
 
 	CameraComponent* pCameraComponent{ Locator::GetSceneCameraService() };
 	TransformComponent* pTransformComponent{ pParentGameObject->GetComponent<TransformComponent>() };
+
+	if (!pCameraComponent || !pTransformComponent) return;
 
 	DirectX::XMFLOAT4X4 world{ pTransformComponent->GetWorld() };
 	DirectX::XMFLOAT4X4 view{ pCameraComponent->GetView() };
