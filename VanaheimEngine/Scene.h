@@ -22,6 +22,7 @@ class Scene
 		virtual void FixedUpdate(const float timeEachUpdate);
 		virtual void LateUpdate();
 		virtual void Render() const;
+		HRESULT RenderShadowCasters(ID3D11ShaderResourceView* shadowMap, const DirectX::XMFLOAT4X4& lightMatrix, UINT resolution) const;
 
 		// Add prefabs
 		void AddEmptyGameObject();
