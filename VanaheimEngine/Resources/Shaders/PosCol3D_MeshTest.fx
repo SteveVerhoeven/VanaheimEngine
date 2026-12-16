@@ -7,6 +7,9 @@ float gMetallic = 0.0f;
 float3 gSunDirection = float3(-0.45f, 0.8f, -0.35f);
 float3 gSunColor = float3(1.0f, 0.96f, 0.88f);
 float gSunIntensity = 2.5f;
+float gExposure = 1.0f;
+float gFogDensity = 0.0f;
+float3 gFogColor = float3(0.35f, 0.40f, 0.45f);
 float3 gAmbientColor = float3(0.15f, 0.15f, 0.15f);
 Texture2D gBaseColorMap;
 Texture2D gNormalMap;
@@ -94,7 +97,14 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
 	float3 fresnel = f0 + (1.0f-f0)*pow(1.0f-vh,5.0f);
 	float3 specular = distribution * geometry * fresnel / max(4.0f*nv*nl,0.001f);
 	float3 diffuse = (1.0f-fresnel)*(1.0f-metal)*base/3.14159265f;
-	return float4(saturate(base*gAmbientColor + (diffuse+specular)*nl*gSunColor*gSunIntensity),1.0f);
+	float3 radiance = max(base*gAmbientColor + (diffuse+specular)*nl*gSunColor*gSunIntensity, 0.0f);
+	float distanceToCamera = length(gCameraPosition - input.WorldPosition);
+	float transmittance = exp(-max(gFogDensity, 0.0f) * distanceToCamera);
+	radiance = lerp(max(gFogColor, 0.0f), radiance, transmittance);
+	float3 x = min(radiance * max(gExposure, 0.0f), 10000.0f);
+	// ACES-inspired filmic curve; applied locally until an HDR render target exists.
+	float3 mappedColor = saturate((x*(2.51f*x+0.03f))/(x*(2.43f*x+0.59f)+0.14f));
+	return float4(mappedColor,1.0f);
 }
 
 // ------------------------
