@@ -5,6 +5,8 @@ float3 gCameraPosition;
 float gRoughness = 0.65f;
 float gMetallic = 0.0f;
 Texture2D gBaseColorMap;
+Texture2D gNormalMap;
+bool gUseNormalMap = false;
 Texture2D gMetallicRoughnessMap;
 bool gUseBaseColorMap = false;
 bool gUseMetallicRoughnessMap = false;
@@ -50,6 +52,24 @@ VS_OUTPUT VS(VS_INPUT input)
 float4 PS(VS_OUTPUT input) : SV_TARGET
 {
 	float3 n = normalize(input.Normal + float3(0, 0.00001f, 0));
+	// Derivative-based tangent frame, including mirrored UV handedness.
+	float3 dpdx = ddx(input.WorldPosition);
+	float3 dpdy = ddy(input.WorldPosition);
+	float2 duvdx = ddx(input.UV);
+	float2 duvdy = ddy(input.UV);
+	float det = duvdx.x * duvdy.y - duvdx.y * duvdy.x;
+	float3 tangent = (dpdx * duvdy.y - dpdy * duvdx.y) * (det < 0.0f ? -1.0f : 1.0f);
+	float3 bitangent = (dpdy * duvdx.x - dpdx * duvdy.x) * (det < 0.0f ? -1.0f : 1.0f);
+	tangent -= n * dot(n, tangent);
+	float3 mapped = gNormalMap.Sample(gSamplerState, input.UV).xyz * 2.0f - 1.0f;
+	if (gUseNormalMap && abs(det) > 1e-10f && dot(tangent,tangent) > 1e-12f)
+	{
+		tangent = normalize(tangent);
+		float3 b = cross(n, tangent);
+		b *= dot(b, bitangent) < 0.0f ? -1.0f : 1.0f;
+		float3 perturbed = mapped.x * tangent + mapped.y * b + mapped.z * n;
+		if (dot(perturbed, perturbed) > 1e-8f) n = normalize(perturbed);
+	}
 	float3 light = normalize(float3(-0.45f, 0.8f, -0.35f));
 	float3 v = normalize(gCameraPosition - input.WorldPosition + float3(0,0.00001f,0));
 	float3 h = normalize(v + light + float3(0,0.00001f,0));
