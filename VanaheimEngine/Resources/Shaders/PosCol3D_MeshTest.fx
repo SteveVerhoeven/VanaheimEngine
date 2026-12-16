@@ -132,11 +132,6 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
 	float2 mr = gUseMetallicRoughnessMap ? gMetallicRoughnessMap.Sample(gSamplerState, input.UV).gb : float2(1.0f, 1.0f);
 	float rough = clamp(gRoughness * mr.x, 0.045f, 1.0f);
 	float metal = saturate(gMetallic * mr.y);
-	float a2 = rough * rough * rough * rough;
-	float d = nh * nh * (a2 - 1.0f) + 1.0f;
-	float distribution = a2 / max(3.14159265f * d * d, 0.000001f);
-	float k = (rough + 1.0f) * (rough + 1.0f) / 8.0f;
-	float geometry = (nv / (nv * (1.0f-k)+k)) * (nl / (nl * (1.0f-k)+k));
 	float3 base = gUseBaseColorMap ? gBaseColorMap.Sample(gSamplerState, input.UV).rgb : saturate(input.Color);
 	if (gUseConcrete)
 	{
@@ -148,6 +143,11 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
 		rough = clamp(0.78f+0.18f*grain,0.045f,1.0f);
 		metal = 0.0f;
 	}
+	float a2 = rough * rough * rough * rough;
+	float d = nh * nh * (a2 - 1.0f) + 1.0f;
+	float distribution = a2 / max(3.14159265f * d * d, 0.000001f);
+	float k = (rough + 1.0f) * (rough + 1.0f) / 8.0f;
+	float geometry = (nv / (nv * (1.0f-k)+k)) * (nl / (nl * (1.0f-k)+k));
 	float3 f0 = lerp(float3(0.04f,0.04f,0.04f), base, metal);
 	float3 fresnel = f0 + (1.0f-f0)*pow(1.0f-vh,5.0f);
 	float3 specular = distribution * geometry * fresnel / max(4.0f*nv*nl,0.001f);
