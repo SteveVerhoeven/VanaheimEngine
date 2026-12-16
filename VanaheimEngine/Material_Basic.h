@@ -62,6 +62,25 @@ class Material_Basic final : public Material
 		{ return SetPBRTexture("gBaseColorMap", "gUseBaseColorMap", texture); }
 		HRESULT SetMetallicRoughnessMap(ID3D11ShaderResourceView* texture)
 		{ return SetPBRTexture("gMetallicRoughnessMap", "gUseMetallicRoughnessMap", texture); }
+		HRESULT SetLighting(const DirectX::XMFLOAT3& direction, const DirectX::XMFLOAT3& color, float intensity, const DirectX::XMFLOAT3& ambient)
+		{
+			if (!m_pDirectXEffect || !m_pDirectXEffect->IsValid()) return E_UNEXPECTED;
+			if (!(direction.x*direction.x + direction.y*direction.y + direction.z*direction.z > 1e-8f) || !(intensity >= 0.0f)) return E_INVALIDARG;
+			auto* d = m_pDirectXEffect->GetVariableByName("gSunDirection")->AsVector();
+			auto* c = m_pDirectXEffect->GetVariableByName("gSunColor")->AsVector();
+			auto* a = m_pDirectXEffect->GetVariableByName("gAmbientColor")->AsVector();
+			auto* i = m_pDirectXEffect->GetVariableByName("gSunIntensity")->AsScalar();
+			if (!d->IsValid() || !c->IsValid() || !a->IsValid() || !i->IsValid()) return E_FAIL;
+			float dv[4] = {direction.x,direction.y,direction.z,0};
+			float cv[4] = {color.x,color.y,color.z,0};
+			float av[4] = {ambient.x,ambient.y,ambient.z,0};
+			HRESULT hr = d->SetFloatVector(dv);
+			if (FAILED(hr)) return hr;
+			hr = c->SetFloatVector(cv);
+			if (FAILED(hr)) return hr;
+			hr = a->SetFloatVector(av);
+			return FAILED(hr) ? hr : i->SetFloat(intensity);
+		}
 		HRESULT SetSurfaceProperties(float roughness, float metallic)
 		{
 			if (!m_pDirectXEffect || !m_pDirectXEffect->IsValid()) return E_UNEXPECTED;
