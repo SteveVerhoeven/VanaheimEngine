@@ -12,7 +12,7 @@ struct VertexCheck
 void OBJParser::LoadOBJModel(const std::string& filePath, std::vector<Vertex_Input>& vBuffer, std::vector<uint32_t>& iBuffer)
 {
 	std::string filePathCopy{ filePath };
-	filePathCopy.append(".vemeta");
+	filePathCopy.append(".vemeta2");
 
 	if (CheckMeshFileExisting(filePathCopy))
 	{
@@ -28,7 +28,7 @@ void OBJParser::LoadOBJModel(const std::string& filePath, std::vector<Vertex_Inp
 void OBJParser::ConvertOBJtoBIN(const std::string& filePath)
 {
 	std::string filePathCopy{ filePath };
-	const std::string binFilePath{ filePathCopy.append(".vemeta") };
+	const std::string binFilePath{ filePathCopy.append(".vemeta2") };
 
 	// Load OBJ into buffers (Vertex & Index)
 	std::vector<Vertex_Input> vBuffer{};
@@ -53,13 +53,14 @@ void OBJParser::ReadMeshMetaData(const std::string& filePath, std::vector<Vertex
 	wf.read((char*)&vertexCount, sizeof(size_t));
 
 	// Create a vBuffer and reserver the correct amount
+	if (!wf || vertexCount > 10000000u) return;
 	vBuffer.reserve(vertexCount);
 
 	// Read in all the vertices
 	Vertex_Input vertex{};
 	for (size_t v = 0; v < vertexCount; ++v)
 	{
-		wf.read((char*)&vertex, sizeof(Vertex_Input));
+		if (!wf.read((char*)&vertex, sizeof(Vertex_Input))) { vBuffer.clear(); return; }
 		vBuffer.emplace_back(vertex);
 	}
 
@@ -68,13 +69,14 @@ void OBJParser::ReadMeshMetaData(const std::string& filePath, std::vector<Vertex
 	wf.read((char*)&indexCount, sizeof(size_t));
 
 	// Create a iBuffer and reserver the correct amount
+	if (!wf || indexCount > 30000000u) { vBuffer.clear(); return; }
 	iBuffer.reserve(indexCount);
 
 	// Read in all the indices
 	uint32_t index{};
 	for (size_t i = 0; i < indexCount; ++i)
 	{
-		wf.read((char*)&index, sizeof(uint32_t));
+		if (!wf.read((char*)&index, sizeof(uint32_t)) || index >= vertexCount) { vBuffer.clear(); iBuffer.clear(); return; }
 		iBuffer.emplace_back(index);
 	}
 }
@@ -156,6 +158,10 @@ void OBJParser::LoadModel(const std::string& givenName, const std::string& fileP
 				continue;
 			if (!v1 || !v2 || !v3 || v1 > positions.size() || v2 > positions.size() || v3 > positions.size())
 				continue;
+			if (!vt1 || !vt2 || !vt3 || vt1 > UVs.size() || vt2 > UVs.size() || vt3 > UVs.size()) continue;
+			vert0.UV = UVs[vt1 - 1];
+			vert1.UV = UVs[vt2 - 1];
+			vert2.UV = UVs[vt3 - 1];
 			vCheck1 = VertexCheck{};
 			vCheck2 = VertexCheck{};
 			vCheck3 = VertexCheck{};
@@ -213,17 +219,17 @@ void OBJParser::checkVertexExists(VertexCheck& vCheck0, VertexCheck& vCheck1, Ve
 {
 	for (size_t i{}; i < vBuffer.size(); ++i)
 	{
-		if (!vCheck0.found && vBuffer[i] == vCheck0.vertexToCheck)
+		if (!vCheck0.found && vBuffer[i] == vCheck0.vertexToCheck && vBuffer[i].UV.x == vCheck0.vertexToCheck.UV.x && vBuffer[i].UV.y == vCheck0.vertexToCheck.UV.y)
 		{
 			vCheck0.found = true;
 			vCheck0.foundIndex = (int)i;
 		}
-		if (!vCheck1.found && vBuffer[i] == vCheck1.vertexToCheck)
+		if (!vCheck1.found && vBuffer[i] == vCheck1.vertexToCheck && vBuffer[i].UV.x == vCheck1.vertexToCheck.UV.x && vBuffer[i].UV.y == vCheck1.vertexToCheck.UV.y)
 		{
 			vCheck1.found = true;
 			vCheck1.foundIndex = (int)i;
 		}
-		if (!vCheck2.found && vBuffer[i] == vCheck2.vertexToCheck)
+		if (!vCheck2.found && vBuffer[i] == vCheck2.vertexToCheck && vBuffer[i].UV.x == vCheck2.vertexToCheck.UV.x && vBuffer[i].UV.y == vCheck2.vertexToCheck.UV.y)
 		{
 			vCheck2.found = true;
 			vCheck2.foundIndex = (int)i;
