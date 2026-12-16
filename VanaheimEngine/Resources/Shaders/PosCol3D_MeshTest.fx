@@ -1,4 +1,5 @@
 float4x4 gWorldViewProj : WorldViewProjection;
+float4x4 gWorldInverseTranspose;
 
 // ------------------------
 // Input/Output structs
@@ -23,7 +24,7 @@ VS_OUTPUT VS(VS_INPUT input)
 	VS_OUTPUT output = (VS_OUTPUT)0;
 	output.Position = mul(float4(input.Position, 1.0f), gWorldViewProj);
 	output.Color    = input.Color;
-	output.Normal = input.Normal;
+	output.Normal = mul(input.Normal, (float3x3)gWorldInverseTranspose);
 	
 	return output;
 }
