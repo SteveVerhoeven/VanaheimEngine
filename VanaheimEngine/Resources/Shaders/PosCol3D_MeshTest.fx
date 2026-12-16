@@ -153,10 +153,18 @@ float4 ShadowVS(VS_INPUT input) : SV_POSITION
 {
 	return mul(mul(float4(input.Position, 1.0f), gWorld), gLightViewProjection);
 }
+DepthStencilState ShadowDepthState
+{
+	DepthEnable = TRUE;
+	DepthWriteMask = ALL;
+	DepthFunc = LESS_EQUAL;
+	StencilEnable = FALSE;
+};
 technique11 ShadowDepthTechnique
 {
 	pass P0
 	{
+		SetDepthStencilState(ShadowDepthState, 0);
 		SetVertexShader(CompileShader(vs_5_0, ShadowVS()));
 		SetGeometryShader(NULL);
 		SetPixelShader(NULL);
