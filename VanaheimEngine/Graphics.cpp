@@ -47,8 +47,7 @@ Graphics::~Graphics()
 	DELETE_RESOURCE(m_pDepthStencilBufferGame);
 	DELETE_RESOURCE(m_pDepthStencilBufferCamera);
 	BOOL fullScreenState{ false };
-	m_pSwapChain->GetFullscreenState(&fullScreenState, NULL);
-	if (fullScreenState == (BOOL)true)
+	if (m_pSwapChain && SUCCEEDED(m_pSwapChain->GetFullscreenState(&fullScreenState, NULL)) && fullScreenState)
 		m_pSwapChain->SetFullscreenState(false, NULL);
 	DELETE_RESOURCE(m_pSwapChain);
 	DELETE_RESOURCE(m_pDevice);
@@ -197,7 +196,7 @@ HRESULT Graphics::CreateSwapChain(const int width, const int height)
 	DXGI_SWAP_CHAIN_DESC swapChainDesc{};
 	swapChainDesc.BufferDesc.Width = width;
 	swapChainDesc.BufferDesc.Height = height;
-	swapChainDesc.BufferDesc.RefreshRate.Numerator = 1;
+	swapChainDesc.BufferDesc.RefreshRate.Numerator = 60;
 	swapChainDesc.BufferDesc.RefreshRate.Denominator = 60;
 	swapChainDesc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;	// UNORM = unsigned normalized integer
 	swapChainDesc.BufferDesc.ScanlineOrdering = DXGI_MODE_SCANLINE_ORDER_UNSPECIFIED;
@@ -460,13 +459,13 @@ void Graphics::PresentBackbuffer()
 void Graphics::SetGameRenderTarget()
 {
 	ID3D11ShaderResourceView* pShaderRSV{ NULL };
-	m_pDeviceContext->PSSetShaderResources(0, 0, &pShaderRSV);
+	m_pDeviceContext->PSSetShaderResources(0, 1, &pShaderRSV);
 	m_pDeviceContext->OMSetRenderTargets(1, &m_pRenderTargetView_Game, m_pDepthStencilViewGame);
 }
 void Graphics::SetCameraRenderTarget()
 {
 	ID3D11ShaderResourceView* pShaderRSV{ NULL };
-	m_pDeviceContext->PSSetShaderResources(0, 0, &pShaderRSV);
+	m_pDeviceContext->PSSetShaderResources(0, 1, &pShaderRSV);
 	m_pDeviceContext->OMSetRenderTargets(1, &m_pRenderTargetView_Camera, m_pDepthStencilViewCamera);
 }
 void Graphics::SetMainRenderTarget()
