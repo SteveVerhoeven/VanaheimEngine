@@ -12,6 +12,40 @@ class Graphics final
 		Graphics(Graphics&&) = delete;
 		Graphics& operator=(Graphics&&) = delete;
 
+		// Caller owns returned views. Both refer to the same depth texture.
+		HRESULT CreateShadowDepthResources(UINT resolution, ID3D11DepthStencilView** depth, ID3D11ShaderResourceView** shaderView)
+		{
+			if (!depth || !shaderView) return E_POINTER;
+			*depth = nullptr;
+			*shaderView = nullptr;
+			if (!m_pDevice || resolution == 0 || resolution > 16384) return E_INVALIDARG;
+			D3D11_TEXTURE2D_DESC desc{};
+			desc.Width = desc.Height = resolution;
+			desc.MipLevels = desc.ArraySize = 1;
+			desc.Format = DXGI_FORMAT_R32_TYPELESS;
+			desc.SampleDesc.Count = 1;
+			desc.Usage = D3D11_USAGE_DEFAULT;
+			desc.BindFlags = D3D11_BIND_DEPTH_STENCIL | D3D11_BIND_SHADER_RESOURCE;
+			ID3D11Texture2D* texture = nullptr;
+			HRESULT hr = m_pDevice->CreateTexture2D(&desc, nullptr, &texture);
+			if (FAILED(hr)) return hr;
+			D3D11_DEPTH_STENCIL_VIEW_DESC dsv{};
+			dsv.Format = DXGI_FORMAT_D32_FLOAT;
+			dsv.ViewDimension = D3D11_DSV_DIMENSION_TEXTURE2D;
+			hr = m_pDevice->CreateDepthStencilView(texture, &dsv, depth);
+			if (SUCCEEDED(hr))
+			{
+				D3D11_SHADER_RESOURCE_VIEW_DESC srv{};
+				srv.Format = DXGI_FORMAT_R32_FLOAT;
+				srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
+				srv.Texture2D.MipLevels = 1;
+				hr = m_pDevice->CreateShaderResourceView(texture, &srv, shaderView);
+			}
+			texture->Release();
+			if (FAILED(hr) && *depth) { (*depth)->Release(); *depth = nullptr; }
+			return hr;
+		}
+
 		void ClearBackbuffer();
 		void PresentBackbuffer();
 
