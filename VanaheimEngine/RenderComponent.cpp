@@ -294,3 +294,23 @@ void RenderComponent::RenderInstanced(ID3D11DeviceContext* pDeviceContext, Mater
 //	out << YAML::Key << "RenderComponent" << YAML::Value << m_CanRenderComponent;
 //	out << YAML::EndMap;
 //}
+HRESULT RenderComponent::RenderShadowMesh(ID3D11DeviceContext* context, Mesh* mesh, Material* material)
+{
+	if (!context || !mesh || !material) return E_POINTER;
+	if (!m_CanRenderComponent || mesh->GetAmountInstances() > 0) return S_FALSE;
+	if (!mesh->GetVBuffer() || !mesh->GetIBuffer() || !mesh->GetInputLayout() || !mesh->GetAmountIndices()) return E_INVALIDARG;
+	auto* effect = material->GetEffect();
+	if (!effect || !effect->IsValid()) return E_UNEXPECTED;
+	auto* technique = effect->GetTechniqueByName("ShadowDepthTechnique");
+	if (!technique || !technique->IsValid()) return S_FALSE;
+	auto* pass = technique->GetPassByIndex(0);
+	if (!pass || !pass->IsValid()) return E_FAIL;
+	SetVertexBuffersNormal(context, mesh);
+	SetIndexBuffers(context, mesh);
+	SetInputLayout(context, mesh);
+	SetPrimTopology(context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+	HRESULT hr = pass->Apply(0, context);
+	if (FAILED(hr)) return hr;
+	context->DrawIndexed(mesh->GetAmountIndices(), 0, 0);
+	return S_OK;
+}
