@@ -146,13 +146,19 @@ void OBJParser::LoadModel(const std::string& givenName, const std::string& fileP
 		else if (line.substr(0, 2) == "f ")
 		{
 			std::istringstream s(line.substr(2));
-			unsigned short v1, v2, v3;
-			unsigned short vt1, vt2, vt3;
-			unsigned short vn1, vn2, vn3;
+			uint32_t v1{}, v2{}, v3{};
+			uint32_t vt1{}, vt2{}, vt3{};
+			uint32_t vn1{}, vn2{}, vn3{};
 			char slash{};
-			s >> v1 >> slash >> vt1 >> slash >> vn1
+			if (!(s >> v1 >> slash >> vt1 >> slash >> vn1
 			  >> v2 >> slash >> vt2 >> slash >> vn2
-			  >> v3 >> slash >> vt3 >> slash >> vn3;
+			  >> v3 >> slash >> vt3 >> slash >> vn3))
+				continue;
+			if (!v1 || !v2 || !v3 || v1 > positions.size() || v2 > positions.size() || v3 > positions.size())
+				continue;
+			vCheck1 = VertexCheck{};
+			vCheck2 = VertexCheck{};
+			vCheck3 = VertexCheck{};
 
 			vert0.Position  = DirectX::XMFLOAT3{ positions[--v1] };
 			vert0.Color		= DirectX::XMFLOAT3{ 1.f, 0.f, 0.f };
