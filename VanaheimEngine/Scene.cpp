@@ -24,6 +24,8 @@ Scene::Scene()
 {}
 Scene::~Scene()
 {
+	if (m_shadowDepth) m_shadowDepth->Release();
+	if (m_shadowView) m_shadowView->Release();
 	DELETE_POINTERS(m_pGameObjects, m_pGameObjects.size());
 	if (Locator::GetInputManagerService()->GetQuitGame())
 		DELETE_POINTER(m_pSceneCameraGO);
@@ -81,8 +83,32 @@ void Scene::Render() const
 	if (!m_IsActive)
 		return;
 
-	for (GameObject* pObject : m_pGameObjects)
-		pObject->Render();
+	constexpr UINT resolution = 2048;
+	DirectX::XMFLOAT4X4 lightMatrix{};
+	auto* graphics = Locator::GetGraphicsService();
+	m_shadowStatus = S_FALSE;
+	if (m_shadowsEnabled && graphics && graphics->GetDeviceContext())
+	{
+		m_shadowStatus = S_OK;
+		if (!m_shadowDepth || !m_shadowView)
+			m_shadowStatus = graphics->CreateShadowDepthResources(resolution, &m_shadowDepth, &m_shadowView);
+		if (SUCCEEDED(m_shadowStatus))
+			m_shadowStatus = Graphics::BuildShadowProjection({0,0,0}, {0.4f,0.8f,-0.4f}, 50.0f, lightMatrix);
+		if (SUCCEEDED(m_shadowStatus))
+		{
+			Graphics::ShadowPass pass(graphics->GetDeviceContext(), m_shadowDepth, resolution);
+			m_shadowStatus = pass.IsActive() ? RenderShadowCasters(m_shadowView, lightMatrix, resolution) : E_FAIL;
+		}
+	}
+	for (auto* object : m_pGameObjects)
+	{
+		if (!object) continue;
+		auto* model = object->GetComponent<ModelComponent>();
+		auto* material = model ? dynamic_cast<Material_Basic*>(model->GetMaterial()) : nullptr;
+		if (material)
+			material->SetShadowMap(m_shadowStatus == S_OK ? m_shadowView : nullptr, lightMatrix, resolution);
+		object->Render();
+	}
 }
 
 HRESULT Scene::RenderShadowCasters(ID3D11ShaderResourceView* shadowMap, const DirectX::XMFLOAT4X4& lightMatrix, UINT resolution) const
