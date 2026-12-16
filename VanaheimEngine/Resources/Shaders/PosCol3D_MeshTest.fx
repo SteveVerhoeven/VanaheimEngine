@@ -14,6 +14,7 @@ struct VS_OUTPUT
 {
 	float4 Position : SV_POSITION;			// SV = system variable
 	float3 Color : COLOR;
+	float3 Normal : NORMAL;
 };
 
 // ------------------------
