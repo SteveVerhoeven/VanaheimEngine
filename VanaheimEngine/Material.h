@@ -62,5 +62,9 @@ class Material
 		ID3DX11EffectRasterizerVariable* BindRasterizerStateVariable(const std::string& textureName);
 
 	private:
+		// Borrowed handles, valid for the lifetime of the owning effect.
+		ID3DX11EffectMatrixVariable* m_WorldBinding = nullptr;
+		ID3DX11EffectMatrixVariable* m_NormalBinding = nullptr;
+		ID3DX11EffectVectorVariable* m_CameraBinding = nullptr;
 		void CreateSamplerStates(ID3D11Device* pDevice, const D3D11_FILTER& filter);
 };
