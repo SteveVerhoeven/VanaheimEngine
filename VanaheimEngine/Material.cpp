@@ -225,13 +225,16 @@ ID3DX11EffectRasterizerVariable* Material::BindRasterizerStateVariable(const std
 
 void Material::CreateSamplerStates(ID3D11Device* pDevice, const D3D11_FILTER& filter)
 {
-	D3D11_SAMPLER_DESC samplerDescPoint;
+	D3D11_SAMPLER_DESC samplerDescPoint{};
 	samplerDescPoint.Filter = filter;
 	samplerDescPoint.AddressU = D3D11_TEXTURE_ADDRESS_BORDER;
 	samplerDescPoint.AddressV = D3D11_TEXTURE_ADDRESS_CLAMP;
 	samplerDescPoint.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
 	samplerDescPoint.MipLODBias = 0;
-	samplerDescPoint.MaxAnisotropy = 0;
+	samplerDescPoint.MaxAnisotropy = (filter == D3D11_FILTER_ANISOTROPIC) ? 16u : 1u;
+	samplerDescPoint.ComparisonFunc = D3D11_COMPARISON_NEVER;
+	samplerDescPoint.MinLOD = 0.0f;
+	samplerDescPoint.MaxLOD = D3D11_FLOAT32_MAX;
 
 	const D3D11_SAMPLER_DESC* pSamplerStateDesc{ &samplerDescPoint };
 	ID3D11SamplerState** ppSamplerState{};
