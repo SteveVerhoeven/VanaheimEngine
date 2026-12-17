@@ -26,8 +26,6 @@ Scene::Scene()
 Scene::~Scene()
 {
 	DELETE_POINTERS(m_pGameObjects, m_pGameObjects.size());
-	if (Locator::GetInputManagerService()->GetQuitGame())
-		DELETE_POINTER(m_pSceneCameraGO);
 }
 
 void Scene::Initialize()
@@ -130,14 +128,15 @@ void Scene::AddGameObject(GameObject* pGameObject)
 }
 void Scene::RemoveGameObject(GameObject* pObject)
 {
+	if (!pObject || pObject == m_pSceneCameraGO) return;
 	auto object = std::find(m_pGameObjects.begin(), m_pGameObjects.end(), pObject);
 	if (object != m_pGameObjects.end())
 	{
 		auto distance{ std::distance(m_pGameObjects.begin(), object) };
 		m_pGameObjects.erase(m_pGameObjects.begin() + distance);
+        DELETE_POINTER(pObject);
 	}
 	
-	DELETE_POINTER(pObject);
 }
 GameObject* Scene::GetObjectByName(const std::string& name) const
 {
@@ -175,7 +174,9 @@ void Scene::CreateCamera(const std::string& name, const DirectX::XMFLOAT3& posit
 void Scene::CreateSceneCamera(const std::string& name, const DirectX::XMFLOAT3& position)
 {
 	// Game Object
-	m_pSceneCameraGO = new GameObject(position, {}, {1,1,1}, name);
+	m_navigationCamera.reset(new GameObject(position, {}, {1,1,1}, name));
+    m_pSceneCameraGO = m_navigationCamera.get();
+    m_pSceneCameraGO->SetParentScene(this);
 
 	// Camera
 	CameraComponent* pCameraComponent{ new CameraComponent() };
@@ -253,7 +254,7 @@ void Scene::CleanScene()
 		for (auto it = m_pGameObjects.begin(); it != m_pGameObjects.end(); )
 		{
 			GameObject* pObject = *it;
-			if (pObject->GetToBeRemoved())
+			if (pObject != m_pSceneCameraGO && pObject->GetToBeRemoved())
 			{
 				it = m_pGameObjects.erase(it);
 				DELETE_POINTER(pObject);

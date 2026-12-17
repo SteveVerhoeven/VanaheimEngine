@@ -99,15 +99,15 @@ inline bool GameObject::HasComponent() const
 template<class T>
 inline void GameObject::RemoveComponent()
 {
-	const size_t nbrOfComponents{ m_pComponents.size() };
-	for (size_t i{}; i < nbrOfComponents; ++i)
-	{
-		T* pTComponent = dynamic_cast<T*>(m_pComponents[i]);
-		if (pTComponent)
-			m_pComponents.erase(m_pComponents.begin() + i);
-
-		DELETE_POINTER(pTComponent);
-	}
+    for (auto it = m_pComponents.begin(); it != m_pComponents.end(); ++it)
+    {
+        if (auto* component = dynamic_cast<T*>(*it))
+        {
+            m_pComponents.erase(it);
+            delete component;
+            return;
+        }
+    }
 }
 
 template<class T>

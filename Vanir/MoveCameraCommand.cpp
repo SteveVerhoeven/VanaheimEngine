@@ -25,7 +25,12 @@ void MoveCameraCommand::Move()
 	const DirectX::XMFLOAT3 currentPosition{ pTransformComponent->GetPosition() };
 	const DirectX::XMVECTOR currentPositionVector{ DirectX::XMLoadFloat3(&currentPosition) };
 
-	const float elapsedSec{ Locator::GetTimerService()->GetElapsedTime() };
+	auto* keys = Locator::GetInputManagerService();
+    auto down = [keys](KeyboardButton key) { return keys->IsKeyDown(int(key)); };
+    const bool diagonal = (down(KeyboardButton::W) != down(KeyboardButton::S)) &&
+                          (down(KeyboardButton::A) != down(KeyboardButton::D));
+    const float elapsedSec = (std::min)(.1f, Locator::GetTimerService()->GetElapsedTime()) *
+                             (diagonal ? .70710678f : 1.f);
 
 	bool hasMoved{ false };
 	// ****************************
@@ -70,7 +75,7 @@ void MoveCameraCommand::Move()
 	{
 		Update_Flags flags{};
 		flags |= Update_Flags::VIEW;
-		flags |= Update_Flags::PROJECTION;
+		
 		flags |= Update_Flags::VIEWINVERSE;
 		flags |= Update_Flags::VIEWPROJECTION;
 		flags |= Update_Flags::VIEWPROJECTIONINVERSE;

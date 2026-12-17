@@ -60,6 +60,8 @@ class Scene
 
 	private:
 		friend class SceneSerializer;
+        friend class SceneManager;
+        std::unique_ptr<GameObject> m_navigationCamera;
 
 		LightingSettings m_lighting{};
 		bool m_shadowsEnabled = false;

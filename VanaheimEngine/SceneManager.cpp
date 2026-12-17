@@ -165,8 +165,14 @@ Scene* SceneManager::ReplaceCurrentGameSceneByNewOne()
 	pCurrentScene->DeactivateScene();
 
 	// Set scene camera
-	GameObject* pCameraGameObject{ pCurrentScene->GetSceneCamera() };
-	pNewScene->SetSceneCamera(pCameraGameObject);
+	if (pCurrentScene->m_navigationCamera)
+        pNewScene->m_navigationCamera = std::move(pCurrentScene->m_navigationCamera);
+    else
+        pNewScene->Initialize();
+    GameObject* pCameraGameObject = pNewScene->m_navigationCamera.get();
+    pCameraGameObject->SetParentScene(pNewScene);
+    pNewScene->SetSceneCamera(pCameraGameObject);
+
 	Locator::ProvideRenderCameraService(pCameraGameObject->GetComponent<CameraComponent>());
 
 	// Destroy old active scene

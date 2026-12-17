@@ -38,8 +38,14 @@ void ConsoleUI::FixedUpdate()
     const size_t messagesSize{ messages.size() };
     for (size_t i = 0; i < messagesSize; ++i)
     {
-        AddLog((messages.front()).c_str());
+        AddLog("%s", messages.front().c_str());
         messages.pop();
+    }
+    if (m_Items.Size > 4096)
+    {
+        const int discard = m_Items.Size - 3584;
+        for (int i = 0; i < discard; ++i) free(m_Items[i]);
+        m_Items.erase(m_Items.begin(), m_Items.begin() + discard);
     }
 }
 void ConsoleUI::ShowWindow()

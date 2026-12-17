@@ -12,6 +12,7 @@ void CreateNewSceneCommand::Execute()
 }
 void CreateNewSceneCommand::CreateNewScene()
 {
+	m_pInspectorUI->SetHighlightedGameObject(nullptr);
 	Scene* pScene = Locator::GetSceneManagerService()->ReplaceCurrentGameSceneByNewOne();
 
 	// Set the new scene so that the hierarchy can draw the objects

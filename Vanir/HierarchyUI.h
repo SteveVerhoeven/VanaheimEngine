@@ -25,7 +25,6 @@ class HierarchyUI final : public UI
 
 	private:
 		Scene* m_pScene;
-		size_t m_SelectedGameObject;
 		InspectorUI* m_pInspectorUI;
 
 		void Draw();

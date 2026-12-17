@@ -1,6 +1,7 @@
 #pragma once
 #include "UI.h"
 #include <string>
+class CameraComponent;
 
 class GameObject;
 class InspectorUI final : public UI, public Subject
@@ -19,15 +20,23 @@ class InspectorUI final : public UI, public Subject
 		void FixedUpdate() override;
 		void ShowWindow() override;
 		
-		void SetHighlightedGameObject(GameObject* pGameObject);
+		void RecordTransform();
+        void SetHighlightedGameObject(GameObject* pGameObject);
 		GameObject* GetHighlightedCameraGameobject() const { return m_pGameObject; }
 
 	protected:
 	
 	private:
 		GameObject* m_pGameObject;
+        struct Pose { DirectX::XMFLOAT3 position, angles, scale; };
+        std::vector<Pose> m_undo, m_redo;
+        ImGuiID m_editID = 0;
+        Pose CurrentPose() const;
+        void Restore(bool redo);
 		
-		void Draw();
+		bool CanRemove(void*) const { return false; }
+        bool CanRemove(CameraComponent*) const;
+        void Draw();
 		bool DrawXMFlOAT2Controlls(const std::string& label, float* values, const float columnWidth = 100.f, const float resetValue = 0.f, const float min = 0.f, const float max = 0.f);
 		bool DrawXMFlOAT3Controlls(const std::string& label, float* values, const float columnWidth = 100.f, const float resetValue = 0.f, const float min = 0.f, const float max = 0.f);
 		bool DrawXMINT2Controlls(const std::string& label, int* values, const float columnWidth = 100.f, const int resetValue = 0, const int min = 0.f, const int max = 0.f);
@@ -63,8 +72,9 @@ inline void InspectorUI::DrawSingleComponent(const std::string& name, UIFunction
 		ImGui::PopStyleVar();
 		
 		// Button
-		ImGui::SameLine(contentRegionAvailable.x - lineHeight * 0.5f);
-		if (ImGui::Button("+", ImVec2{ lineHeight, lineHeight }))
+		if (CanRemove(pComponent)) ImGui::SameLine(contentRegionAvailable.x - lineHeight * 1.5f);
+		ImGui::PushID(pComponent);
+		if (CanRemove(pComponent) && ImGui::Button("+", ImVec2{ lineHeight, lineHeight }))
 		{
 			ImGui::OpenPopup("ComponentSettings");
 		}
@@ -78,6 +88,7 @@ inline void InspectorUI::DrawSingleComponent(const std::string& name, UIFunction
 			ImGui::EndPopup();
 		}
 
+		ImGui::PopID();
 		if (open)
 		{
 			uiFunction(pComponent);

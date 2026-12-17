@@ -4,7 +4,7 @@
 #include "Command.h"
 
 SceneCameraMovement::SceneCameraMovement()
-					: m_MouseIsInViewport(nullptr)
+					: m_MouseIsInViewport(false)
 {}
 
 void SceneCameraMovement::Initialize(Scene* /*pParentScene*/)
@@ -26,11 +26,11 @@ void SceneCameraMovement::Update(const float /*elapsedSec*/)
 
 		if (pInputManager->IsKeyDown(int(KeyboardButton::W)))
 			MoveCamera(KeyboardButton::W);
-		else if (pInputManager->IsKeyDown(int(KeyboardButton::S)))
+		if (pInputManager->IsKeyDown(int(KeyboardButton::S)))
 			MoveCamera(KeyboardButton::S);
-		else if (pInputManager->IsKeyDown(int(KeyboardButton::A)))
+		if (pInputManager->IsKeyDown(int(KeyboardButton::A)))
 			MoveCamera(KeyboardButton::A);
-		else if (pInputManager->IsKeyDown(int(KeyboardButton::D)))
+		if (pInputManager->IsKeyDown(int(KeyboardButton::D)))
 			MoveCamera(KeyboardButton::D);
 	}
 }
@@ -40,10 +40,10 @@ void SceneCameraMovement::FixedUpdate(const float /*timeEachUpdate*/)
 void SceneCameraMovement::RotateCamera()
 {
 	Command* pRot{ Locator::GetInputManagerService()->GetCommand(ControllerButton::ButtonLThumbStick) };
-	pRot->Execute();
+	if (pRot) pRot->Execute();
 }
 void SceneCameraMovement::MoveCamera(KeyboardButton kButton)
 {
 	Command* pRot{ Locator::GetInputManagerService()->GetCommand(kButton) };
-	pRot->Execute();
+	if (pRot) pRot->Execute();
 }

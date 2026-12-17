@@ -7,7 +7,6 @@ HierarchyUI::HierarchyUI()
 			: UI("Hierarchy")
 			, m_pScene(nullptr)
 			, m_pInspectorUI(nullptr)
-			, m_SelectedGameObject(INT32_MAX)
 {}
 HierarchyUI::~HierarchyUI()
 {}
@@ -34,7 +33,9 @@ void HierarchyUI::ShowWindow()
 
 void HierarchyUI::Draw()
 {
-	// Displaying all game objects
+	static ImGuiTextFilter filter;
+    filter.Draw("Filter", -60.f);
+    // Displaying all game objects
 	const std::vector<GameObject*>& gameObjects{ Locator::GetSceneManagerService()->GetActiveGameScene()->GetObjects() };
 	const size_t nbrOfGameObjects{ gameObjects.size() };
 	for (size_t i{}; i < nbrOfGameObjects; ++i)
@@ -43,14 +44,14 @@ void HierarchyUI::Draw()
 
 		NameComponent* pNameComponent{ gameObjects[i]->GetComponent<NameComponent>() };
 
-		ImGuiTreeNodeFlags flags{ ((m_SelectedGameObject == i) ? ImGuiTreeNodeFlags_Selected : 0) | ImGuiTreeNodeFlags_OpenOnArrow };
+		if (!pNameComponent || !filter.PassFilter(pNameComponent->GetName().c_str())) continue;
+        ImGuiTreeNodeFlags flags{ ((m_pInspectorUI->GetHighlightedCameraGameobject() == gameObjects[i]) ? ImGuiTreeNodeFlags_Selected : 0) | ImGuiTreeNodeFlags_OpenOnArrow };
 		flags |= ImGuiTreeNodeFlags_SpanAvailWidth;
 		bool opened{ ImGui::TreeNodeEx((void*)(i), flags, "%s", pNameComponent->GetName().c_str()) };
 		
 		// If an item in the hierarchy is clicked then set the selected object and push the pointer to the inspector ui
 		if (ImGui::IsItemClicked())
 		{
-			m_SelectedGameObject = i;
 			m_pInspectorUI->SetHighlightedGameObject(gameObjects[i]);
 		}
 
@@ -62,7 +63,7 @@ void HierarchyUI::Draw()
 		// Right click on empty space in hierarchy
 		if (ImGui::BeginPopupContextItem())
 		{
-			if (ImGui::MenuItem("Destroy Game Object"))
+			if (gameObjects[i] != m_pScene->GetSceneCamera() && ImGui::MenuItem("Destroy Game Object"))
 			{
 				deleteGameObject = true;		// Delay the deletion to prevent code from breaking due to a possible to early delete
 				ImGui::CloseCurrentPopup();
@@ -83,9 +84,8 @@ void HierarchyUI::Draw()
 	}
 
 	// If a click happened in the window then reset the selected object and set the object in the inspector ui to nullptr
-	if (ImGui::IsMouseDown(0) && ImGui::IsWindowHovered())
+	if (ImGui::IsMouseClicked(0) && ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered())
 	{
-		m_SelectedGameObject = INT32_MAX;
 		m_pInspectorUI->SetHighlightedGameObject(nullptr);
 	}
 

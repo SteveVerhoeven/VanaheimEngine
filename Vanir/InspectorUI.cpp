@@ -13,7 +13,46 @@ InspectorUI::~InspectorUI()
 
 void InspectorUI::SetHighlightedGameObject(GameObject* pGameObject)
 {
-	m_pGameObject = pGameObject;
+	if (m_pGameObject == pGameObject) return;
+    m_undo.clear();
+    m_redo.clear();
+    m_editID = 0;
+    m_pGameObject = pGameObject;
+}
+
+bool InspectorUI::CanRemove(CameraComponent* camera) const
+{
+    return !camera->GetIsMainCamera();
+}
+
+InspectorUI::Pose InspectorUI::CurrentPose() const
+{
+    auto* t = m_pGameObject->GetComponent<TransformComponent>();
+    const auto r = t->GetRotation(false);
+    return { t->GetPosition(), { r.x, r.y, r.z }, t->GetScale() };
+}
+
+void InspectorUI::RecordTransform()
+{
+    const auto id = ImGui::GetActiveID();
+    if (id && id == m_editID) return;
+    m_editID = id;
+    if (m_undo.size() >= 64) m_undo.erase(m_undo.begin());
+    m_undo.push_back(CurrentPose());
+    m_redo.clear();
+}
+
+void InspectorUI::Restore(bool redo)
+{
+    auto& from = redo ? m_redo : m_undo;
+    auto& to = redo ? m_undo : m_redo;
+    if (from.empty()) return;
+    to.push_back(CurrentPose());
+    auto* t = m_pGameObject->GetComponent<TransformComponent>();
+    t->Translate(from.back().position);
+    t->Rotate(from.back().angles);
+    t->Scale(from.back().scale);
+    from.pop_back();
 }
 
 void InspectorUI::Initialize(const Vanir& /*vEditor*/)
@@ -40,7 +79,14 @@ void InspectorUI::Draw()
 	if (!m_pGameObject)
 		return;
 
-	DrawComponents();
+	if (m_editID != ImGui::GetActiveID() || ImGui::IsMouseReleased(0)) m_editID = 0;
+    if (m_pGameObject->HasComponent<TransformComponent>())
+    {
+        if (ImGui::SmallButton("Undo transform")) Restore(false);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Redo")) Restore(true);
+    }
+    DrawComponents();
 }
 
 void InspectorUI::DrawComponents()
@@ -85,6 +131,7 @@ void InspectorUI::DrawComponents()
 
 		if (DrawXMFlOAT3Controlls("Position", pos))
 		{
+			RecordTransform();
 			pComponent->Translate(pos[0], pos[1], pos[2]);
 			hasChanged = true;
 		}
@@ -96,16 +143,18 @@ void InspectorUI::DrawComponents()
 							 rotF4.z };
 		if (DrawXMFlOAT3Controlls("Rotation", rotation))
 		{
+			RecordTransform();
 			pComponent->Rotate(rotation[0], rotation[1], rotation[2]);
 			hasChanged = true;
 		}
 
 		/** Scale */
-		const DirectX::XMFLOAT3& scaleF3{ pComponent->GetWorldScale() };
+		const DirectX::XMFLOAT3& scaleF3{ pComponent->GetScale() };
 		float scale[] = { scaleF3.x, scaleF3.y, scaleF3.z };
 
 		if (DrawXMFlOAT3Controlls("Scale", scale, 100.f, 1.f))
 		{
+			RecordTransform();
 			pComponent->Scale({ scale[0], scale[1], scale[2] });
 			hasChanged = true;
 		}
@@ -134,19 +183,18 @@ void InspectorUI::DrawComponents()
 		const float minNearValue{ 0.001f };
 		const float maxNearValue{ farValue - 0.001f };
 		const float minFarValue{ nearValue + 0.001f};
-		const float maxFarValue{ FLT_EPSILON };
+		const float maxFarValue{ 1000000.f };
 		
-		if (ImGui::Checkbox("Main camera", &isMainCamera))
-			pComponent->SetIsMainCamera(isMainCamera);
+		ImGui::TextDisabled(isMainCamera ? "Scene camera" : "Preview camera");
 
 		if (ImGui::DragFloat("Near", &nearValue, 0.05f, minNearValue, maxNearValue))
-			pComponent->SetNear(nearValue);
+			pComponent->SetNear((std::max)(minNearValue, (std::min)(nearValue, maxNearValue)));
 
 		if (ImGui::DragFloat("Far", &farValue, 1.f, minFarValue, maxFarValue))
-			pComponent->SetFar(farValue);
+			pComponent->SetFar((std::max)(minFarValue, (std::min)(farValue, maxFarValue)));
 
-		if (ImGui::DragFloat("FOV", &fovValue, 0.5f, 0.f, 180.f))
-			pComponent->SetFOV(fovValue);
+		if (ImGui::DragFloat("FOV", &fovValue, 0.5f, 1.f, 179.f))
+			pComponent->SetFOV(DirectX::XMConvertToRadians((std::max)(1.f, (std::min)(179.f, fovValue))));
 	});
 	DrawSingleComponent<RenderComponent>("Renderer", [](auto* pComponent)
 	{
@@ -235,7 +283,7 @@ void InspectorUI::AddComponent()
 	if (ImGui::BeginPopup("Add component"))
 	{
 		// TODO: WIP
-		if (ImGui::MenuItem("Camera"))
+		if (!m_pGameObject->HasComponent<CameraComponent>() && ImGui::MenuItem("Camera"))
 		{
 			m_pGameObject->AddComponent(new CameraComponent());
 			ImGui::CloseCurrentPopup();

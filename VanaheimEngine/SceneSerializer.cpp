@@ -743,6 +743,9 @@ void SceneSerializer::DeserializeCameraComponent(const YAML::detail::iterator_va
 		float nearPlane{ cameraComponent["Near"].as<float>() };
 		float farPlane{ cameraComponent["Far"].as<float>() };
 		float FOV{ cameraComponent["FOV"].as<float>() };
+        if (!(nearPlane > 0 && farPlane > nearPlane && std::isfinite(farPlane) &&
+              FOV > 0 && FOV < DirectX::XM_PI))
+            throw std::runtime_error("Invalid camera projection");
 		DirectX::XMFLOAT4X4 view{ cameraComponent["View"].as<DirectX::XMFLOAT4X4>() };
 		DirectX::XMFLOAT4X4 projection{ cameraComponent["Projection"].as<DirectX::XMFLOAT4X4>() };
 		DirectX::XMFLOAT4X4 viewProjection{ cameraComponent["ViewProjection"].as<DirectX::XMFLOAT4X4>() };

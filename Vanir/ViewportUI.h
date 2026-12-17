@@ -23,4 +23,8 @@ class ViewportUI final : public UI
 
 	private:
 		bool m_MouseInWindow;
+        GameObject* m_dragTarget = nullptr;
+        int m_axis = -1;
+        ImVec2 m_unitsPerPixel{};
+        void DrawHandles(ImVec2 origin, ImVec2 size);
 };
