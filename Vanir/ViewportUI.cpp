@@ -3,6 +3,7 @@
 
 #include <Graphics.h>
 #include <Mesh.h>
+#include "MoveCameraCommand.h"
 #include <Window.h>
 #include <Scene.h>
 #include <SceneCameraMovement.h>
@@ -77,9 +78,29 @@ void ViewportUI::ShowWindow()
     }
     ImGui::SameLine();
     m_frame=ImGui::Button("F  Frame");
-    if(ImGui::GetWindowWidth()>630.f){
-        ImGui::SameLine();
-        ImGui::TextDisabled("RMB + WASD  Fly");
+    auto* graphics=Locator::GetGraphicsService();
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(108);
+    ImGui::Combo("##view",&graphics->editorView,"Lit\0Unlit\0Normals\0Roughness\0Metallic\0Depth\0");
+    ImGui::SameLine();
+    if(ImGui::Button("View")) ImGui::OpenPopup("Camera tools");
+    if(ImGui::BeginPopup("Camera tools")){
+        ImGui::Checkbox("Game view  G",&graphics->gameView);
+        ImGui::Checkbox("Ground grid",&m_grid);
+        ImGui::SliderFloat("Fly speed",&MoveCameraCommand::speedFactor,.1f,8.f,"%.1fx");
+        ImGui::TextDisabled("RMB + WASD   Fly   /   Wheel   Dolly");
+        ImGui::TextDisabled("Alt + drag   Orbit selection   /   MMB   Pan");
+        auto* eye=Locator::GetSceneManagerService()->GetActiveGameScene()->GetSceneCamera()->GetComponent<TransformComponent>();
+        for(int i=0;i<4;i++){
+            auto& slot=m_slots[i];
+            ImGui::PushID(i);
+            ImGui::Text("Bookmark %d",i+1);ImGui::SameLine();
+            if(ImGui::SmallButton("Store"))slot={eye->GetPosition(),eye->GetLocalRotationRadians(),true};
+            ImGui::SameLine();ImGui::BeginDisabled(!slot.saved);
+            if(ImGui::SmallButton("Recall")){eye->Translate(slot.position);eye->SetLocalRotation(slot.angles);}
+            ImGui::EndDisabled();ImGui::PopID();
+        }
+        ImGui::EndPopup();
     }
 
     // Docked and floating viewports use the same letterboxed display.
@@ -125,7 +146,9 @@ void ViewportUI::ShowWindow()
 		ImGui::EndDragDropTarget();
 	}
 
-	DrawHandles(imageOrigin,imageSize,ImGui::GetMousePos(),
+    if(!ImGui::IsMouseDown(0))m_axis=-1;
+    Navigate(imageOrigin,imageSize);
+    if(!graphics->gameView && !ImGui::GetIO().KeyAlt) DrawHandles(imageOrigin,imageSize,ImGui::GetMousePos(),
         m_MouseInWindow && ImGui::IsMouseClicked(0) && !ImGui::IsMouseDown(1),
         ImGui::IsMouseDragging(0,1.f),ImGui::IsMouseDown(0));
     if(ImGui::GetFrameCount()==11 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
@@ -181,6 +204,64 @@ void ViewportUI::ShowWindow()
 	ImGui::PopStyleVar();
 }
  
+void ViewportUI::Navigate(ImVec2 origin,ImVec2 size)
+{
+    using namespace DirectX;
+    auto* graphics=Locator::GetGraphicsService();
+    auto* eye=Locator::GetSceneManagerService()->GetActiveGameScene()->GetSceneCamera()->GetComponent<TransformComponent>();
+    auto* camera=Locator::GetSceneCameraService();
+    auto* selected=Locator::GetEditorService()->GetUI<InspectorUI>()->GetHighlightedCameraGameobject();
+    const auto& io=ImGui::GetIO();
+    auto position=XMLoadFloat3(&eye->GetPosition());
+    if(m_MouseInWindow && !io.WantTextInput && !ImGui::IsMouseDown(0) && ImGui::IsKeyPressed(ImGuiKey_G,false))
+        graphics->gameView=!graphics->gameView;
+    if(m_MouseInWindow && m_axis<0){
+        auto& speed=MoveCameraCommand::speedFactor;
+        if(io.MouseWheel!=0){
+            if(ImGui::IsMouseDown(1))speed=(std::max)(.1f,(std::min)(8.f,speed*std::pow(1.25f,io.MouseWheel)));
+            else eye->Translate(XMVectorAdd(position,XMVectorScale(XMLoadFloat3(&eye->GetForward()),speed*io.MouseWheel)));
+        }
+        if(ImGui::IsMouseDragging(2)){
+            auto delta=XMVectorAdd(XMVectorScale(XMLoadFloat3(&eye->GetRight()),-io.MouseDelta.x),
+                                   XMVectorScale(XMLoadFloat3(&eye->GetUp()),io.MouseDelta.y));
+            eye->Translate(XMVectorAdd(position,XMVectorScale(delta,.014f*speed)));
+        }
+        if(selected && io.KeyAlt && ImGui::IsMouseDragging(0)){
+            auto* t=selected->GetComponent<TransformComponent>();
+            auto center=XMLoadFloat3(&t->GetWorldPosition());
+            if(auto* model=selected->GetComponent<ModelComponent>())if(auto* mesh=model->GetMesh())
+                center=XMVector3TransformCoord(XMLoadFloat3(&mesh->Bounds().Center),t->WorldNow());
+            float distance=(std::max)(.15f,XMVectorGetX(XMVector3Length(XMVectorSubtract(position,center))));
+            auto r=eye->GetRotation(false);
+            float pitch=(std::max)(-89.f,(std::min)(89.f,r.x+.25f*io.MouseDelta.y));
+            float yaw=std::remainder(r.y+.25f*io.MouseDelta.x,360.f);
+            eye->Rotate(pitch,yaw,0.f);
+            const auto dir=XMMatrixRotationRollPitchYaw(XMConvertToRadians(pitch),XMConvertToRadians(yaw),0.f);
+            eye->Translate(XMVectorSubtract(center,XMVectorScale(dir.r[2],distance)));
+        }
+        if(ImGui::IsMouseDoubleClicked(0))m_frame=true;
+    }
+    if(!m_grid || graphics->gameView || !camera)return;
+    const auto vp=XMLoadFloat4x4(&camera->GetViewProjection());
+    auto* draw=ImGui::GetWindowDrawList();
+    draw->PushClipRect(origin,{origin.x+size.x,origin.y+size.y},true);
+    auto point=[&](float x,float z,ImVec2& result){
+        XMFLOAT4 clip;XMStoreFloat4(&clip,XMVector4Transform(XMVectorSet(x,.03f,z,1),vp));
+        if(clip.w<.15f || clip.z<0 || clip.z>clip.w)return false;
+        result={origin.x+.5f*size.x*(1+clip.x/clip.w),origin.y+.5f*size.y*(1-clip.y/clip.w)};return true;
+    };
+    float step=std::abs(eye->GetPosition().y)>25.f?5.f:1.f;
+    float x=std::floor(eye->GetPosition().x/step)*step,z=std::floor(eye->GetPosition().z/step)*step;
+    for(int i=-24;i<=24;i++)for(int j=-24;j<24;j++){
+        ImVec2 a,b;
+        const float u=x+float(i)*step,v=z+float(j)*step;
+        if(!point(u,v,a))continue;
+        if(point(u+step,v,b))draw->AddLine(a,b,v==0?IM_COL32(241,86,69,185):IM_COL32(195,210,231,55));
+        if(point(u,v+step,b))draw->AddLine(a,b,u==0?IM_COL32(74,164,255,200):IM_COL32(195,210,231,55));
+    }
+    draw->PopClipRect();
+}
+
 void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool click, bool dragging, bool held)
 {
     using namespace DirectX;

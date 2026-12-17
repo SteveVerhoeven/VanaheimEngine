@@ -30,7 +30,7 @@ void MoveCameraCommand::Move()
     const bool diagonal = (down(KeyboardButton::W) != down(KeyboardButton::S)) &&
                           (down(KeyboardButton::A) != down(KeyboardButton::D));
     const float elapsedSec = (std::min)(.1f, Locator::GetTimerService()->GetElapsedTime()) *
-                             (diagonal ? .70710678f : 1.f);
+                             (diagonal ? .70710678f : 1.f)*speedFactor;
 
 	bool hasMoved{ false };
 	// ****************************

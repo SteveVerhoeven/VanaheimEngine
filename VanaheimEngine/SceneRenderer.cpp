@@ -222,6 +222,7 @@ void SceneRenderer::Render(const std::vector<GameObject*>& objects, const Lighti
             auto* effect=material->GetEffect();
             if(!effect) continue;
             const auto id=graphics->RegisterVisible(object);
+            effect->GetVariableByName("gViewMode")->AsScalar()->SetInt(id && !graphics->gameView?graphics->editorView:0);
             effect->GetVariableByName("gObjectId")->AsScalar()->SetInt(static_cast<int>(id));
             HRESULT hr = material->SetLighting({l.direction[0], l.direction[1], l.direction[2]},
                 {l.color[0], l.color[1], l.color[2]}, l.intensity,

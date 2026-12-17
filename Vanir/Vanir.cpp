@@ -134,9 +134,10 @@ void Vanir::Prerender()
 
     OpenDockSpace();
     auto* inspector=GetUI<InspectorUI>();
+    if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))Locator::GetGraphicsService()->editorView=ImGui::GetFrameCount()==10?2:0;
     if(ImGui::GetFrameCount()==12 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
         inspector->SetHighlightedGameObject(nullptr);
-    Locator::GetGraphicsService()->SetSelection(inspector->GetHighlightedCameraGameobject());
+    Locator::GetGraphicsService()->SetSelection(Locator::GetGraphicsService()->gameView?nullptr:inspector->GetHighlightedCameraGameobject());
 }
 bool Vanir::PreSideCamRender()
 {
@@ -235,7 +236,7 @@ void Vanir::Render()
             const auto point=XMVector3TransformCoord(XMVectorSet(-2.45f,1.14f,-10,1),viewProjection);
             auto* graphics=Locator::GetGraphicsService();
             auto* hit=graphics->Pick(.5f+.5f*XMVectorGetX(point),.5f-.5f*XMVectorGetY(point));
-            const bool valid=hit && hit->Parent() && hit->Parent()->GetComponent<NameComponent>()->GetName()=="Track" && hit->GetComponent<NameComponent>()->GetName()=="Barrier 1" &&
+            const bool valid=SUCCEEDED(graphics->CaptureNormals()) && hit && hit->Parent() && hit->Parent()->GetComponent<NameComponent>()->GetName()=="Track" && hit->GetComponent<NameComponent>()->GetName()=="Barrier 1" &&
                 !graphics->Pick(-.1f,.5f) && !graphics->Pick(1.f,.5f);
             std::ofstream(valid?"smoke-pick.txt":"smoke-errors.txt",std::ios::app)<<"Projected barrier pick: "<<valid<<std::endl;
             if(valid) GetUI<InspectorUI>()->SetHighlightedGameObject(hit);

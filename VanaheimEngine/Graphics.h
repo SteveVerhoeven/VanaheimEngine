@@ -139,9 +139,12 @@ class Graphics final : public FrameBackend
 		
 		void SetMainRenderTarget() override;
 		void SetGameRenderTarget() override;
+        int editorView=0;
+        bool gameView=false;
         void SetSelection(GameObject* object) { m_selection=object; }
         unsigned RegisterVisible(GameObject* object);
         GameObject* Pick(float u,float v);
+        HRESULT CaptureNormals() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-normals.bmp"); }
         HRESULT CaptureSelection() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-selection.bmp"); }
 		void SetCameraRenderTarget() override;
 

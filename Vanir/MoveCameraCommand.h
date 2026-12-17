@@ -17,7 +17,8 @@ class MoveCameraCommand final : public Command
 	public:
 		MoveCameraCommand(const MoveDirection_Flags& moveDirs);
 
-		void Execute() override;
+		inline static float speedFactor=1.f;
+        void Execute() override;
 
 	private:
 		MoveDirection_Flags m_MoveDirection;

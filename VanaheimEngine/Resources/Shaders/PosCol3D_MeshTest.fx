@@ -166,6 +166,7 @@ float3 BRDF(float3 n,float3 v,float3 light,float3 base,float rough,float metal)
 	return (diffuse+specular)*nl;
 }
 uint gObjectId=0;
+int gViewMode=0;
 float4 PS(VS_OUTPUT input,out uint objectId : SV_Target1) : SV_Target0
 {
     objectId=gObjectId;
@@ -269,6 +270,11 @@ float4 PS(VS_OUTPUT input,out uint objectId : SV_Target1) : SV_Target0
 	float distanceToCamera = length(gCameraPosition - input.WorldPosition);
 	float transmittance = exp(-max(gFogDensity, 0.0f) * distanceToCamera);
 	radiance = lerp(max(gFogColor, 0.0f), radiance, transmittance);
+    if(gViewMode==1) radiance=base;
+    if(gViewMode==2) radiance=.5+.5*n;
+    if(gViewMode==3) radiance=rough.xxx;
+    if(gViewMode==4) radiance=metal.xxx;
+    if(gViewMode==5) radiance=saturate(rcp(max(input.Position.w,.00001f))/80.0f).xxx;
 	// Linear scene radiance; exposure and filmic curve belong to the HDR composite.
 	return float4(min(radiance * max(gExposure, 0.0f), 10000.0f),1.0f+min(60000.0f,rcp(max(input.Position.w,.00001f))));
 }
