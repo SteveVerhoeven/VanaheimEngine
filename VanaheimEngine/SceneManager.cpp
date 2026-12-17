@@ -78,6 +78,9 @@ void SceneManager::Render(Application& vEditor)
 	
 	SetSceneCameraAsMain();
 	m_pGraphics->SetGameRenderTarget();		// Set the render target for the viewport in the UI
+	// Shadow depth is camera-independent; generate once, then reuse for both views.
+	for (auto* scene : m_pMenuScenes) scene->PrepareRender();
+	for (auto* scene : m_pGameScenes) scene->PrepareRender();
 	for (Scene* pScene : m_pMenuScenes)
 		pScene->Render();
 	
@@ -90,6 +93,7 @@ void SceneManager::Render(Application& vEditor)
 	LOG_HRESULT(hr, "SceneManager::ResolveGame", __FILE__, std::to_string(__LINE__));
 	if (vEditor.PreSideCamRender())
 	{
+		Locator::GetResourceManagerService()->ResetInstancedMeshes();
 		m_pGraphics->SetCameraRenderTarget();	// Set the render target for the camera viewport in the UI
 		for (Scene* pScene : m_pMenuScenes)
 			pScene->Render();

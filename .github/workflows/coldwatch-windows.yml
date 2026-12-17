@@ -62,6 +62,7 @@ jobs:
             if (!$proc.WaitForExit(120000)) { throw 'Editor smoke timed out after 120 seconds' }
             if ($proc.ExitCode -ne 0) { throw "Editor smoke exit code $($proc.ExitCode)" }
             if (!(Test-Path "$dir/smoke-result.txt")) { throw 'No runtime result' }
+            if (!(Test-Path "$dir/smoke-scene.bmp")) { throw 'No scene capture' }
             Get-Content "$dir/smoke-result.txt"
             if (Test-Path "$dir/smoke-errors.txt") {
               Get-Content "$dir/smoke-errors.txt"
@@ -76,7 +77,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: runtime-diagnostics
-          path: dist/Vanaheim/Vanir/smoke-*.txt
+          path: |
+            dist/Vanaheim/Vanir/smoke-*.txt
+            dist/Vanaheim/Vanir/smoke-scene.bmp
           if-no-files-found: ignore
       - name: Upload validated Windows package
         uses: actions/upload-artifact@v4

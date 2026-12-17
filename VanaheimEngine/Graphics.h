@@ -115,6 +115,11 @@ class Graphics final
 
 		bool IsReady() const { return SUCCEEDED(m_initializeStatus); }
 		HRESULT ValidateGameTarget() const;
+		void RecordDraw(UINT indexCount, UINT instances = 1) { ++m_drawCalls; m_submittedIndices += static_cast<unsigned long long>(indexCount) * instances; }
+		unsigned int GetDrawCalls() const { return m_drawCalls; }
+		unsigned long long GetSubmittedIndices() const { return m_submittedIndices; }
+		HRESULT GetLastPresentStatus() const { return m_presentStatus; }
+		float GetGpuMilliseconds() const { return m_gpuMilliseconds; }
 		HRESULT ResolveGame(float exposure);
 		HRESULT ResolveCamera(float exposure);
 		void ClearBackbuffer();
@@ -143,7 +148,23 @@ class Graphics final
 
 	protected:
 	private:
+		struct GpuTimerSlot
+		{
+			ID3D11Query* disjoint = nullptr;
+			ID3D11Query* begin = nullptr;
+			ID3D11Query* end = nullptr;
+			bool pending = false;
+		};
+		GpuTimerSlot m_gpuTimers[3]{};
+		int m_activeGpuTimer = -1;
+		float m_gpuMilliseconds = -1.0f;
+		void InitializeGpuTimers();
+		void BeginGpuTimer();
+		void EndGpuTimer();
 		HRESULT m_initializeStatus = E_FAIL;
+		HRESULT m_presentStatus = S_FALSE;
+		unsigned int m_drawCalls = 0;
+		unsigned long long m_submittedIndices = 0;
 		HWND m_Window;
 
 		ID3D11Device* m_pDevice;

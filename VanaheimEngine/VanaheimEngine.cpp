@@ -98,9 +98,13 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
 			const HRESULT hr = m_pGraphics->ValidateGameTarget();
 			std::ofstream report("smoke-result.txt");
 			report << "frames=" << frames << "\nreadback=" << std::hex << hr
-				<< "\nshadow=" << (scene ? scene->GetShadowStatus() : E_FAIL) << '\n';
+				<< "\nshadow=" << (scene ? scene->GetShadowStatus() : E_FAIL)
+				<< "\nshadowDraws=" << std::dec << (scene ? scene->GetShadowDraws() : 0)
+				<< "\nindexedDraws=" << m_pGraphics->GetDrawCalls()
+				<< "\nsubmittedIndices=" << m_pGraphics->GetSubmittedIndices()
+				<< "\npresent=" << std::hex << m_pGraphics->GetLastPresentStatus() << '\n';
 			m_pInputManager->QuitGame();
-			return scene && scene->GetShadowStatus() == S_OK && SUCCEEDED(hr) && report.good() ? 0 : 3;
+			return scene && scene->GetShadowStatus() == S_OK && scene->GetShadowDraws() > 0 && m_pGraphics->GetDrawCalls() > scene->GetShadowDraws() && SUCCEEDED(hr) && report.good() ? 0 : 3;
 		}
 	}
 

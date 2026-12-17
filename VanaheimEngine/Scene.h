@@ -1,5 +1,7 @@
 #pragma once
 #include "LightingSettings.h"
+#include <memory>
+class SceneRenderer;
 
 class Mesh;
 class Line;
@@ -27,8 +29,9 @@ class Scene
 		bool AreShadowsEnabled() const { return m_shadowsEnabled; }
 		const LightingSettings& GetLighting() const { return m_lighting; }
 		void SetLighting(const LightingSettings& settings) { m_lighting = settings; }
-		HRESULT GetShadowStatus() const { return m_shadowStatus; }
-		HRESULT RenderShadowCasters(ID3D11ShaderResourceView* shadowMap, const DirectX::XMFLOAT4X4& lightMatrix, UINT resolution) const;
+		void PrepareRender();
+		HRESULT GetShadowStatus() const;
+		unsigned int GetShadowDraws() const;
 
 		// Add prefabs
 		void AddEmptyGameObject();
@@ -60,9 +63,7 @@ class Scene
 
 		LightingSettings m_lighting{};
 		bool m_shadowsEnabled = false;
-		mutable HRESULT m_shadowStatus = S_FALSE;
-		mutable ID3D11DepthStencilView* m_shadowDepth = nullptr;
-		mutable ID3D11ShaderResourceView* m_shadowView = nullptr;
+		std::unique_ptr<SceneRenderer> m_renderer;
 		bool m_Cleanup;
 		bool m_IsActive;
 		std::string m_Name;

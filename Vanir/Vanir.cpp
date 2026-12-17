@@ -151,7 +151,7 @@ void Vanir::Render()
     if (ImGui::Begin("Lighting and diagnostics"))
     {
         const float fps = ImGui::GetIO().Framerate;
-        ImGui::Text("CPU frame average: %.2f ms (%.1f FPS)", fps > 0.0f ? 1000.0f / fps : 0.0f, fps);
+        ImGui::Text("Frame interval average: %.2f ms (%.1f FPS)", fps > 0.0f ? 1000.0f / fps : 0.0f, fps);
         auto* scene = Locator::GetSceneManagerService()->GetActiveGameScene();
         if (scene)
         {
@@ -166,6 +166,14 @@ void Vanir::Render()
             bool shadows = scene->AreShadowsEnabled();
             if (ImGui::Checkbox("Directional shadows", &shadows)) scene->EnableShadows(shadows);
             ImGui::Text("Shadow pass: %s", scene->GetShadowStatus() == S_OK ? "OK" : (shadows ? "Not ready / failed" : "Disabled"));
+            ImGui::Text("Shadow draws: %u", scene->GetShadowDraws());
+            auto* graphics = Locator::GetGraphicsService();
+            if (graphics->GetGpuMilliseconds() >= 0.0f)
+                ImGui::Text("GPU render time (delayed): %.2f ms", graphics->GetGpuMilliseconds());
+            else ImGui::TextUnformatted("GPU timing: unavailable / pending");
+            ImGui::Text("Indexed scene draws: %u", graphics->GetDrawCalls());
+            ImGui::Text("Submitted indices: %llu", graphics->GetSubmittedIndices());
+            ImGui::Text("Last present: 0x%08lX", static_cast<unsigned long>(graphics->GetLastPresentStatus()));
             ImGui::TextUnformatted("DX11 | HDR scene + filmic composite");
         }
     }

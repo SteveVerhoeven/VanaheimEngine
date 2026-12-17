@@ -29,12 +29,19 @@ Graphics::Graphics(HWND hWnd, const int width, const int height)
 	m_initializeStatus = InitializeDirectX(width, height);
 	if (FAILED(m_initializeStatus))
 		LOG_HRESULT(m_initializeStatus, "Graphics::InitializeDirectX", __FILE__, std::to_string(__LINE__));
+	else InitializeGpuTimers();
 }
 Graphics::Graphics(Window* pWindow)
 		 : Graphics(pWindow->GetWindowHandle(), pWindow->GetWindowWidth(), pWindow->GetWindowHeight())
 {}
 Graphics::~Graphics()
 {
+	for (auto& slot : m_gpuTimers)
+	{
+		DELETE_RESOURCE(slot.disjoint);
+		DELETE_RESOURCE(slot.begin);
+		DELETE_RESOURCE(slot.end);
+	}
 	DELETE_RESOURCE(m_composite);
 	DELETE_RESOURCE(m_hdrGame.render);
 	DELETE_RESOURCE(m_hdrGame.sample);
@@ -460,6 +467,9 @@ HRESULT Graphics::CreateShaderResourceView_Camera()
 
 void Graphics::ClearBackbuffer()
 {
+	m_drawCalls = 0;
+	m_submittedIndices = 0;
+	BeginGpuTimer();
 	m_pDeviceContext->ClearRenderTargetView(m_pRenderTargetView_Main, reinterpret_cast<const float*>(&DirectX::Colors::Black));
 	m_pDeviceContext->ClearRenderTargetView(m_hdrGame.render, reinterpret_cast<const float*>(&DirectX::Colors::Black));
 	m_pDeviceContext->ClearRenderTargetView(m_hdrCamera.render, reinterpret_cast<const float*>(&DirectX::Colors::Black));
@@ -470,7 +480,8 @@ void Graphics::ClearBackbuffer()
 }
 void Graphics::PresentBackbuffer()
 {
-	m_pSwapChain->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
+	EndGpuTimer();
+	m_presentStatus = m_pSwapChain->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
 }
 
 void Graphics::SetGameRenderTarget()
@@ -508,15 +519,37 @@ HRESULT Graphics::ValidateGameTarget() const
 	if (SUCCEEDED(hr))
 	{
 		unsigned int litPixels = 0;
+		BITMAPFILEHEADER file{};
+		BITMAPINFOHEADER info{};
+		file.bfType = 0x4D42;
+		file.bfOffBits = sizeof(file) + sizeof(info);
+		file.bfSize = file.bfOffBits + desc.Width * desc.Height * 4;
+		info.biSize = sizeof(info);
+		info.biWidth = static_cast<LONG>(desc.Width);
+		info.biHeight = -static_cast<LONG>(desc.Height);
+		info.biPlanes = 1;
+		info.biBitCount = 32;
+		info.biCompression = BI_RGB;
+		std::ofstream image("smoke-scene.bmp", std::ios::binary);
+		image.write(reinterpret_cast<const char*>(&file), sizeof(file));
+		image.write(reinterpret_cast<const char*>(&info), sizeof(info));
+		std::vector<unsigned char> bgra(desc.Width * 4);
 		for (UINT y = 0; y < desc.Height; ++y)
 		{
 			const auto* row = static_cast<const unsigned char*>(mapped.pData) + y * mapped.RowPitch;
 			for (UINT x = 0; x < desc.Width; ++x)
+			{
 				if (row[4*x] > 4 || row[4*x+1] > 4 || row[4*x+2] > 4) ++litPixels;
+				bgra[4*x] = row[4*x+2];
+				bgra[4*x+1] = row[4*x+1];
+				bgra[4*x+2] = row[4*x];
+				bgra[4*x+3] = 255;
+			}
+			image.write(reinterpret_cast<const char*>(bgra.data()), bgra.size());
 		}
 		m_pDeviceContext->Unmap(staging, 0);
 		// Prove that the scene target is not just the black clear color.
-		if (litPixels < 100) hr = E_FAIL;
+		if (litPixels < 100 || !image.good()) hr = E_FAIL;
 	}
 	staging->Release();
 	return FAILED(hr) ? hr : m_pDevice->GetDeviceRemovedReason();
@@ -587,4 +620,62 @@ HRESULT Graphics::ResolveGame(float exposure)
 HRESULT Graphics::ResolveCamera(float exposure)
 {
     return ResolveHdr(m_hdrCamera, m_pRenderTargetView_Camera, exposure);
+}
+
+// Delayed query ring: never waits or flushes for timing results.
+void Graphics::InitializeGpuTimers()
+{
+    D3D11_QUERY_DESC query{};
+    for (auto& slot : m_gpuTimers)
+    {
+        query.Query = D3D11_QUERY_TIMESTAMP_DISJOINT;
+        HRESULT hr = m_pDevice->CreateQuery(&query, &slot.disjoint);
+        query.Query = D3D11_QUERY_TIMESTAMP;
+        if (SUCCEEDED(hr)) hr = m_pDevice->CreateQuery(&query, &slot.begin);
+        if (SUCCEEDED(hr)) hr = m_pDevice->CreateQuery(&query, &slot.end);
+        if (FAILED(hr))
+        {
+            DELETE_RESOURCE(slot.disjoint);
+            DELETE_RESOURCE(slot.begin);
+            DELETE_RESOURCE(slot.end);
+        }
+    }
+}
+void Graphics::BeginGpuTimer()
+{
+    m_activeGpuTimer = -1;
+    for (int i = 0; i < 3; ++i)
+    {
+        auto& slot = m_gpuTimers[i];
+        if (!slot.disjoint || !slot.pending) continue;
+        D3D11_QUERY_DATA_TIMESTAMP_DISJOINT timing{};
+        UINT64 start = 0, end = 0;
+        const UINT flags = D3D11_ASYNC_GETDATA_DONOTFLUSH;
+        const HRESULT hr = m_pDeviceContext->GetData(slot.disjoint, &timing, sizeof(timing), flags);
+        if (hr == S_FALSE) continue;
+        if (FAILED(hr)) { slot.pending = false; continue; }
+        if (m_pDeviceContext->GetData(slot.begin, &start, sizeof(start), flags) != S_OK ||
+            m_pDeviceContext->GetData(slot.end, &end, sizeof(end), flags) != S_OK) continue;
+        if (!timing.Disjoint && timing.Frequency && end >= start)
+            m_gpuMilliseconds = static_cast<float>(1000.0 * static_cast<double>(end-start) / static_cast<double>(timing.Frequency));
+        slot.pending = false;
+    }
+    for (int i = 0; i < 3; ++i)
+    {
+        auto& slot = m_gpuTimers[i];
+        if (!slot.disjoint || slot.pending) continue;
+        m_pDeviceContext->Begin(slot.disjoint);
+        m_pDeviceContext->End(slot.begin);
+        m_activeGpuTimer = i;
+        break;
+    }
+}
+void Graphics::EndGpuTimer()
+{
+    if (m_activeGpuTimer < 0) return;
+    auto& slot = m_gpuTimers[m_activeGpuTimer];
+    m_pDeviceContext->End(slot.end);
+    m_pDeviceContext->End(slot.disjoint);
+    slot.pending = true;
+    m_activeGpuTimer = -1;
 }

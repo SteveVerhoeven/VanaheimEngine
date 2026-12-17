@@ -27,3 +27,7 @@ Before promoting changes: review dependency direction, ownership and lifecycle, 
 ## Known audit work
 
 Review effect variable ownership, repeated shader lookups, transform invalidation, material/scene coupling, and GPU resource lifetime. This document states design goals; it does not certify existing compliance.
+
+## v0.2.0 renderer implementation
+
+Scene owns objects and API-neutral LightingSettings; SceneRenderer owns the current directional shadow map and prepares it once per frame. SceneManager sequences shadow preparation, scene camera rendering, HDR composition, optional secondary camera, and editor presentation. Graphics owns the DX11 device, swap chain, HDR/LDR targets, composite and asynchronous timestamp queries. Materials bind surface values and texture resources (sRGB base color, linear data). Existing model and render components remain; they still expose DX11 types, so this is a staged backend boundary, not a fully backend-independent RHI. No DX12 switch is included.

@@ -243,7 +243,7 @@ void RenderComponent::RenderNormal(ID3D11DeviceContext* pDeviceContext, Material
 	for (UINT p{}; p < techDesc.Passes; ++p)
 	{
 		// COMMENT HERE
-		pTechnique->GetPassByIndex(p)->Apply(0, pDeviceContext);
+		if (FAILED(pTechnique->GetPassByIndex(p)->Apply(0, pDeviceContext))) continue;
 
 		// ****************************************
 		// Set up the DrawIndexed function
@@ -256,6 +256,7 @@ void RenderComponent::RenderNormal(ID3D11DeviceContext* pDeviceContext, Material
 		// Explanation for all parameters in link below
 		// Reference: https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-drawindexed
 		pDeviceContext->DrawIndexed(IndexCount, StartIndexLocation, BaseVertexLocation);
+		if (auto* graphics = Locator::GetGraphicsService()) graphics->RecordDraw(IndexCount);
 	}
 }
 void RenderComponent::RenderInstanced(ID3D11DeviceContext* pDeviceContext, Material* pEffect, Mesh_Base* pMeshBase)
@@ -270,7 +271,7 @@ void RenderComponent::RenderInstanced(ID3D11DeviceContext* pDeviceContext, Mater
 	for (UINT p{}; p < techDesc.Passes; ++p)
 	{
 		// COMMENT HERE
-		pTechnique->GetPassByIndex(p)->Apply(0, pDeviceContext);
+		if (FAILED(pTechnique->GetPassByIndex(p)->Apply(0, pDeviceContext))) continue;
 
 		// ****************************************
 		// Set up the DrawIndexedInstanced function
@@ -285,6 +286,7 @@ void RenderComponent::RenderInstanced(ID3D11DeviceContext* pDeviceContext, Mater
 		// Explanation for all parameters in link below
 		// Reference: https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-drawindexedinstanced
 		pDeviceContext->DrawIndexedInstanced(IndexCountPerInstance, InstanceCount, StartIndexLocation, BaseVertexLocation, StartInstanceLocation);
+		if (auto* graphics = Locator::GetGraphicsService()) graphics->RecordDraw(IndexCountPerInstance, InstanceCount);
 	}
 
 	pMeshBase->SetIsRendered(true);
@@ -315,5 +317,6 @@ HRESULT RenderComponent::RenderShadowMesh(ID3D11DeviceContext* context, Mesh* me
 	HRESULT hr = pass->Apply(0, context);
 	if (FAILED(hr)) return hr;
 	context->DrawIndexed(mesh->GetAmountIndices(), 0, 0);
+	if (auto* graphics = Locator::GetGraphicsService()) graphics->RecordDraw(mesh->GetAmountIndices());
 	return S_OK;
 }

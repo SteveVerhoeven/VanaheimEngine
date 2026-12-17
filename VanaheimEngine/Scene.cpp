@@ -1,5 +1,6 @@
 #include "VanaheimPCH.h"
 #include "Scene.h"
+#include "SceneRenderer.h"
 
 #include "Material.h"
 #include "Material_Basic.h"
@@ -21,11 +22,9 @@ Scene::Scene()
 	  , m_Name("Scene")
 	  , m_pSceneCameraGO(nullptr)
 	  , m_pGameObjects(std::vector<GameObject*>())
-{}
+{ m_renderer = std::make_unique<SceneRenderer>(); }
 Scene::~Scene()
 {
-	if (m_shadowDepth) m_shadowDepth->Release();
-	if (m_shadowView) m_shadowView->Release();
 	DELETE_POINTERS(m_pGameObjects, m_pGameObjects.size());
 	if (Locator::GetInputManagerService()->GetQuitGame())
 		DELETE_POINTER(m_pSceneCameraGO);
@@ -78,74 +77,23 @@ void Scene::LateUpdate()
 
 	CleanScene();
 }
+void Scene::PrepareRender()
+{
+    auto* graphics = Locator::GetGraphicsService();
+    if (m_IsActive && graphics)
+        m_renderer->Prepare(*graphics, m_pGameObjects, m_lighting, m_shadowsEnabled);
+}
 void Scene::Render() const
 {
-	if (!m_IsActive)
-		return;
-
-	constexpr UINT resolution = 2048;
-	DirectX::XMFLOAT4X4 lightMatrix{};
-	auto* graphics = Locator::GetGraphicsService();
-	m_shadowStatus = S_FALSE;
-	if (m_shadowsEnabled && graphics && graphics->GetDeviceContext())
-	{
-		m_shadowStatus = S_OK;
-		if (!m_shadowDepth || !m_shadowView)
-			m_shadowStatus = graphics->CreateShadowDepthResources(resolution, &m_shadowDepth, &m_shadowView);
-		if (SUCCEEDED(m_shadowStatus))
-			m_shadowStatus = Graphics::BuildShadowProjection({m_lighting.shadowCenter[0],m_lighting.shadowCenter[1],m_lighting.shadowCenter[2]}, {m_lighting.direction[0],m_lighting.direction[1],m_lighting.direction[2]}, m_lighting.shadowRadius, lightMatrix);
-		if (SUCCEEDED(m_shadowStatus))
-		{
-			Graphics::ShadowPass pass(graphics->GetDeviceContext(), m_shadowDepth, resolution);
-			m_shadowStatus = pass.IsActive() ? RenderShadowCasters(m_shadowView, lightMatrix, resolution) : E_FAIL;
-		}
-	}
-	for (auto* object : m_pGameObjects)
-	{
-		if (!object || object->GetToBeRemoved()) continue;
-		auto* model = object->GetComponent<ModelComponent>();
-		auto* material = model ? dynamic_cast<Material_Basic*>(model->GetMaterial()) : nullptr;
-		if (material)
-		{
-			const auto& l = m_lighting;
-			material->SetLighting({l.direction[0],l.direction[1],l.direction[2]},
-				{l.color[0],l.color[1],l.color[2]}, l.intensity, {l.ambient[0],l.ambient[1],l.ambient[2]});
-			material->SetAtmosphere(1.0f, l.fogDensity, {l.fogColor[0],l.fogColor[1],l.fogColor[2]});
-			material->SetShadowMap(m_shadowStatus == S_OK ? m_shadowView : nullptr, lightMatrix, resolution);
-		}
-		object->Render();
-	}
+    if (m_IsActive) m_renderer->Render(m_pGameObjects, m_lighting);
 }
-
-HRESULT Scene::RenderShadowCasters(ID3D11ShaderResourceView* shadowMap, const DirectX::XMFLOAT4X4& lightMatrix, UINT resolution) const
+HRESULT Scene::GetShadowStatus() const
 {
-	if (!m_IsActive) return S_FALSE;
-	if (!shadowMap || !resolution) return E_INVALIDARG;
-	auto* graphics = Locator::GetGraphicsService();
-	if (!graphics || !graphics->GetDeviceContext()) return E_UNEXPECTED;
-	for (auto* object : m_pGameObjects)
-	{
-		if (!object || object->GetToBeRemoved()) continue;
-		auto* model = object->GetComponent<ModelComponent>();
-		auto* renderer = object->GetComponent<RenderComponent>();
-		if (!model || !renderer || !model->GetMesh()) continue;
-		auto* material = dynamic_cast<Material_Basic*>(model->GetMaterial());
-		if (!material) continue;
-		material->Update(object);
-		// Configure light matrix without binding the depth texture as an SRV during the write pass.
-		auto* effect = material->GetEffect();
-		if (!effect || !effect->IsValid()) return E_UNEXPECTED;
-		auto* matrix = effect->GetVariableByName("gLightViewProjection")->AsMatrix();
-		if (!matrix->IsValid()) return E_FAIL;
-		float values[16];
-		for (UINT row=0; row<4; ++row)
-			for (UINT col=0; col<4; ++col) values[row*4+col] = lightMatrix.m[row][col];
-		HRESULT hr = matrix->SetMatrix(values);
-		if (FAILED(hr)) return hr;
-		hr = renderer->RenderShadowMesh(graphics->GetDeviceContext(), model->GetMesh(), material);
-		if (FAILED(hr)) return hr;
-	}
-	return S_OK;
+    return m_renderer->GetShadowStatus();
+}
+unsigned int Scene::GetShadowDraws() const
+{
+    return m_renderer->GetShadowDraws();
 }
 
 void Scene::AddEmptyGameObject()
