@@ -74,6 +74,8 @@ void SceneRenderer::Render(const std::vector<GameObject*>& objects, const Lighti
                 {l.color[0], l.color[1], l.color[2]}, l.intensity,
                 {l.ambient[0], l.ambient[1], l.ambient[2]});
             if (SUCCEEDED(hr))
+                hr = material->SetLocalLights(l);
+            if (SUCCEEDED(hr))
                 hr = material->SetAtmosphere(1.0f, l.fogDensity, {l.fogColor[0], l.fogColor[1], l.fogColor[2]});
             if (SUCCEEDED(hr))
                 hr = material->SetShadowMap(m_status == S_OK ? m_view : nullptr, m_lightMatrix, Resolution);

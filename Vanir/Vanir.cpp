@@ -163,6 +163,24 @@ void Vanir::Render()
             ImGui::SliderFloat("Fog density", &light.fogDensity, 0.0f, 0.05f, "%.4f");
             ImGui::ColorEdit3("Fog / horizon", light.fogColor);
             ImGui::ColorEdit3("Sky zenith", light.skyZenith);
+            if (ImGui::TreeNode("Local lights"))
+            {
+                static int selected = 0;
+                ImGui::SliderInt("Slot", &selected, 0, LightingSettings::Capacity - 1);
+                auto& lamp = light.lights[selected];
+                ImGui::DragFloat3("Position", lamp.position, .05f);
+                ImGui::ColorEdit3("Tint", lamp.color);
+                ImGui::SliderFloat("Power", &lamp.intensity, 0.f, 500.f);
+                ImGui::SliderFloat("Radius", &lamp.radius, .1f, 60.f);
+                bool spot = lamp.coneCosine >= 0;
+                if (ImGui::Checkbox("Spotlight", &spot)) lamp.coneCosine = spot ? .7f : -1.f;
+                if (spot)
+                {
+                    ImGui::SliderFloat3("Direction", lamp.direction, -1.f, 1.f);
+                    ImGui::SliderFloat("Cone cosine", &lamp.coneCosine, 0.f, .98f);
+                }
+                ImGui::TreePop();
+            }
             scene->SetLighting(light);
             bool shadows = scene->AreShadowsEnabled();
             if (ImGui::Checkbox("Directional shadows", &shadows)) scene->EnableShadows(shadows);

@@ -103,6 +103,26 @@ float ConcreteNoise(float3 p)
 	}
 	return value;
 }
+float4 gLocalLights[24];
+int gLightCount = 0;
+float3 BRDF(float3 n,float3 v,float3 light,float3 base,float rough,float metal)
+{
+    float3 h = normalize(v + light + float3(0,0.00001f,0));
+	float nl = saturate(dot(n, light));
+	float nv = max(saturate(dot(n, v)), 0.001f);
+	float nh = saturate(dot(n, h));
+	float vh = saturate(dot(v, h));
+	float a2 = rough * rough * rough * rough;
+	float d = nh * nh * (a2 - 1.0f) + 1.0f;
+	float distribution = a2 / max(3.14159265f * d * d, 0.000001f);
+	float k = (rough + 1.0f) * (rough + 1.0f) / 8.0f;
+	float geometry = (nv / (nv * (1.0f-k)+k)) * (nl / (nl * (1.0f-k)+k));
+	float3 f0 = lerp(float3(0.04f,0.04f,0.04f), base, metal);
+	float3 fresnel = f0 + (1.0f-f0)*pow(1.0f-vh,5.0f);
+	float3 specular = distribution * geometry * fresnel / max(4.0f*nv*nl,0.001f);
+	float3 diffuse = (1.0f-fresnel)*(1.0f-metal)*base/3.14159265f;
+	return (diffuse+specular)*nl;
+}
 float4 PS(VS_OUTPUT input) : SV_TARGET
 {
 	float3 n = normalize(input.Normal + float3(0, 0.00001f, 0));
@@ -126,12 +146,8 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
 	}
 	float3 light = normalize(gSunDirection);
 	float3 v = normalize(gCameraPosition - input.WorldPosition + float3(0,0.00001f,0));
-	float3 h = normalize(v + light + float3(0,0.00001f,0));
 	float nl = saturate(dot(n, light));
-	float nv = max(saturate(dot(n, v)), 0.001f);
-	float nh = saturate(dot(n, h));
-	float vh = saturate(dot(v, h));
-	float2 mr = gUseMetallicRoughnessMap ? gMetallicRoughnessMap.Sample(gSamplerState, input.UV).gb : float2(1.0f, 1.0f);
+    float2 mr = gUseMetallicRoughnessMap ? gMetallicRoughnessMap.Sample(gSamplerState, input.UV).gb : float2(1.0f, 1.0f);
 	float rough = clamp(gRoughness * mr.x, 0.045f, 1.0f);
 	float metal = saturate(gMetallic * mr.y);
 	float3 base = gUseBaseColorMap ? gBaseColorMap.Sample(gSamplerState, input.UV).rgb : saturate(input.Color);
@@ -151,22 +167,29 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
         float3 p = input.WorldPosition;
         float grain = ConcreteNoise(p * 17);
         float drift = ConcreteNoise(p * .61);
-        float track = abs(abs(p.x) - .98f);
-        float worn = 1 - smoothstep(.20, .54, track + (drift-.5)*.49 + .19*(grain-.5));
-        base *= lerp(1, (.76+.12*grain+.24*drift)*(1-.82*worn), gWeathering);
-        rough = lerp(rough,.31,worn);
+        float layer = .58 + .28*grain + .43*drift + .15*ConcreteNoise(p*float3(2,.13,2));
+        base *= lerp(1,layer,gWeathering);
     }
-    float a2 = rough * rough * rough * rough;
-	float d = nh * nh * (a2 - 1.0f) + 1.0f;
-	float distribution = a2 / max(3.14159265f * d * d, 0.000001f);
-	float k = (rough + 1.0f) * (rough + 1.0f) / 8.0f;
-	float geometry = (nv / (nv * (1.0f-k)+k)) * (nl / (nl * (1.0f-k)+k));
-	float3 f0 = lerp(float3(0.04f,0.04f,0.04f), base, metal);
-	float3 fresnel = f0 + (1.0f-f0)*pow(1.0f-vh,5.0f);
-	float3 specular = distribution * geometry * fresnel / max(4.0f*nv*nl,0.001f);
-	float3 diffuse = (1.0f-fresnel)*(1.0f-metal)*base/3.14159265f;
-	float3 radiance = max(base*gAmbientColor + (diffuse+specular)*nl*gSunColor*gSunIntensity*ShadowVisibility(input.WorldPosition,nl), 0.0f);
-	radiance += gEmission * input.Color;
+    float3 radiance = base*gAmbientColor*(.68+.32*n.y);
+    radiance += BRDF(n,v,light,base,rough,metal)*gSunColor*gSunIntensity*ShadowVisibility(input.WorldPosition,nl);
+    [loop] for (int idx=0;idx<gLightCount;++idx)
+    {
+        float4 source=gLocalLights[idx*3];
+        float4 energy=gLocalLights[idx*3+1];
+        float4 axis=gLocalLights[idx*3+2];
+        float3 delta=source.xyz-input.WorldPosition;
+        float d2=max(dot(delta,delta),.001);
+        float3 l=delta*rsqrt(d2);
+        float attenuation=saturate(1-d2/(source.w*source.w));
+        attenuation=attenuation*attenuation/(1+d2);
+        if(axis.w>=0)
+        {
+            float angle=dot(-l,axis.xyz)*rsqrt(max(dot(axis.xyz,axis.xyz),.00001));
+            attenuation*=smoothstep(axis.w, min(1,axis.w+.16),angle);
+        }
+        radiance+=BRDF(n,v,l,base,rough,metal)*energy.rgb*(energy.w*attenuation);
+    }
+    radiance += gEmission * input.Color;
 	float distanceToCamera = length(gCameraPosition - input.WorldPosition);
 	float transmittance = exp(-max(gFogDensity, 0.0f) * distanceToCamera);
 	radiance = lerp(max(gFogColor, 0.0f), radiance, transmittance);

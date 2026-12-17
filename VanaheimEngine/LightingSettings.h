@@ -1,8 +1,19 @@
 #pragma once
 
 // Scene-owned lighting values. No graphics API types or editor dependencies.
+struct LocalLight
+{
+    float position[3] = {0, 3, 0};
+    float radius = 9;
+    float color[3] = {1, .49f, .17f};
+    float intensity = 0;
+    float direction[3] = {0, -1, 0};
+    float coneCosine = -1; // negative selects an omnidirectional light
+};
 struct LightingSettings
 {
+    static constexpr int Capacity = 8;
+    LocalLight lights[Capacity]{};
     float direction[3] = { -0.45f, 0.8f, -0.35f };
     float color[3] = { 1.0f, 0.96f, 0.88f };
     float ambient[3] = { 0.15f, 0.15f, 0.15f };

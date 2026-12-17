@@ -102,6 +102,18 @@ namespace District
         Yard()
         {
             ground.box(0,-.26f,32,280,.5f,260,snow);
+            for(float x : {-1.02f,1.02f})
+            {
+                ground.box(x,-.011f,0,.68f,.022f,56,cement*.64f);
+                for(int i=-55;i<56;++i)
+                {
+                    float z=.5f*float(i);
+                    float offset=.09f*std::sin(34.56f*z);
+                    ground.box(x+offset,-.004f,z,.76f,.015f,.51f,cement*(.88f+offset));
+                }
+            }
+            for(int i=-36;i<=36;++i)
+                yard.box(0,.007f,.74f*float(i),2.95f,.028f,.23f,{.127f,.083f,.057f});
             mill(-16,1,6,3,brick);
             mill(16,6,6,2,cement*.83f);
             mill(-7,28,8,2,cement*.7f);

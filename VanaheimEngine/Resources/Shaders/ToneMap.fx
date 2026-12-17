@@ -19,6 +19,17 @@ float4 PS(float4 position : SV_POSITION) : SV_TARGET
     float skyGradient = smoothstep(0.0f, 0.58f, position.y / max(float(height), 1.0f));
     float3 sky = lerp(gSkyZenith, gSkyHorizon, skyGradient);
     float3 x = min(max(lerp(sky, scene.rgb, saturate(scene.a)) * gExposure, 0.0f), 10000.0f);
+    // Sample the highlights before compression. Normalize each ring separately.
+    float3 glow = 0;
+    [unroll] for(int i=0;i<8;++i)
+    {
+        float a = i * .78539816;
+        float2 offset = float2(cos(a),sin(a))*float(height)/540;
+        float3 nearColor = gScene.Load(int3(position.xy+offset*2.7,0)).rgb;
+        float3 farColor = gScene.Load(int3(position.xy+offset*7,0)).rgb;
+        glow += max(min(nearColor,8)-1,0) + .55*max(min(farColor,8)-1,0);
+    }
+    x += glow * (.18 / 12.4) * gExposure;
     float3 filmic = saturate((x * (2.51f*x + 0.03f)) / (x * (2.43f*x + 0.59f) + 0.14f));
     // The editor samples an ordinary UNORM target, so encode display sRGB here.
     float3 srgb = lerp(12.92f * filmic, 1.055f * pow(filmic, 1.0f/2.4f) - 0.055f, step(0.0031308f, filmic));

@@ -37,7 +37,7 @@ void Scene_ObjectLoading::Initialize()
         LOG_HRESULT(hr, "District surface", __FILE__, std::to_string(__LINE__));
         return surface;
     };
-    build("Foundry and transfer bridge",district.yard,.72f,.08f);
+    build("Foundry and transfer bridge",district.yard,.72f,.08f)->SetWeathering(.65f);
     build("Glass and lamps",district.windows,.24f,0)->SetEmission(1.f);
     build("Rail bed",district.ground,.9f,0)->SetWeathering(1.f);
     auto* steel = build("Freight",district.steel,1,1);
@@ -46,13 +46,21 @@ void Scene_ObjectLoading::Initialize()
     LOG_HRESULT(maps, "District textures", __FILE__, std::to_string(__LINE__));
 
     LightingSettings light;
-    light.exposure = 1.12f;
-    light.fogDensity = .009f;
-    light.intensity = 2.8f;
+    for(int i=0;i<4;++i)
+    {
+        auto& lamp = light.lights[i];
+        lamp.position[0]=-3.1f; lamp.position[1]=5.12f; lamp.position[2]=-11.f+12.f*float(i);
+        lamp.intensity=165.f;
+        lamp.coneCosine=.70f;
+    }
+    light.lights[4]={{6.7f,3.8f,4.6f},7,{1,.35f,.08f},32,{0,-1,0},-1};
+    light.exposure = 1.03f;
+    light.fogDensity = .006f;
+    light.intensity = 1.25f;
     light.direction[0]=-.68f; light.direction[1]=.52f; light.direction[2]=-.35f;
     light.color[0]=1.f; light.color[1]=.73f; light.color[2]=.50f;
-    light.ambient[0]=.145f; light.ambient[1]=.205f; light.ambient[2]=.30f;
-    light.fogColor[0]=.44f; light.fogColor[1]=.48f; light.fogColor[2]=.55f;
+    light.ambient[0]=.064f; light.ambient[1]=.103f; light.ambient[2]=.187f;
+    light.fogColor[0]=.215f; light.fogColor[1]=.257f; light.fogColor[2]=.354f;
     light.skyZenith[0]=.055f; light.skyZenith[1]=.105f; light.skyZenith[2]=.19f;
     light.shadowCenter[2]=12;
     SetLighting(light);

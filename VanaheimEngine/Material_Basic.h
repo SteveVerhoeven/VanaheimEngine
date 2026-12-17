@@ -1,6 +1,7 @@
 #pragma once
 #include "Material.h"
 #include "Texture.h"
+#include "LightingSettings.h"
 
 class GameObject;
 class Material_Basic final : public Material
@@ -17,7 +18,33 @@ class Material_Basic final : public Material
 		void Initialize(ID3D11Device* pDevice) override;
 		void Update(GameObject* pParentGameObject) override;
 
-		void SetEmission(float value) { if (m_pDirectXEffect) m_pDirectXEffect->GetVariableByName("gEmission")->AsScalar()->SetFloat(value); }
+		HRESULT SetLocalLights(const LightingSettings& scene)
+        {
+            if (!m_pDirectXEffect) return E_UNEXPECTED;
+            float values[LightingSettings::Capacity * 12]{};
+            unsigned count = 0;
+            for (const auto& lamp : scene.lights)
+            {
+                if (!(lamp.intensity > 0 && lamp.radius > 0)) continue;
+                float* dst = values + count++ * 12;
+                for (int i = 0; i < 3; ++i)
+                {
+                    dst[i] = lamp.position[i];
+                    dst[4+i] = lamp.color[i];
+                    dst[8+i] = lamp.direction[i];
+                }
+                dst[3] = lamp.radius;
+                dst[7] = lamp.intensity;
+                dst[11] = lamp.coneCosine;
+            }
+            auto* buffer = m_pDirectXEffect->GetVariableByName("gLocalLights")->AsVector();
+            auto* size = m_pDirectXEffect->GetVariableByName("gLightCount")->AsScalar();
+            if (!buffer->IsValid() || !size->IsValid()) return E_FAIL;
+            if (count && FAILED(buffer->SetFloatVectorArray(values, 0, count*3))) return E_FAIL;
+            return size->SetInt(static_cast<int>(count));
+        }
+
+        void SetEmission(float value) { if (m_pDirectXEffect) m_pDirectXEffect->GetVariableByName("gEmission")->AsScalar()->SetFloat(value); }
         void SetWeathering(float value) { if (m_pDirectXEffect) m_pDirectXEffect->GetVariableByName("gWeathering")->AsScalar()->SetFloat(value); }
 
         // Load an optional texture set from explicit asset paths.
