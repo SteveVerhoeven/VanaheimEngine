@@ -40,10 +40,19 @@ void HierarchyUI::Draw()
     previous=current;
     if(reveal && current->HasComponent<NameComponent>() && !filter.PassFilter(current->GetComponent<NameComponent>()->GetName().c_str())) filter.Clear();
     filter.Draw("Search", -56.f);
+    ImGui::SameLine();
+    if (ImGui::Button("Clear")) filter.Clear();
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Clear the hierarchy search filter");
     ImGui::BeginChild("Objects");
     m_pScene=Locator::GetSceneManagerService()->GetActiveGameScene();
+    if (!m_pScene)
+    {
+        ImGui::TextDisabled("No active scene");
+        ImGui::EndChild();
+        return;
+    }
     // Displaying all game objects
-	const std::vector<GameObject*>& gameObjects{ Locator::GetSceneManagerService()->GetActiveGameScene()->GetObjects() };
+	const std::vector<GameObject*>& gameObjects{ m_pScene->GetObjects() };
 	const size_t nbrOfGameObjects{ gameObjects.size() };
 	for (size_t i{}; i < nbrOfGameObjects; ++i)
 	{
@@ -51,11 +60,13 @@ void HierarchyUI::Draw()
 
 		NameComponent* pNameComponent{ gameObjects[i]->GetComponent<NameComponent>() };
 
-		if (!pNameComponent || !filter.PassFilter(pNameComponent->GetName().c_str())) continue;
+		if (!pNameComponent) continue;
+        const char* displayName = pNameComponent->GetName().empty() ? "Unnamed" : pNameComponent->GetName().c_str();
+        if (!filter.PassFilter(displayName)) continue;
         ImGui::PushID(gameObjects[i]);
         const bool active=current==gameObjects[i];
         if(active) ImGui::PushStyleColor(ImGuiCol_Header,IM_COL32(29,93,158,255));
-        if(ImGui::Selectable(pNameComponent->GetName().empty()?"Unnamed":pNameComponent->GetName().c_str(),active))
+        if(ImGui::Selectable(displayName,active))
             m_pInspectorUI->SetHighlightedGameObject(gameObjects[i]);
         if(active) ImGui::PopStyleColor();
         if(active && reveal) ImGui::SetScrollHereY(.5f);
