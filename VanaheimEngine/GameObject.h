@@ -86,7 +86,7 @@ inline std::vector<T*> GameObject::GetComponents() const
 	{
 		T* pTComponent = dynamic_cast<T*>(pComp);
 		if (pTComponent)
-			pTComponents->push_back(pTComponent);
+			pTComponents.push_back(pTComponent);
 	}
 	return pTComponents;
 }
