@@ -1,6 +1,7 @@
 #include "VanirPCH.h"
 #include "Vanir.h"
 #include "AssetShelf.h"
+#include "Landscape.h"
 
 #include <SceneManager.h>
 #include <GeneratorManager.h>
@@ -181,6 +182,7 @@ void Vanir::Render()
 {
     if (ImGui::GetFrameCount()==2 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
     {
+        Landscape::Smoke(*Locator::GetSceneManagerService()->GetActiveGameScene());
         Shelf::Smoke(*Locator::GetSceneManagerService()->GetActiveGameScene());
         const bool passed = CheckTransformHistory(*GetUI<InspectorUI>());
         std::ofstream(passed ? "smoke-history.txt" : "smoke-errors.txt",std::ios::app)
@@ -197,11 +199,21 @@ void Vanir::Render()
     auto* scene = Locator::GetSceneManagerService()->GetActiveGameScene();
     if (ImGui::Begin("Lighting") && scene)
     {
+        if (ImGui::CollapsingHeader("Landscape")) Landscape::Draw(*scene);
         if (ImGui::CollapsingHeader("Asset sources")) Shelf::Draw();
         ImGui::TextDisabled("ENVIRONMENT");
         ImGui::PushItemWidth(-108.f);
         {
             auto light = scene->GetLighting();
+            if (ImGui::TreeNode("Weather"))
+            {
+                if(ImGui::Button("Clear")) { light.fogDensity=.002f; light.clouds=.15f; light.intensity=2.2f; }
+                ImGui::SameLine();
+                if(ImGui::Button("Overcast")) { light.fogDensity=.012f; light.clouds=1; light.intensity=.78f; }
+                ImGui::SameLine();
+                if(ImGui::Button("Mist")) { light.fogDensity=.036f; light.clouds=.85f; light.intensity=.6f; }
+                ImGui::TreePop();
+            }
             ImGui::SliderFloat("Sun intensity", &light.intensity, 0.0f, 8.0f);
             ImGui::ColorEdit3("Sun color", light.color);
             ImGui::ColorEdit3("Ambient", light.ambient);
@@ -252,7 +264,7 @@ void Vanir::Render()
         const float fps = ImGui::GetIO().Framerate;
         const float ms = fps>0 ? 1000.f/fps : 0.f;
         const float gpu = graphics->GetGpuMilliseconds();
-        ImGui::Text("Sky probe  %s", scene->GetEnvironmentStatus()==S_OK ? "ready" :
+        ImGui::Text("%u culled | Sky probe  %s",scene->Culled(), scene->GetEnvironmentStatus()==S_OK ? "ready" :
             (scene->GetEnvironmentStatus()==S_FALSE ? "off" : "unavailable"));
         static float history[120]{};
         static int cursor=0;

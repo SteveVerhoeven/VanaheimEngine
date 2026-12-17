@@ -38,6 +38,7 @@ void Mesh_Base::SwapGeometry(Mesh_Base& other)
     std::swap(m_AmountVertices,other.m_AmountVertices);
     std::swap(m_AmountIndices,other.m_AmountIndices);
     std::swap(m_bounds,other.m_bounds);
+    terrainGrid.swap(other.terrainGrid);
 }
 
 void Mesh_Base::Initialize()

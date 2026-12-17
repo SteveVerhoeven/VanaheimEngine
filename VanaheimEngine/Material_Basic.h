@@ -17,6 +17,9 @@ class Material_Basic final : public Material
 
 		struct Surface
         {
+            std::vector<DirectX::XMFLOAT4> scatter;
+            unsigned coarseIndices=0;
+            bool water=false;
             float opacity = 1.f;
             float roughness = .65f, metallic = 0, emission = 0, weathering = 0;
             std::string baseColor, metallicRoughness, normal;
@@ -52,6 +55,21 @@ class Material_Basic final : public Material
             return size->SetInt(static_cast<int>(count));
         }
 
+        HRESULT SetLandscape(const std::vector<DirectX::XMFLOAT4>& scatter,unsigned coarse,bool water)
+        {
+            if (!m_pDirectXEffect || scatter.size()>64) return E_INVALIDARG;
+            auto* offsets=m_pDirectXEffect->GetVariableByName("gScatter")->AsVector();
+            auto* enabled=m_pDirectXEffect->GetVariableByName("gScatterEnabled")->AsScalar();
+            auto* wet=m_pDirectXEffect->GetVariableByName("gWater")->AsScalar();
+            if (!offsets->IsValid() || !enabled->IsValid() || !wet->IsValid()) return E_FAIL;
+            auto values=scatter;
+            if (!values.empty() && FAILED(offsets->SetFloatVectorArray(&values.front().x,0,static_cast<UINT>(values.size())))) return E_FAIL;
+            if (FAILED(enabled->SetBool(!values.empty())) || FAILED(wet->SetBool(water))) return E_FAIL;
+            m_surface.scatter=scatter;
+            m_surface.coarseIndices=coarse;
+            m_surface.water=water;
+            return S_OK;
+        }
         HRESULT SetEnvironment(ID3D11ShaderResourceView* view, float strength)
         {
             if (!m_pDirectXEffect) return E_UNEXPECTED;

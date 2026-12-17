@@ -94,6 +94,8 @@ HRESULT Scene::GetShadowStatus() const
 {
     return m_renderer->GetShadowStatus();
 }
+unsigned int Scene::Culled() const { return m_renderer->Culled(); }
+
 unsigned int Scene::GetShadowDraws() const
 {
     return m_renderer->GetShadowDraws();

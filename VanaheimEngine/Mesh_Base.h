@@ -1,6 +1,7 @@
 #pragma once
 #include <vector>
 #include <DirectXCollision.h>
+#include "VertexInput.h"
 #include <string>
 
 class Material;
@@ -18,6 +19,7 @@ class Mesh_Base
 		Mesh_Base& operator=(Mesh_Base&&) noexcept = delete;
 
 		void Initialize();
+        std::vector<Vertex_Input> terrainGrid;
         void SwapGeometry(Mesh_Base& other);
         const DirectX::BoundingBox& Bounds() const { return m_bounds; }
 		void Initialize(const std::vector<Vertex_Input>& vertices, const std::vector<uint32_t>& indices);

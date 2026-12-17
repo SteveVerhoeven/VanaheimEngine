@@ -183,12 +183,13 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
 			report << "frames=" << frames << "\nreadback=" << std::hex << hr
 				<< "\nenvironment=" << (scene ? scene->GetEnvironmentStatus() : E_FAIL)
                 << "\nshadow=" << (scene ? scene->GetShadowStatus() : E_FAIL)
-				<< "\nshadowDraws=" << std::dec << (scene ? scene->GetShadowDraws() : 0)
+				<< "\nculled=" << std::dec << (scene ? scene->Culled() : 0)
+                << "\nshadowDraws=" << std::dec << (scene ? scene->GetShadowDraws() : 0)
 				<< "\nindexedDraws=" << m_pGraphics->GetDrawCalls()
 				<< "\nsubmittedIndices=" << m_pGraphics->GetSubmittedIndices()
 				<< "\npresent=" << std::hex << m_pGraphics->GetLastPresentStatus() << '\n';
 			m_pInputManager->QuitGame();
-			return scene && scene->GetEnvironmentStatus() == S_OK && scene->GetShadowStatus() == S_OK && scene->GetShadowDraws() > 0 && m_pGraphics->GetDrawCalls() > scene->GetShadowDraws() && SUCCEEDED(hr) && SUCCEEDED(m_pGraphics->GetLastPresentStatus()) && report.good() ? 0 : 3;
+			return scene && scene->Culled()>0 && scene->GetEnvironmentStatus() == S_OK && scene->GetShadowStatus() == S_OK && scene->GetShadowDraws() > 0 && m_pGraphics->GetDrawCalls() > scene->GetShadowDraws() && SUCCEEDED(hr) && SUCCEEDED(m_pGraphics->GetLastPresentStatus()) && report.good() ? 0 : 3;
 		}
 	}
 

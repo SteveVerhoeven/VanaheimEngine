@@ -2,6 +2,7 @@
 #include "SceneRenderer.h"
 #include "Graphics.h"
 #include <cmath>
+#include "Mesh.h"
 #include <algorithm>
 #include "Material_Basic.h"
 #include "ModelComponent.h"
@@ -175,6 +176,16 @@ HRESULT SceneRenderer::RenderShadowCasters(Graphics& graphics, const std::vector
 
 void SceneRenderer::Render(const std::vector<GameObject*>& objects, const LightingSettings& l) const
 {
+    using namespace DirectX;
+    auto* camera=Locator::GetSceneCameraService();
+    BoundingFrustum frustum;
+    if(camera)
+    {
+        BoundingFrustum local;
+        BoundingFrustum::CreateFromMatrix(local,XMLoadFloat4x4(&camera->GetProjection()));
+        local.Transform(frustum,XMLoadFloat4x4(&camera->GetViewInverse()));
+    }
+    m_culled=0;
     for (auto* object : objects)
     {
         if (!object || object->GetToBeRemoved()) continue;
@@ -182,6 +193,31 @@ void SceneRenderer::Render(const std::vector<GameObject*>& objects, const Lighti
         auto* material = model ? dynamic_cast<Material_Basic*>(model->GetMaterial()) : nullptr;
         if (material)
         {
+            auto* mesh=model->GetMesh();
+            auto* t=object->GetComponent<TransformComponent>();
+            if(camera && mesh && t && mesh->GetAmountInstances()==0)
+            {
+                const auto& bounds=mesh->Bounds();
+                BoundingBox group=bounds, world;
+                bool first=true;
+                for(const auto& offset:material->GetSurface().scatter)
+                {
+                    BoundingBox item;
+                    bounds.Transform(item,XMMatrixScaling(offset.w,offset.w,offset.w)*
+                        XMMatrixTranslation(offset.x,offset.y,offset.z));
+                    if(first) group=item;
+                    else BoundingBox::CreateMerged(group,group,item);
+                    first=false;
+                }
+                group.Transform(world,XMLoadFloat4x4(&t->GetWorld()));
+                if(!frustum.Intersects(world)) { ++m_culled; continue; }
+            }
+            if(material->GetSurface().water && material->GetEffect())
+            {
+                static const bool smoke=GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)!=0;
+                float seconds=smoke?0.f:static_cast<float>(GetTickCount64()%3600000ULL)*.001f;
+                material->GetEffect()->GetVariableByName("gWaveTime")->AsScalar()->SetFloat(seconds);
+            }
             HRESULT hr = material->SetLighting({l.direction[0], l.direction[1], l.direction[2]},
                 {l.color[0], l.color[1], l.color[2]}, l.intensity,
                 {l.ambient[0], l.ambient[1], l.ambient[2]});

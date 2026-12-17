@@ -561,6 +561,7 @@ void SceneSerializer::SerializeMesh(YAML::Emitter& out, ModelComponent* pModelCo
 		const std::vector<uint32_t>& indices{ ReadBufferData<uint32_t>(pIBuffer, sizeIBuffer, pMesh->m_AmountIndices) };
 		
 		// Keep generated geometry in the scene. Object labels never form paths.
+        if (!pMesh->terrainGrid.empty()) out << YAML::Key << "Grid33" << YAML::Value << true;
         out << YAML::Key << "Layout" << YAML::Value << "VertexInput22f-LE-v1";
         static_assert(sizeof(Vertex_Input)==22*sizeof(float), "Update scene vertex layout version");
         out << YAML::Key << "Vertices" << YAML::Value << Payload(vertices);
@@ -587,6 +588,9 @@ void SceneSerializer::SerializeMaterial(YAML::Emitter& out, ModelComponent* pMod
         entry["Emission"]=v.emission;
         entry["Weathering"]=v.weathering;
         entry["Opacity"]=v.opacity;
+        entry["Water"]=v.water;
+        entry["Coarse"]=v.coarseIndices;
+        for (auto point:v.scatter) entry["Scatter"].push_back(std::vector<float>{point.x,point.y,point.z,point.w});
         entry["BaseMap"]=v.baseColor;
         entry["MRMap"]=v.metallicRoughness;
         entry["NormalMap"]=v.normal;
@@ -817,6 +821,11 @@ void SceneSerializer::DeserializeModelComponent(const YAML::detail::iterator_val
         }
         auto mesh=std::make_unique<Mesh>();
         mesh->Initialize(vertices,indices);
+        if(geo["Grid33"].as<bool>(false))
+        {
+            if(vertices.size()!=33*33) throw std::runtime_error("Bad terrain grid");
+            mesh->terrainGrid=vertices;
+        }
         component=std::make_unique<ModelComponent>(mesh.get());
         Locator::GetResourceManagerService()->Store3DMesh(mesh.get(),pGO->GetComponent<NameComponent>()->GetName());
         mesh.release();
@@ -838,6 +847,21 @@ void SceneSerializer::DeserializeModelComponent(const YAML::detail::iterator_val
         surface->SetWeathering(Bounded(spec["Weathering"],0,1));
         if (spec["Opacity"] && FAILED(surface->SetOpacity(Bounded(spec["Opacity"],0,1))))
             throw std::runtime_error("Invalid surface opacity");
+        std::vector<DirectX::XMFLOAT4> scatter;
+        if (spec["Scatter"])
+        {
+            auto points=spec["Scatter"];
+            if(!points.IsSequence() || points.size()>64) throw std::runtime_error("Invalid instance count");
+            for(size_t i=0;i<points.size();++i)
+            {
+                auto xyz=points[i];
+                scatter.emplace_back(ReadScalar(xyz[0]),ReadScalar(xyz[1]),ReadScalar(xyz[2]),Bounded(xyz[3],.001f,1000.f));
+            }
+        }
+        const unsigned coarse=spec["Coarse"].as<unsigned>(0);
+        if(coarse%3 || (coarse && (!component->GetMesh() || coarse>component->GetMesh()->GetAmountIndices())) ||
+           FAILED(surface->SetLandscape(scatter,coarse,spec["Water"].as<bool>(false))))
+            throw std::runtime_error("Invalid landscape");
         const auto base=spec["BaseMap"].as<std::string>();
         const auto mr=spec["MRMap"].as<std::string>();
         const auto normal=spec["NormalMap"].as<std::string>();

@@ -6,6 +6,7 @@
 #include "Timer.h"
 #include "Graphics.h"
 #include "Material.h"
+#include "Material_Basic.h"
 #include "Mesh_Base.h"
 #include "MathHelper.h"
 
@@ -255,8 +256,23 @@ void RenderComponent::RenderNormal(ID3D11DeviceContext* pDeviceContext, Material
 
 		// Explanation for all parameters in link below
 		// Reference: https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-drawindexed
-		pDeviceContext->DrawIndexed(IndexCount, StartIndexLocation, BaseVertexLocation);
-		if (auto* graphics = Locator::GetGraphicsService()) graphics->RecordDraw(IndexCount);
+		auto* surface=dynamic_cast<Material_Basic*>(pEffect);
+        const UINT instances=surface?static_cast<UINT>(surface->GetSurface().scatter.size()):0;
+        if(instances)
+        {
+            const auto& info=surface->GetSurface();
+            auto* camera=Locator::GetSceneCameraService();
+            if(camera && info.coarseIndices && info.coarseIndices<=IndexCount)
+            {
+                const auto& eye=camera->GetViewInverse();
+                const auto& origin=m_pParentObject->GetComponent<TransformComponent>()->GetWorldPosition();
+                const float dx=origin.x-eye._41, dz=origin.z-eye._43;
+                if(dx*dx+dz*dz>65.f*65.f) IndexCount=info.coarseIndices;
+            }
+            pDeviceContext->DrawIndexedInstanced(IndexCount,instances,0,0,0);
+        }
+        else pDeviceContext->DrawIndexed(IndexCount, StartIndexLocation, BaseVertexLocation);
+        if (auto* graphics = Locator::GetGraphicsService()) graphics->RecordDraw(IndexCount*(instances?instances:1));
 	}
 }
 void RenderComponent::RenderInstanced(ID3D11DeviceContext* pDeviceContext, Material* pEffect, Mesh_Base* pMeshBase)
@@ -316,7 +332,10 @@ HRESULT RenderComponent::RenderShadowMesh(ID3D11DeviceContext* context, Mesh* me
 	SetPrimTopology(context, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 	HRESULT hr = pass->Apply(0, context);
 	if (FAILED(hr)) return hr;
-	context->DrawIndexed(mesh->GetAmountIndices(), 0, 0);
-	if (auto* graphics = Locator::GetGraphicsService()) graphics->RecordDraw(mesh->GetAmountIndices());
+	auto* basic=dynamic_cast<Material_Basic*>(material);
+    const UINT copies=basic?static_cast<UINT>(basic->GetSurface().scatter.size()):0;
+    if(copies) context->DrawIndexedInstanced(mesh->GetAmountIndices(),copies,0,0,0);
+    else context->DrawIndexed(mesh->GetAmountIndices(),0,0);
+    if(auto* graphics=Locator::GetGraphicsService()) graphics->RecordDraw(mesh->GetAmountIndices()*(copies?copies:1));
 	return S_OK;
 }

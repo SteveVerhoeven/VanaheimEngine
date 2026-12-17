@@ -15,6 +15,9 @@ namespace Assets
         std::vector<Vertex_Input> vertices;
         std::vector<uint32_t> indices;
         std::string name, base, mr, normal;
+        std::vector<DirectX::XMFLOAT4> scatter;
+        unsigned coarseIndices=0;
+        bool water=false, grid=false;
         float roughness=.8f, metal=0, opacity=1, emission=0, weathering=0;
     };
     struct Package

@@ -279,6 +279,7 @@ Package Decode(const fs::path& input)
 static bool Bind(Material_Basic& surface,const Part& p)
 {
     if (!surface.GetEffect() || FAILED(surface.LoadPBRTextures(p.base,p.mr,p.normal))) return false;
+    if (FAILED(surface.SetLandscape(p.scatter,p.coarseIndices,p.water))) return false;
     surface.SetEmission(p.emission);
     surface.SetWeathering(p.weathering);
     return SUCCEEDED(surface.SetSurfaceProperties(p.roughness,p.metal)) && SUCCEEDED(surface.SetOpacity(p.opacity));
@@ -289,6 +290,7 @@ GameObject* Place(Scene& scene,const Part& p,XMFLOAT3 position)
     if (p.vertices.empty() || p.indices.empty()) return nullptr;
     auto mesh=std::make_unique<Mesh>();
     mesh->Initialize(p.vertices,p.indices);
+    if(p.grid) mesh->terrainGrid=p.vertices;
     if(!mesh->GetVBuffer() || !mesh->GetIBuffer()) return nullptr;
     auto object=std::make_unique<GameObject>(p.name);
     object->SetParentScene(&scene);
@@ -315,6 +317,7 @@ bool Replace(GameObject& object,const Part& p)
     if(!surface || !model->GetMesh() || p.vertices.empty() || p.indices.empty()) return false;
     Mesh staged;
     staged.Initialize(p.vertices,p.indices);
+    if(p.grid) staged.terrainGrid=p.vertices;
     if(!staged.GetVBuffer() || !staged.GetIBuffer() || !Bind(*surface,p)) return false;
     model->GetMesh()->SwapGeometry(staged);
     return true;

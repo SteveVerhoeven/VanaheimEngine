@@ -20,6 +20,7 @@ public:
     void Render(const std::vector<GameObject*>& objects, const LightingSettings& lighting) const;
     HRESULT GetEnvironmentStatus() const { return m_environmentStatus; }
     HRESULT GetShadowStatus() const { return m_status; }
+    unsigned int Culled() const { return m_culled; }
     unsigned int GetShadowDraws() const { return m_shadowDraws; }
 private:
     HRESULT RenderShadowCasters(Graphics& graphics, const std::vector<GameObject*>& objects,
@@ -30,6 +31,7 @@ private:
     float m_skyKey[7]{};
     static constexpr UINT Resolution = 2048;
     HRESULT m_status = S_FALSE;
+    mutable unsigned int m_culled=0;
     unsigned int m_shadowDraws = 0;
     struct Cascade
     {

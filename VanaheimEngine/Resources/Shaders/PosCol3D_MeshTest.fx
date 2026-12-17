@@ -77,9 +77,19 @@ struct VS_OUTPUT
 // ------------------------
 // Vertex shader
 // ------------------------
-VS_OUTPUT VS(VS_INPUT input)
+bool gScatterEnabled = false;
+float4 gScatter[64];
+bool gWater = false;
+float gWaveTime = 0;
+float3 InstancePosition(float3 p,uint id)
 {
-	VS_OUTPUT output = (VS_OUTPUT)0;
+    if(gScatterEnabled) p=p*gScatter[id].w+gScatter[id].xyz;
+    return p;
+}
+VS_OUTPUT VS(VS_INPUT input,uint id : SV_InstanceID)
+{
+	input.Position=InstancePosition(input.Position,id);
+    VS_OUTPUT output = (VS_OUTPUT)0;
 	output.Position = mul(float4(input.Position, 1.0f), gWorldViewProj);
 	output.Color    = input.Color;
 	output.UV = input.UV;
@@ -201,6 +211,14 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
         float layer = .58 + .28*grain + .43*drift + .15*ConcreteNoise(p*float3(2,.13,2));
         base *= lerp(1,layer,gWeathering);
     }
+    if(gWater)
+    {
+        float2 p=input.WorldPosition.xz;
+        float2 slope=float2(sin(dot(p,float2(3.1,1.3))+gWaveTime),
+                            cos(dot(p,float2(2.4,-5.7))-gWaveTime*1.35));
+        n=normalize(n+float3(slope.x,0,slope.y)*.055);
+        base=lerp(base,gFogColor*.6,pow(1-saturate(dot(n,v)),4));
+    }
     Coverage(input.Position.xy);
     float3 radiance = base*gAmbientColor*(.68+.32*n.y);
     if (gEnvironmentStrength > 0)
@@ -255,8 +273,9 @@ void ShadowCoverage(float4 position : SV_POSITION)
     Coverage(position.xy);
 }
 // Depth-only pass. Bind a shadow DSV with no color target before drawing.
-float4 ShadowVS(VS_INPUT input) : SV_POSITION
+float4 ShadowVS(VS_INPUT input,uint id : SV_InstanceID) : SV_POSITION
 {
+    input.Position=InstancePosition(input.Position,id);
 	return mul(mul(float4(input.Position, 1.0f), gWorld), gLightViewProjection);
 }
 DepthStencilState ShadowDepthState

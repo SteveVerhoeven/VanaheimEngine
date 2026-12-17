@@ -104,6 +104,37 @@ void InspectorUI::DrawComponents()
         if (edit) surface->SetSurfaceProperties(roughness, metallic);
         if (ImGui::SliderFloat("Emission", &emission, 0.f, 10.f)) surface->SetEmission(emission);
         if (ImGui::SliderFloat("Weathering", &weathering, 0.f, 1.f)) surface->SetWeathering(weathering);
+        if (ImGui::TreeNode("Texture slots"))
+        {
+            auto slot=[&](const char* label,int index)
+            {
+                ImGui::PushID(index);
+                bool clear=ImGui::SmallButton("Clear");
+                ImGui::SameLine();
+                ImGui::Button(label);
+                std::string source;
+                if(ImGui::BeginDragDropTarget())
+                {
+                    if(auto* payload=ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM"))
+                    {
+                        auto path=std::filesystem::path("../Game/Assets")/static_cast<const wchar_t*>(payload->Data);
+                        auto ext=path.extension();
+                        if(ext==".png" || ext==".jpg" || ext==".tga" || ext==".dds") source=path.generic_string();
+                    }
+                    ImGui::EndDragDropTarget();
+                }
+                if(clear || !source.empty())
+                {
+                    auto base=s.baseColor,mr=s.metallicRoughness,normal=s.normal;
+                    (index==0?base:index==1?mr:normal)=source;
+                    if(FAILED(surface->LoadPBRTextures(base,mr,normal))) ImGui::OpenPopup("Texture failed");
+                }
+                if(ImGui::BeginPopup("Texture failed")) { ImGui::TextUnformatted("Could not load map"); ImGui::EndPopup(); }
+                ImGui::PopID();
+            };
+            slot("Drop albedo",0); slot("Drop rough / metal",1); slot("Drop normal",2);
+            ImGui::TreePop();
+        }
         if (!s.baseColor.empty()) ImGui::TextWrapped("Albedo  %s", s.baseColor.c_str());
         if (!s.metallicRoughness.empty()) ImGui::TextWrapped("Roughness / metal  %s", s.metallicRoughness.c_str());
         if (!s.normal.empty()) ImGui::TextWrapped("Normal  %s", s.normal.c_str());

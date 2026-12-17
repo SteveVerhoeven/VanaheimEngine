@@ -33,7 +33,8 @@ class Scene
 		void PrepareRender();
 		HRESULT GetEnvironmentStatus() const;
         HRESULT GetShadowStatus() const;
-		unsigned int GetShadowDraws() const;
+		unsigned int Culled() const;
+        unsigned int GetShadowDraws() const;
 
 		// Add prefabs
 		void AddEmptyGameObject();
