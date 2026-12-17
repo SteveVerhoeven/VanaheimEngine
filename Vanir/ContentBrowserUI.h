@@ -1,5 +1,6 @@
 #pragma once
 #include "UI.h"
+#include "MeshPreview.h"
 #include <filesystem> // C++17
 
 class Texture;
@@ -106,6 +107,7 @@ public:
 
 private:
 	bool m_UIChanged;
+    Preview::Cache m_previews;
     ImGuiTextFilter m_search;
     int m_type=0;
     bool m_project=false;

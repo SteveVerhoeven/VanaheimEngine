@@ -3,6 +3,7 @@
 #include <string>
 #include <memory>
 class CameraComponent;
+class Texture;
 
 class GameObject;
 class InspectorUI final : public UI, public Subject
@@ -37,6 +38,7 @@ class InspectorUI final : public UI, public Subject
 	private:
 		GameObject* m_pGameObject;
         std::weak_ptr<int> m_life;
+        std::shared_ptr<Texture> m_previews[3];
         bool m_reveal=false;
         struct Ref { GameObject* object; std::weak_ptr<int> life; };
         std::vector<Ref> m_others;

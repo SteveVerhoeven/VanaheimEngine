@@ -32,7 +32,9 @@ class CameraComponent final : public Component
 		const DirectX::XMFLOAT4X4& GetViewInverse();
 		const DirectX::XMFLOAT4X4& GetViewProjectionInverse();
 
-		float GetNear() const { return m_Near; }
+		float OrthoHeight() const { return m_ortho; }
+        void SetOrthoHeight(float height){m_ortho=height;SetUpdateFlags(PROJECTION|VIEWPROJECTION|VIEWPROJECTIONINVERSE);}
+        float GetNear() const { return m_Near; }
 		float GetFar() const { return m_Far; }
 		float GetFOV_Radians() const { return m_FOV; }
 		float GetFOV_Degrees() const { return DirectX::XMConvertToDegrees(m_FOV); }
@@ -62,7 +64,8 @@ class CameraComponent final : public Component
 	private:
 		friend class SceneSerializer;
 
-		bool m_IsSceneCamera;
+		float m_ortho=0.f;
+        bool m_IsSceneCamera;
 		Update_Flags m_UpdateFlags;
 		float m_Near,
 			  m_Far,

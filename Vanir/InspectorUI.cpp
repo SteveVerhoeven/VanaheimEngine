@@ -156,7 +156,7 @@ void InspectorUI::ShowWindow()
 
 void InspectorUI::Draw()
 {
-	if(m_reveal){ImGui::SetScrollY(0.f);m_reveal=false;}
+	if(m_reveal){for(auto& preview:m_previews)preview.reset();ImGui::SetScrollY(0.f);m_reveal=false;}
     if(m_life.expired()){
         ImGui::TextDisabled("NO SELECTION");
         ImGui::TextWrapped("Click an object in the viewport or choose a row in the hierarchy.");
@@ -280,6 +280,15 @@ void InspectorUI::DrawComponents()
             auto slot=[&](const char* label,int index)
             {
                 ImGui::PushID(index);
+                auto pathValue=index==0?s.baseColor:index==1?s.metallicRoughness:s.normal;
+                if(!pathValue.empty()){
+                    auto texture=Texture::Acquire(pathValue,index==0?Texture::ColorSpace::SRGB:Texture::ColorSpace::Linear);
+                    m_previews[index]=texture;
+                    if(m_previews[index] && texture->GetShaderResourceView()){
+                        ImGui::Image(texture->GetShaderResourceView(),{38,38});
+                        ImGui::SameLine();
+                    }
+                }
                 bool clear=ImGui::SmallButton("Clear");
                 ImGui::SameLine();
                 ImGui::Button(label);

@@ -179,7 +179,15 @@ void SceneRenderer::Render(const std::vector<GameObject*>& objects, const Lighti
     using namespace DirectX;
     auto* camera=Locator::GetSceneCameraService();
     BoundingFrustum frustum;
-    if(camera)
+    auto* device=Locator::GetGraphicsService();
+    auto* wire=device->WireState();
+    ID3D11RasterizerState* previous=nullptr;
+    if(wire){
+        device->GetDeviceContext()->RSGetState(&previous);
+        device->GetDeviceContext()->RSSetState(wire);
+    }
+    const bool cull=camera && camera->OrthoHeight()==0.f;
+    if(cull)
     {
         BoundingFrustum local;
         BoundingFrustum::CreateFromMatrix(local,XMLoadFloat4x4(&camera->GetProjection()));
@@ -195,7 +203,7 @@ void SceneRenderer::Render(const std::vector<GameObject*>& objects, const Lighti
         {
             auto* mesh=model->GetMesh();
             auto* t=object->GetComponent<TransformComponent>();
-            if(camera && mesh && t && mesh->GetAmountInstances()==0)
+            if(cull && mesh && t && mesh->GetAmountInstances()==0)
             {
                 const auto& bounds=mesh->Bounds();
                 BoundingBox group=bounds, world;
@@ -222,6 +230,7 @@ void SceneRenderer::Render(const std::vector<GameObject*>& objects, const Lighti
             auto* effect=material->GetEffect();
             if(!effect) continue;
             const auto id=graphics->RegisterVisible(object);
+            effect->GetVariableByName("gOrthoRange")->AsScalar()->SetFloat(id && camera && camera->OrthoHeight()>0?camera->GetFar():0.f);
             effect->GetVariableByName("gViewMode")->AsScalar()->SetInt(id && !graphics->gameView?graphics->editorView:0);
             effect->GetVariableByName("gObjectId")->AsScalar()->SetInt(static_cast<int>(id));
             HRESULT hr = material->SetLighting({l.direction[0], l.direction[1], l.direction[2]},
@@ -240,5 +249,9 @@ void SceneRenderer::Render(const std::vector<GameObject*>& objects, const Lighti
             LOG_HRESULT(hr, "SceneRenderer::Render", __FILE__, std::to_string(__LINE__));
         }
         object->Render();
+    }
+    if(wire){
+        device->GetDeviceContext()->RSSetState(previous);
+        if(previous)previous->Release();
     }
 }

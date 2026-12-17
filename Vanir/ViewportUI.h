@@ -32,7 +32,7 @@ class ViewportUI final : public UI
         void DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool click, bool dragging, bool held);
         void Navigate(ImVec2 origin,ImVec2 size);
         bool m_grid=false;
-        struct Bookmark { DirectX::XMFLOAT3 position; DirectX::XMFLOAT4 angles; bool saved=false; };
+        struct Bookmark { DirectX::XMFLOAT3 position; DirectX::XMFLOAT4 angles; bool saved=false; float ortho=0; };
         Bookmark m_slots[4]{};
         ImVec2 m_center{},m_second{},m_pivot{};
         float m_moveStep=.5f,m_angleStep=15.f,m_scaleStep=.1f,m_size=1.f;

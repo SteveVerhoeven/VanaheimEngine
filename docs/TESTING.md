@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.6.1 DX11 editor)
+# VanaheimEngine Windows test instructions (v0.6.7 DX11 editor)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -11,9 +11,19 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 12 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
 
+## Vanir editor v0.6.7
+
+- Drag an object row onto a parent. Drop it on Scene root to detach. Children follow parent transforms. Cycles, singular parent transforms and reparenting that requires shear are rejected. Detach children before deleting a parent. Previously saved scenes without ObjectId load as roots. Keep a backup before saving in this version.
+- Ctrl-click additional objects. Shift-click also toggles a row. The eye hides the branch and the padlock protects local edits. F2 renames the active object. Right-click a root and choose Folder to organize selected roots without parenting. Use the + menu to expand or collapse all. Ctrl+D duplicates a basic mesh branch in place. Move the copy to see both.
+- W moves. Drag an axis, coloured plane or white centre. E rotates with X, Y and Z rings. R scales the active object. Options controls snapping increments, handle size, move axes and handle anchor. Hold Shift for precision or Ctrl for temporary snapping. Escape cancels an active drag.
+- Drag Inspector fields to edit the selection. Ctrl-click for numeric entry. Right-click an axis to reset. The ... menu links scale or copies, pastes and resets local transforms. Ctrl+Z and Ctrl+Y undo and redo transforms and parenting for the current selection. Changes of selection clear history. Duplication, deletion, folder and surface edits have no undo.
+- Search ContentBrowser by name or type. Project includes subfolders. Refresh rebuilds previews. Model previews use sampled triangles and are limited to 48 cached entries. Double-click a model to place it ahead of the camera. Drag onto the viewport to intersect the ground plane, with a six-unit ray fallback. Dropping a texture onto a mesh changes its base map. Texture slots also accept normal and roughness/metal maps.
+- Right mouse + WASD flies. Scroll while flying to change speed. Scroll alone to dolly or zoom. Middle drag pans. Alt + left drag orbits the selection. F frames it. View includes a ground grid, four session bookmarks and orthographic front, side and top views. G hides selection and grid. The view menu next to Frame offers mesh diagnostics including wireframe. Post-processing still applies to diagnostic colours.
+- Reset layout or Ctrl+Shift+L restores docking. Font sizing uses the startup monitor DPI. Restart after moving to a different display scale.
+
 ## v0.5 asset workshop
 
-1. Open ContentBrowser > Workshop and drag Marker.prefab, Marker.gltf, Barrier.glb or Wedge.obj onto Viewport. Objects appear six metres along the camera direction. The inspector selects the first part. Use the coloured handles to position it.
+1. Open ContentBrowser > Workshop and drag Marker.prefab, Marker.gltf, Barrier.glb or Wedge.obj onto Viewport. Placement follows the viewport cursor. The inspector selects the first part. Use the coloured handles to position it.
 2. Open Lighting > Asset sources. Expand the source for dependencies. Editing a source or an external dependency triggers a reload about once per second while watching. The CPU importer runs asynchronously, with texture decode and GPU creation on the main thread. The queue accepts one job. Reload replaces source material values and geometry but retains object transforms. Drop the source again if the number of primitives changes. A failed multi-part GPU reload can update earlier parts.
 3. For a single-part source, edit the surface and click Save surface prefab under Asset sources. This creates a sibling .prefab with the model filename and numeric surface properties, without replacing an existing file. Refresh the browser. The prefab does not store texture overrides or transforms. Saving a scene bakes the meshes and surfaces, ending live source tracking when reopened. Texture references remain external.
 4. In Textures, drag an image onto a Surface > Texture slots button. Albedo uses sRGB. Roughness is green and metallic blue. Right-click a PNG, BMP or JPG and choose Bake BC3 DDS to generate a separate mipmapped texture. Use multiples of four up to 4096 pixels per side. The browser caches image previews for small files among its first 48 entries. Meshes use icons.
@@ -32,7 +42,7 @@ Do not enable that environment variable for normal play.
 - New layouts focus the scene viewport. The camera tab falls back to the scene when no preview camera is selected. Window reopens closed panels. File shares New, Open and Save As commands with keyboard shortcuts.
 - Smoke checks undo, redo, branching, selection reset and camera component removal on a temporary object. See smoke-history.txt. This exercises the underlying commands without simulating mouse input.
 - Click a visible mesh or search the Hierarchy and select a row. Check the amber outline on visible pixels, matching row and editable name. Click the sky or press Escape over the viewport to clear selection.
-- W moves, E rotates and R scales while the mouse is over the viewport. Drag along a red X, green Y or blue Z handle. Drag the white centre for screen-plane movement or uniform scale. Snap steps are 0.5 units, 15 degrees or 10 percent of the starting scale. F frames the selection. Hold RMB for flight with WASD.
+- W moves, E rotates and R scales while the mouse is over the viewport. Drag along a red X, green Y or blue Z handle. Drag the white centre for screen-plane movement or uniform scale. Default snap steps are 0.5 units, 15 degrees or 10 percent of the starting scale. F frames the selection. Hold RMB for flight with WASD.
 - For precise changes, Ctrl-click a transform number in Inspector and type a value. Check Undo and Redo, then save and reopen the scene.
 - The fresh switchyard has individual mills, trees, fences, lamps and containers. Saved geometry retains its old grouping. Instanced groves select as a group. Light sources and cables are separate from movable fixtures.
 - Undo and Redo store up to 64 poses for the current selection. One continuous mouse drag is one edit. Selecting another object clears history. Material edits, component changes and deletion are outside this stack.

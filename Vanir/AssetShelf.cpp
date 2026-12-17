@@ -1,6 +1,7 @@
 #include "VanirPCH.h"
 #include "AssetShelf.h"
 #include "StaticAsset.h"
+#include "MeshPreview.h"
 #include "Texture.h"
 #include "Material_Basic.h"
 #include <iomanip>
@@ -55,11 +56,12 @@ void Drop(const fs::path& path,float u,float v)
         auto* camera=Locator::GetSceneCameraService();
         const auto inverse=XMMatrixInverse(nullptr,XMLoadFloat4x4(&camera->GetViewProjection()));
         const auto point=XMVector3TransformCoord(XMVectorSet(2*u-1,1-2*v,.5f,1),inverse);
-        const auto ray=XMVector3Normalize(XMVectorSubtract(point,XMLoadFloat3(&a)));
+        const auto start=camera->OrthoHeight()>0?XMVector3TransformCoord(XMVectorSet(2*u-1,1-2*v,0,1),inverse):XMLoadFloat3(&a);
+        const auto ray=XMVector3Normalize(XMVectorSubtract(point,start));
         const float y=XMVectorGetY(ray);
-        float distance=std::abs(y)>.0001f?-a.y/y:6.f;
+        float distance=std::abs(y)>.0001f?-XMVectorGetY(start)/y:6.f;
         if(!(distance>.25f && distance<200.f))distance=6.f;
-        XMStoreFloat3(&entry.origin,XMVectorAdd(XMLoadFloat3(&a),XMVectorScale(ray,distance)));
+        XMStoreFloat3(&entry.origin,XMVectorAdd(start,XMVectorScale(ray,distance)));
     }
     Start(std::move(entry));
 }
@@ -188,6 +190,8 @@ void Smoke(Scene& scene)
         if(gltf.parts.size()!=1 || obj.parts.size()!=1 || obj.parts.front().indices.size()!=24)
             throw std::runtime_error("Asset counts");
         auto barrier=binary.get();
+        if(Preview::Build("../Game/Assets/Workshop/Barrier.glb").size()!=312)
+            throw std::runtime_error("Mesh thumbnail");
         if(barrier.parts.size()!=1 || barrier.parts[0].indices.size()!=936 ||
            !Assets::Place(scene,barrier.parts[0],{-2.45f,0,-10.f}))
             throw std::runtime_error("GLB worker import");

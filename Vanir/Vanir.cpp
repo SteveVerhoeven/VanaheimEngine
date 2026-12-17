@@ -134,7 +134,11 @@ void Vanir::Prerender()
 
     OpenDockSpace();
     auto* inspector=GetUI<InspectorUI>();
-    if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))Locator::GetGraphicsService()->editorView=ImGui::GetFrameCount()==10?2:0;
+    if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)){
+        const auto frame=ImGui::GetFrameCount();
+        Locator::GetGraphicsService()->editorView=frame==10?2:frame==6?6:0;
+        if(frame==6 || frame==7)Locator::GetSceneCameraService()->SetOrthoHeight(frame==6?18.f:0.f);
+    }
     if(ImGui::GetFrameCount()==12 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
         inspector->SetHighlightedGameObject(nullptr);
     Locator::GetGraphicsService()->SetSelection(Locator::GetGraphicsService()->gameView?nullptr:inspector->GetHighlightedCameraGameobject());
@@ -236,6 +240,8 @@ void Vanir::Render()
     }
     if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
     {
+        if(ImGui::GetFrameCount()==6 && FAILED(Locator::GetGraphicsService()->CaptureWire()))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"Wireframe capture failed"<<std::endl;
         if(ImGui::GetFrameCount()==10)
         {
             using namespace DirectX;

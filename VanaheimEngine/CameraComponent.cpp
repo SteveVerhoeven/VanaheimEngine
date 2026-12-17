@@ -95,7 +95,7 @@ const DirectX::XMFLOAT4X4& CameraComponent::GetProjection()
 
 			// Explanation for all parameters in link below
 			// Reference: https://docs.microsoft.com/en-us/windows/win32/api/directxmath/nf-directxmath-xmmatrixperspectivefovlh
-			projection = DirectX::XMMatrixPerspectiveFovLH(FovAngleY, AspectRatio, NearZ, FarZ);
+			projection = m_ortho>0?DirectX::XMMatrixOrthographicLH(m_ortho*AspectRatio,m_ortho,NearZ,FarZ):DirectX::XMMatrixPerspectiveFovLH(FovAngleY, AspectRatio, NearZ, FarZ);
 		}
 		XMStoreFloat4x4(&m_Projection, projection);
 

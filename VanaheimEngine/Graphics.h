@@ -139,11 +139,13 @@ class Graphics final : public FrameBackend
 		
 		void SetMainRenderTarget() override;
 		void SetGameRenderTarget() override;
+        ID3D11RasterizerState* WireState() const { return m_collectIds && editorView==6 && !gameView?m_wire:nullptr; }
         int editorView=0;
         bool gameView=false;
         void SetSelection(GameObject* object) { m_selection=object; }
         unsigned RegisterVisible(GameObject* object);
         GameObject* Pick(float u,float v);
+        HRESULT CaptureWire() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-wire.bmp"); }
         HRESULT CaptureNormals() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-normals.bmp"); }
         HRESULT CaptureSelection() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-selection.bmp"); }
 		void SetCameraRenderTarget() override;
@@ -209,6 +211,7 @@ class Graphics final : public FrameBackend
 			ID3D11ShaderResourceView* sample = nullptr;
 		};
 		HdrTarget m_hdrGame{}, m_hdrCamera{}, m_idTarget{};
+        ID3D11RasterizerState* m_wire=nullptr;
         ID3D11Texture2D* m_idPixel=nullptr;
         struct VisibleObject { GameObject* object; std::weak_ptr<int> life; };
         std::vector<VisibleObject> m_visible;

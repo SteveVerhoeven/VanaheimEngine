@@ -3,6 +3,7 @@
 
 #include <Graphics.h>
 #include <Mesh.h>
+#include <Material_Basic.h>
 #include "MoveCameraCommand.h"
 #include <Window.h>
 #include <Scene.h>
@@ -81,7 +82,7 @@ void ViewportUI::ShowWindow()
     auto* graphics=Locator::GetGraphicsService();
     ImGui::SameLine();
     ImGui::SetNextItemWidth(108);
-    ImGui::Combo("##view",&graphics->editorView,"Lit\0Unlit\0Normals\0Roughness\0Metallic\0Depth\0");
+    ImGui::Combo("##view",&graphics->editorView,"Lit\0Unlit\0Normals\0Roughness\0Metallic\0Depth\0Wireframe\0");
     ImGui::SameLine();
     if(ImGui::Button("View")) ImGui::OpenPopup("Camera tools");
     if(ImGui::BeginPopup("Camera tools")){
@@ -91,13 +92,33 @@ void ViewportUI::ShowWindow()
         ImGui::TextDisabled("RMB + WASD   Fly   /   Wheel   Dolly");
         ImGui::TextDisabled("Alt + drag   Orbit selection   /   MMB   Pan");
         auto* eye=Locator::GetSceneManagerService()->GetActiveGameScene()->GetSceneCamera()->GetComponent<TransformComponent>();
+        auto* lens=Locator::GetSceneCameraService();
+        bool ortho=lens->OrthoHeight()>0;
+        if(ImGui::Checkbox("Orthographic",&ortho))lens->SetOrthoHeight(ortho?16.f:0.f);
+        const char* views[]={"Front","Side","Top"};
+        for(int i=0;i<3;i++){
+            if(i)ImGui::SameLine();
+            if(ImGui::SmallButton(views[i])){
+                auto* target=Locator::GetEditorService()->GetUI<InspectorUI>()->GetHighlightedCameraGameobject();
+                DirectX::XMFLOAT3 center{};
+                if(target){
+                    auto* t=target->GetComponent<TransformComponent>();
+                    center=t->GetWorldPosition();
+                    if(auto* model=target->GetComponent<ModelComponent>())if(auto* mesh=model->GetMesh())
+                        DirectX::XMStoreFloat3(&center,DirectX::XMVector3TransformCoord(DirectX::XMLoadFloat3(&mesh->Bounds().Center),t->WorldNow()));
+                }
+                eye->Rotate(i==2?90.f:0.f,i==1?90.f:0.f,0.f);
+                eye->Translate(center.x-(i==1?30.f:0.f),center.y+(i==2?30.f:0.f),center.z-(i==0?30.f:0.f));
+                lens->SetOrthoHeight(16.f);
+            }
+        }
         for(int i=0;i<4;i++){
             auto& slot=m_slots[i];
             ImGui::PushID(i);
             ImGui::Text("Bookmark %d",i+1);ImGui::SameLine();
-            if(ImGui::SmallButton("Store"))slot={eye->GetPosition(),eye->GetLocalRotationRadians(),true};
+            if(ImGui::SmallButton("Store"))slot={eye->GetPosition(),eye->GetLocalRotationRadians(),true,lens->OrthoHeight()};
             ImGui::SameLine();ImGui::BeginDisabled(!slot.saved);
-            if(ImGui::SmallButton("Recall")){eye->Translate(slot.position);eye->SetLocalRotation(slot.angles);}
+            if(ImGui::SmallButton("Recall")){eye->Translate(slot.position);eye->SetLocalRotation(slot.angles);lens->SetOrthoHeight(slot.ortho);}
             ImGui::EndDisabled();ImGui::PopID();
         }
         ImGui::EndPopup();
@@ -134,7 +155,18 @@ void ViewportUI::ShowWindow()
 			OpenSceneCommand* pOpenSceneCommand{ dynamic_cast<OpenSceneCommand*>(pCommand) };
 			if (_wcsicmp(fullPath.extension().c_str(),L".Vanaheim")!=0) {
                 const auto cursor=ImGui::GetMousePos();
-                Shelf::Drop(fullPath,(cursor.x-imageOrigin.x)/imageSize.x,(cursor.y-imageOrigin.y)/imageSize.y);
+                const float u=(cursor.x-imageOrigin.x)/imageSize.x,v=(cursor.y-imageOrigin.y)/imageSize.y;
+                auto ext=fullPath.extension();
+                if(ext==".png" || ext==".jpg" || ext==".bmp" || ext==".dds" || ext==".tga"){
+                    auto* obj=graphics->Pick(u,v);
+                    auto* model=obj && !obj->locked?obj->GetComponent<ModelComponent>():nullptr;
+                    auto* material=model?dynamic_cast<Material_Basic*>(model->GetMaterial()):nullptr;
+                    if(material){
+                        auto s=material->GetSurface();
+                        if(SUCCEEDED(material->LoadPBRTextures(fullPath.generic_string(),s.metallicRoughness,s.normal)))
+                            Locator::GetEditorService()->GetUI<InspectorUI>()->SetHighlightedGameObject(obj);
+                    }
+                }else if(ext==".glb" || ext==".gltf" || ext==".obj" || ext==".prefab")Shelf::Drop(fullPath,u,v);
             }
             else if (pOpenSceneCommand)
             {
@@ -219,6 +251,7 @@ void ViewportUI::Navigate(ImVec2 origin,ImVec2 size)
         auto& speed=MoveCameraCommand::speedFactor;
         if(io.MouseWheel!=0){
             if(ImGui::IsMouseDown(1))speed=(std::max)(.1f,(std::min)(8.f,speed*std::pow(1.25f,io.MouseWheel)));
+            else if(camera->OrthoHeight()>0)camera->SetOrthoHeight((std::max)(.1f,(std::min)(1000.f,camera->OrthoHeight()*std::pow(.85f,io.MouseWheel))));
             else eye->Translate(XMVectorAdd(position,XMVectorScale(XMLoadFloat3(&eye->GetForward()),speed*io.MouseWheel)));
         }
         if(ImGui::IsMouseDragging(2)){
@@ -301,6 +334,7 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
     }
     auto* eye=Locator::GetSceneManagerService()->GetActiveGameScene()->GetSceneCamera()->GetComponent<TransformComponent>();
     if(m_frame && eye!=transform){
+        if(camera->OrthoHeight()>0)camera->SetOrthoHeight(2.4f*radius);
         const float distance=1.2f*radius/(std::max)(.01f,std::sin(camera->GetFOV_Radians()*.5f));
         eye->Translate(XMVectorSubtract(XMLoadFloat3(&pos),XMVectorScale(XMLoadFloat3(&eye->GetForward()),distance)));
         camera->SetUpdateFlags(VIEW|VIEWINVERSE|VIEWPROJECTION|VIEWPROJECTIONINVERSE);
@@ -379,7 +413,7 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
         }else if(hover<3) m_unitsPerPixel=m_mode==0?units[hover]:axis[hover];
         else {
             const float depth=XMVectorGetW(XMVector3Transform(XMLoadFloat3(&pos),vp));
-            m_unitsPerPixel={2*depth*std::tan(camera->GetFOV_Radians()*.5f)/size.y,0.f};
+            m_unitsPerPixel={camera->OrthoHeight()>0?camera->OrthoHeight()/size.y:2*depth*std::tan(camera->GetFOV_Radians()*.5f)/size.y,0.f};
         }
     }
     const int active=m_axis>=0?m_axis:hover;

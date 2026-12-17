@@ -57,7 +57,7 @@ void ContentBrowserUI::ShowWindow()
 
 	ImGuiWindowFlags window_flags = ImGuiWindowFlags_None;
 	BeginWindowBase(window_flags);
-	if (ImGui::SmallButton("Refresh")) m_UIChanged=true;
+	if (ImGui::SmallButton("Refresh")) {m_previews.Clear();m_UIChanged=true;}
     if(m_CurrentDirectory!=s_GameAssetPath) { ImGui::SameLine(); DrawBackButton(); }
     ImGui::SameLine();
     if(ImGui::SmallButton("Assets")){m_CurrentDirectory=s_GameAssetPath;m_UIChanged=true;m_project=false;}
@@ -224,7 +224,8 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
                 ImGui::InvisibleButton("asset",{iconSize+10,iconSize+6});
                 auto a=ImGui::GetItemRectMin();
                 if(ImGui::IsItemHovered()) ImGui::GetWindowDrawList()->AddRectFilled(a,ImGui::GetItemRectMax(),IM_COL32(50,76,108,255),4);
-                Glyph::Draw(ImGui::GetWindowDrawList(),{a.x+5,a.y+3},iconSize,file.IsDirectory?Glyph::Folder:
+                if(file.Icon!=m_pMeshIcon || !ImGui::IsItemVisible() || !m_previews.Draw(file.Path,{a.x+5,a.y+3},iconSize))
+                    Glyph::Draw(ImGui::GetWindowDrawList(),{a.x+5,a.y+3},iconSize,file.IsDirectory?Glyph::Folder:
                     file.Icon==m_pMeshIcon?Glyph::Cube:file.Icon==m_pSceneIcon?Glyph::SceneFile:Glyph::Document);
             }else ImGui::ImageButton((ImTextureID)file.Icon->GetShaderResourceView(),{iconSize,iconSize});
 			ImGui::PopStyleColor();

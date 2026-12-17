@@ -46,6 +46,7 @@ Graphics::~Graphics()
 		DELETE_RESOURCE(slot.end);
 	}
 	DELETE_RESOURCE(m_composite);
+    DELETE_RESOURCE(m_wire);
     DELETE_RESOURCE(m_idPixel);
     DELETE_RESOURCE(m_idTarget.render);
     DELETE_RESOURCE(m_idTarget.sample);
@@ -158,6 +159,12 @@ HRESULT Graphics::InitializeDirectX(const int width, const int height)
 	if (FAILED(hr)) return hr;
 	m_idWidth=static_cast<UINT>(width);
     m_idHeight=static_cast<UINT>(height);
+    D3D11_RASTERIZER_DESC wire{};
+    wire.FillMode=D3D11_FILL_WIREFRAME;
+    wire.CullMode=D3D11_CULL_NONE;
+    wire.DepthClipEnable=TRUE;
+    hr=m_pDevice->CreateRasterizerState(&wire,&m_wire);
+    if(FAILED(hr))return hr;
     hr=CreateHdrTarget(m_idWidth,m_idHeight,m_idTarget,DXGI_FORMAT_R32_UINT);
     if(FAILED(hr)) return hr;
     D3D11_TEXTURE2D_DESC pixel{};
