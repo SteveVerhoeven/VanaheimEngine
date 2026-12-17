@@ -194,7 +194,7 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
 	float transmittance = exp(-max(gFogDensity, 0.0f) * distanceToCamera);
 	radiance = lerp(max(gFogColor, 0.0f), radiance, transmittance);
 	// Linear scene radiance; exposure and filmic curve belong to the HDR composite.
-	return float4(min(radiance * max(gExposure, 0.0f), 10000.0f),1.0f);
+	return float4(min(radiance * max(gExposure, 0.0f), 10000.0f),1.0f+min(60000.0f,rcp(max(input.Position.w,.00001f))));
 }
 
 // ------------------------

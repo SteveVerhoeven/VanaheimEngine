@@ -1,12 +1,14 @@
 #pragma once
 #include "LightingSettings.h"
 
-class Graphics final
+#include "FrameBackend.h"
+
+class Graphics final : public FrameBackend
 {
 	public:
 		Graphics(HWND hWnd, const int width, const int height);
 		Graphics(Window* pWindow);
-		~Graphics();
+		~Graphics() override;
 
 		Graphics(const Graphics&) = delete;
 		Graphics& operator=(const Graphics&) = delete;
@@ -121,10 +123,10 @@ class Graphics final
 		unsigned long long GetSubmittedIndices() const { return m_submittedIndices; }
 		HRESULT GetLastPresentStatus() const { return m_presentStatus; }
 		float GetGpuMilliseconds() const { return m_gpuMilliseconds; }
-		HRESULT ResolveGame(const LightingSettings& lighting);
-		HRESULT ResolveCamera(const LightingSettings& lighting);
-		void ClearBackbuffer();
-		void PresentBackbuffer();
+		bool ResolveGame(const LightingSettings& lighting) override;
+		bool ResolveCamera(const LightingSettings& lighting) override;
+		void ClearBackbuffer() override;
+		void PresentBackbuffer() override;
 
 		inline ID3D11Device* GetDevice() const { return m_pDevice; }
 		inline ID3D11DeviceContext* GetDeviceContext() const { return m_pDeviceContext; }
@@ -132,9 +134,9 @@ class Graphics final
 		inline ID3D11ShaderResourceView* GetShaderResourceView_Game() const { return m_pShaderResourceView_Game; }
 		inline ID3D11ShaderResourceView* GetShaderResourceView_Camera() const { return m_pShaderResourceView_Camera; }
 		
-		void SetMainRenderTarget();
-		void SetGameRenderTarget();
-		void SetCameraRenderTarget();
+		void SetMainRenderTarget() override;
+		void SetGameRenderTarget() override;
+		void SetCameraRenderTarget() override;
 
 		void SetFullscreen(const bool isFullscreen)
 		{

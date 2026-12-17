@@ -1,7 +1,7 @@
 #include "VanaheimPCH.h"
 #include "SceneManager.h"
 #include "Scene.h"
-#include "Graphics.h"
+#include "FrameBackend.h"
 #include "Application.h"
 
 //#include "../Vanir/InspectorUI.h"
@@ -14,7 +14,6 @@ SceneManager::SceneManager()
 			 , m_ActiveMenuSceneIndex()
 			 , m_MenuActive(true)
 			 , m_GameActive(false)
-			 , m_pGraphics(nullptr)
 			 , m_pUIManager(nullptr)
 {}
 SceneManager::~SceneManager()
@@ -31,7 +30,6 @@ SceneManager::~SceneManager()
 
 void SceneManager::Initialize()
 {
-	m_pGraphics = Locator::GetGraphicsService();
 
 	for (Scene* pScene : m_pMenuScenes)
 		pScene->Initialize();
@@ -71,13 +69,13 @@ void SceneManager::LateUpdate()
 	for (Scene* pScene : m_pGameScenes)
 		pScene->LateUpdate();
 }
-void SceneManager::Render(Application& vEditor)
+bool SceneManager::Render(Application& vEditor, FrameBackend& backend)
 {	
-	m_pGraphics->ClearBackbuffer();
+	backend.ClearBackbuffer();
 	vEditor.Prerender();
 	
 	SetSceneCameraAsMain();
-	m_pGraphics->SetGameRenderTarget();		// Set the render target for the viewport in the UI
+	backend.SetGameRenderTarget();		// Set the render target for the viewport in the UI
 	// Shadow depth is camera-independent; generate once, then reuse for both views.
 	for (auto* scene : m_pMenuScenes) scene->PrepareRender();
 	for (auto* scene : m_pGameScenes) scene->PrepareRender();
@@ -89,28 +87,27 @@ void SceneManager::Render(Application& vEditor)
 	
 	const auto* activeScene = GetActiveGameScene();
 	const LightingSettings lighting = activeScene ? activeScene->GetLighting() : LightingSettings{};
-	HRESULT hr = m_pGraphics->ResolveGame(lighting);
-	LOG_HRESULT(hr, "SceneManager::ResolveGame", __FILE__, std::to_string(__LINE__));
+	bool success = backend.ResolveGame(lighting);
 	if (vEditor.PreSideCamRender())
 	{
 		Locator::GetResourceManagerService()->ResetInstancedMeshes();
-		m_pGraphics->SetCameraRenderTarget();	// Set the render target for the camera viewport in the UI
+		backend.SetCameraRenderTarget();	// Set the render target for the camera viewport in the UI
 		for (Scene* pScene : m_pMenuScenes)
 			pScene->Render();
 
 		for (Scene* pScene : m_pGameScenes)
 			pScene->Render();
 		
-		hr = m_pGraphics->ResolveCamera(lighting);
-		LOG_HRESULT(hr, "SceneManager::ResolveCamera", __FILE__, std::to_string(__LINE__));
+		success = backend.ResolveCamera(lighting) && success;
 		SetSceneCameraAsMain();
 	}
 	
-	m_pGraphics->SetMainRenderTarget();		// Set the render target for the entire program window
+	backend.SetMainRenderTarget();		// Set the render target for the entire program window
 	vEditor.Render();
 
 	vEditor.Postrender();
-	m_pGraphics->PresentBackbuffer();
+	backend.PresentBackbuffer();
+	return success;
 }
 
 void SceneManager::DeactivateAllGameScenes()

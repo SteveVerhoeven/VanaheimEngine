@@ -19,6 +19,12 @@ struct LightingSettings
     float ambient[3] = { 0.15f, 0.15f, 0.15f };
     float intensity = 2.5f;
     float exposure = 1.0f;
+    float occlusion = .85f;
+    float bloom = .14f;
+    float saturation = 1.f;
+    float contrast = 1.f;
+    float clouds = .65f;
+    float antiAlias = .75f;
     float fogDensity = 0.0f;
     float fogColor[3] = { 0.35f, 0.40f, 0.45f };
     float skyZenith[3] = { 0.13f, 0.20f, 0.28f };

@@ -163,6 +163,16 @@ void Vanir::Render()
             ImGui::SliderFloat("Fog density", &light.fogDensity, 0.0f, 0.05f, "%.4f");
             ImGui::ColorEdit3("Fog / horizon", light.fogColor);
             ImGui::ColorEdit3("Sky zenith", light.skyZenith);
+            if (ImGui::TreeNode("Post processing"))
+            {
+                ImGui::SliderFloat("Contact occlusion", &light.occlusion, 0.f, 2.f);
+                ImGui::SliderFloat("Bloom", &light.bloom, 0.f, .6f);
+                ImGui::SliderFloat("Saturation", &light.saturation, 0.f, 2.f);
+                ImGui::SliderFloat("Contrast", &light.contrast, .5f, 1.5f);
+                ImGui::SliderFloat("Cloud cover", &light.clouds, 0.f, 1.f);
+                ImGui::SliderFloat("Edge smoothing", &light.antiAlias, 0.f, 1.f);
+                ImGui::TreePop();
+            }
             if (ImGui::TreeNode("Local lights"))
             {
                 static int selected = 0;

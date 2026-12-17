@@ -1,5 +1,6 @@
 #include "VanaheimPCH.h"
 #include "Graphics.h"
+#include "CameraComponent.h"
 #include "Window.h"
 #include "Application.h"
 #include "Material.h"
@@ -621,6 +622,19 @@ HRESULT Graphics::ResolveHdr(const HdrTarget& target, ID3D11RenderTargetView* ou
     auto* pass = m_composite->GetTechniqueByName("Composite")->GetPassByIndex(0);
     if (!source->IsValid() || !scale->IsValid() || !pass->IsValid()) return E_FAIL;
 
+    auto* camera = Locator::GetSceneCameraService();
+    if (!camera) return E_UNEXPECTED;
+    auto inverse = camera->GetViewInverse();
+    const auto& projection = camera->GetProjection();
+    if (!(projection._11 > 0 && projection._22 > 0)) return E_INVALIDARG;
+    float optics[4] = {1.f/projection._11, 1.f/projection._22, lighting.occlusion, lighting.bloom};
+    float sunlight[4] = {lighting.direction[0], lighting.direction[1], lighting.direction[2], lighting.intensity};
+    float grade[4] = {lighting.saturation, lighting.contrast, lighting.clouds, lighting.antiAlias};
+    if (FAILED(m_composite->GetVariableByName("gViewInverse")->AsMatrix()->SetMatrix(&inverse._11)) ||
+        FAILED(m_composite->GetVariableByName("gOptics")->AsVector()->SetFloatVector(optics)) ||
+        FAILED(m_composite->GetVariableByName("gSun")->AsVector()->SetFloatVector(sunlight)) ||
+        FAILED(m_composite->GetVariableByName("gGrade")->AsVector()->SetFloatVector(grade))) return E_FAIL;
+
     // Preserve fixed-function state for the next camera's mesh pass.
     ID3D11DepthStencilState* depth = nullptr;
     ID3D11RasterizerState* raster = nullptr;
@@ -656,13 +670,17 @@ HRESULT Graphics::ResolveHdr(const HdrTarget& target, ID3D11RenderTargetView* ou
     DELETE_RESOURCE(raster);
     return hr;
 }
-HRESULT Graphics::ResolveGame(const LightingSettings& lighting)
+bool Graphics::ResolveGame(const LightingSettings& lighting)
 {
-    return ResolveHdr(m_hdrGame, m_pRenderTargetView_Game, lighting);
+    const HRESULT hr = ResolveHdr(m_hdrGame, m_pRenderTargetView_Game, lighting);
+    LOG_HRESULT(hr, "Graphics::ResolveHdr", __FILE__, std::to_string(__LINE__));
+    return SUCCEEDED(hr);
 }
-HRESULT Graphics::ResolveCamera(const LightingSettings& lighting)
+bool Graphics::ResolveCamera(const LightingSettings& lighting)
 {
-    return ResolveHdr(m_hdrCamera, m_pRenderTargetView_Camera, lighting);
+    const HRESULT hr = ResolveHdr(m_hdrCamera, m_pRenderTargetView_Camera, lighting);
+    LOG_HRESULT(hr, "Graphics::ResolveHdr", __FILE__, std::to_string(__LINE__));
+    return SUCCEEDED(hr);
 }
 
 // Delayed query ring: never waits or flushes for timing results.

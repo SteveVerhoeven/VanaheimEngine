@@ -2,7 +2,7 @@
 #include <vector>
 
 class Scene;
-class Graphics;
+class FrameBackend;
 class UIManager;
 class Application;
 class HierarchyUI;
@@ -18,7 +18,7 @@ class SceneManager final
 		void Update(const float elapsedSec);
 		void FixedUpdate(const float timeEachUpdate);
 		void LateUpdate();
-		void Render(Application& vEditor);
+		bool Render(Application& vEditor, FrameBackend& backend);
 
 		void AddGameScene(Scene* pScene) { m_pGameScenes.push_back(pScene); }
 		void AddMenuScene(Scene* pScene) { m_pMenuScenes.push_back(pScene); }
@@ -55,7 +55,6 @@ class SceneManager final
 		int m_ActiveMenuSceneIndex;
 		std::vector<Scene*> m_pGameScenes;
 		std::vector<Scene*> m_pMenuScenes;
-		Graphics* m_pGraphics;
 		UIManager* m_pUIManager;
 
 		void SetSceneCameraAsMain();

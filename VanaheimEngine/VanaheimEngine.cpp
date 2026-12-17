@@ -91,7 +91,11 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
 		m_pSceneManager->LateUpdate();
 
 		// Render game
-		m_pSceneManager->Render(vEditor);
+		if (!m_pSceneManager->Render(vEditor, *m_pGraphics))
+        {
+            m_pInputManager->QuitGame();
+            return 4;
+        }
 		if (smoke && ++frames == 12)
 		{
 			const auto* scene = m_pSceneManager->GetActiveGameScene();
@@ -104,7 +108,7 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
 				<< "\nsubmittedIndices=" << m_pGraphics->GetSubmittedIndices()
 				<< "\npresent=" << std::hex << m_pGraphics->GetLastPresentStatus() << '\n';
 			m_pInputManager->QuitGame();
-			return scene && scene->GetShadowStatus() == S_OK && scene->GetShadowDraws() > 0 && m_pGraphics->GetDrawCalls() > scene->GetShadowDraws() && SUCCEEDED(hr) && report.good() ? 0 : 3;
+			return scene && scene->GetShadowStatus() == S_OK && scene->GetShadowDraws() > 0 && m_pGraphics->GetDrawCalls() > scene->GetShadowDraws() && SUCCEEDED(hr) && SUCCEEDED(m_pGraphics->GetLastPresentStatus()) && report.good() ? 0 : 3;
 		}
 	}
 
