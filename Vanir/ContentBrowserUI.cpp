@@ -1,6 +1,7 @@
 #include "VanirPCH.h"
 #include "ContentBrowserUI.h"
 #include <Texture.h>
+#include "AssetShelf.h"
 #include "Glyph.h"
 
 static const std::filesystem::path s_GameAssetPath{ "../Game/Assets" };
@@ -59,7 +60,29 @@ void ContentBrowserUI::ShowWindow()
 	if (ImGui::SmallButton("Refresh")) m_UIChanged=true;
     if(m_CurrentDirectory!=s_GameAssetPath) { ImGui::SameLine(); DrawBackButton(); }
     ImGui::SameLine();
-    ImGui::TextDisabled("%s",m_CurrentDirectory.filename().string().c_str());
+    if(ImGui::SmallButton("Assets")){m_CurrentDirectory=s_GameAssetPath;m_UIChanged=true;m_project=false;}
+    ImGui::SameLine();
+    if(m_search.Draw("##assets",135.f))m_UIChanged=true;
+    if(ImGui::IsItemHovered())ImGui::SetTooltip("Search assets by name");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(104);
+    if(ImGui::Combo("##type",&m_type,"All assets\0Models\0Textures\0Scenes\0Folders\0"))m_UIChanged=true;
+    ImGui::SameLine();
+    if(ImGui::Checkbox("Project",&m_project))m_UIChanged=true;
+    if(ImGui::IsItemHovered())ImGui::SetTooltip("Search across all asset folders");
+    if(!m_delete.empty())ImGui::OpenPopup("Delete asset?");
+    if(ImGui::BeginPopupModal("Delete asset?",nullptr,ImGuiWindowFlags_AlwaysAutoResize)){
+        ImGui::TextWrapped("Permanently remove %s? Scene references may break.",m_delete.string().c_str());
+        if(ImGui::Button("Cancel")){m_delete.clear();ImGui::CloseCurrentPopup();}
+        ImGui::SameLine();
+        if(ImGui::Button("Delete")){
+            std::error_code ec;
+            std::filesystem::remove(m_delete,ec);
+            if(ec)MessageBoxA(nullptr,"Could not remove asset. Folders must be empty.","Assets",MB_OK);
+            m_delete.clear();m_UIChanged=true;ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
     Draw();
 	EndWindowBase();
 }
@@ -134,15 +157,18 @@ void ContentBrowserUI::RefreshCache()
 
 	// PERFORMANCE: Convert directory entries to a flat list once.
 	// This avoids calling path() and filename() every single frame in Draw().
-	for (const auto& entry : std::filesystem::directory_iterator(m_CurrentDirectory))
-	{
+	auto add=[&](const std::filesystem::directory_entry& entry){
+        if(!m_search.PassFilter(entry.path().filename().string().c_str()))return;
 		CachedFile file;
 		file.Path = entry.path();
 		file.FileName = file.Path.filename().string();
 		file.IsDirectory = entry.is_directory();
 		file.Icon = ChooseWhichIcon(entry);
         auto ext=file.Path.extension();
-        if (!file.IsDirectory && (ext==".bmp" || ext==".png" || ext==".jpg" || ext==".dds" || ext==".tga") &&
+        const bool imageFile=ext==".bmp" || ext==".png" || ext==".jpg" || ext==".dds" || ext==".tga";
+        if((m_type==1 && file.Icon!=m_pMeshIcon)||(m_type==2 && !imageFile)||
+           (m_type==3 && file.Icon!=m_pSceneIcon)||(m_type==4 && !file.IsDirectory))return;
+        if (!file.IsDirectory && imageFile &&
             entry.file_size()<=4*1024*1024 && m_DirectoryCache.size()<48)
         {
             auto* image=Locator::GetResourceManagerService()->LoadTexture(file.Path.string(),true);
@@ -150,7 +176,15 @@ void ContentBrowserUI::RefreshCache()
         }
 
 		m_DirectoryCache.push_back(file);
-	}
+    };
+    try{
+        if(m_project){
+            for(const auto& item:std::filesystem::recursive_directory_iterator(s_GameAssetPath,std::filesystem::directory_options::skip_permission_denied))add(item);
+        }else for(const auto& item:std::filesystem::directory_iterator(m_CurrentDirectory))add(item);
+    }catch(const std::filesystem::filesystem_error&){m_CurrentDirectory=s_GameAssetPath;}
+    std::sort(m_DirectoryCache.begin(),m_DirectoryCache.end(),[](const CachedFile& a,const CachedFile& b){
+        return a.IsDirectory!=b.IsDirectory?a.IsDirectory:a.Path<b.Path;
+    });
 }
 
 Texture* ContentBrowserUI::ChooseWhichIcon(const std::filesystem::directory_entry& entry)
@@ -182,7 +216,7 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
 		for (const auto& file : m_DirectoryCache)
 		{
 			ImGui::TableNextColumn();
-			ImGui::PushID(file.FileName.c_str());
+			ImGui::PushID(file.Path.string().c_str());
 
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{ 0,0,0,0 });
 			if(file.Icon==m_pDirectoryIcon || file.Icon==m_pSceneIcon || file.Icon==m_pFileIcon || file.Icon==m_pMeshIcon){
@@ -193,6 +227,7 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
                     file.Icon==m_pMeshIcon?Glyph::Cube:file.Icon==m_pSceneIcon?Glyph::SceneFile:Glyph::Document);
             }else ImGui::ImageButton((ImTextureID)file.Icon->GetShaderResourceView(),{iconSize,iconSize});
 			ImGui::PopStyleColor();
+            if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",file.Path.string().c_str());
             const bool navigate=ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
 
 			// Drag & Drop
@@ -215,11 +250,9 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
                         MessageBoxA(nullptr,"DDS already exists or dimensions must be multiples of four up to 4096.","Texture bake",MB_OK);
                     else m_UIChanged=true;
                 }
-                if (ImGui::MenuItem("Delete"))
-				{
-					std::filesystem::remove_all(file.Path);
-					m_UIChanged = true;
-				}
+                if(ImGui::MenuItem("Copy asset path")) ImGui::SetClipboardText(file.Path.string().c_str());
+                if(file.Icon==m_pMeshIcon && ImGui::MenuItem("Place in scene"))Shelf::Drop(file.Path);
+                if(ImGui::MenuItem("Delete..."))m_delete=file.Path;
 				ImGui::EndPopup();
 			}
 
@@ -229,11 +262,12 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
 				if (file.IsDirectory)
 				{
 					m_CurrentDirectory = file.Path;
+                    m_search.Clear();m_project=false;m_type=0;
 					m_UIChanged = true;
-				}
-			}
+                }else if(file.Icon==m_pMeshIcon)Shelf::Drop(file.Path);
+            }
 
-			ImGui::TextWrapped("%s", file.FileName.c_str());
+            ImGui::TextWrapped("%s", file.FileName.c_str());
 			ImGui::PopID();
 		}
 		ImGui::EndTable();
@@ -269,6 +303,7 @@ void ContentBrowserUI::RecursivelyDisplayDirectoryNode(DirectoryNode& parentNode
 	if (ImGui::IsItemClicked())
 	{
 		m_CurrentDirectory = parentNode.FullPath;
+        m_project=false;
 		m_UIChanged = true;
 
 		if (opened) parentNode.AddFlags(State_Flags::IS_OPEN);
@@ -309,7 +344,7 @@ void ContentBrowserUI::RecursivelyAddDirectoryNodes(DirectoryNode& parentNode, s
 {
 	for (const auto& entry : directoryIterator)
 	{
-		if (!entry.is_directory()) continue;
+		if (!entry.is_directory() || entry.is_symlink()) continue;
 
 		DirectoryNode& childNode = parentNode.Children.emplace_back();
 		childNode.FullPath = entry.path().string();

@@ -106,6 +106,10 @@ public:
 
 private:
 	bool m_UIChanged;
+    ImGuiTextFilter m_search;
+    int m_type=0;
+    bool m_project=false;
+    std::filesystem::path m_delete;
 	std::filesystem::path m_CurrentDirectory;
 
 	// Pre-loaded icons

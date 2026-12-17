@@ -111,7 +111,10 @@ void ViewportUI::ShowWindow()
 			InputManager* pInputManager{ Locator::GetInputManagerService() };
 			Command* pCommand{ pInputManager->GetCommand({ KeyboardButton::L_CTRL, KeyboardButton::O }) };
 			OpenSceneCommand* pOpenSceneCommand{ dynamic_cast<OpenSceneCommand*>(pCommand) };
-			if (_wcsicmp(fullPath.extension().c_str(),L".Vanaheim")!=0) Shelf::Drop(fullPath);
+			if (_wcsicmp(fullPath.extension().c_str(),L".Vanaheim")!=0) {
+                const auto cursor=ImGui::GetMousePos();
+                Shelf::Drop(fullPath,(cursor.x-imageOrigin.x)/imageSize.x,(cursor.y-imageOrigin.y)/imageSize.y);
+            }
             else if (pOpenSceneCommand)
             {
                 pOpenSceneCommand->SetPath(fullPath);

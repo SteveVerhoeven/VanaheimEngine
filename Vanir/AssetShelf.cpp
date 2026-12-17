@@ -41,7 +41,7 @@ static void Start(Instance entry)
     pending=std::async(std::launch::async,[path=request.path]{return Assets::Decode(path);});
 }
 
-void Drop(const fs::path& path)
+void Drop(const fs::path& path,float u,float v)
 {
     auto* active=Locator::GetSceneManagerService()->GetActiveGameScene();
     auto* t=active->GetSceneCamera()->GetComponent<TransformComponent>();
@@ -50,6 +50,17 @@ void Drop(const fs::path& path)
     entry.path=path;
     entry.scene=active->Contents();
     entry.origin={a.x+d.x*6,a.y+d.y*6,a.z+d.z*6};
+    if(u>=0 && u<=1 && v>=0 && v<=1){
+        using namespace DirectX;
+        auto* camera=Locator::GetSceneCameraService();
+        const auto inverse=XMMatrixInverse(nullptr,XMLoadFloat4x4(&camera->GetViewProjection()));
+        const auto point=XMVector3TransformCoord(XMVectorSet(2*u-1,1-2*v,.5f,1),inverse);
+        const auto ray=XMVector3Normalize(XMVectorSubtract(point,XMLoadFloat3(&a)));
+        const float y=XMVectorGetY(ray);
+        float distance=std::abs(y)>.0001f?-a.y/y:6.f;
+        if(!(distance>.25f && distance<200.f))distance=6.f;
+        XMStoreFloat3(&entry.origin,XMVectorAdd(XMLoadFloat3(&a),XMVectorScale(ray,distance)));
+    }
     Start(std::move(entry));
 }
 
