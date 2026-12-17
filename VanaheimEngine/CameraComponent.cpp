@@ -58,7 +58,7 @@ const DirectX::XMFLOAT4X4& CameraComponent::GetView()
 			// ********************************
 			// Calculate the VIEW matrix
 			// ********************************
-			const DirectX::XMFLOAT3 worldPosition{ pTransformComponent->GetPosition() };
+			const DirectX::XMFLOAT3 worldPosition{ pTransformComponent->GetWorldPosition() };
 			const DirectX::XMFLOAT3 forward{ pTransformComponent->GetForward() };
 			const DirectX::XMFLOAT3 up{ pTransformComponent->GetUp() };
 

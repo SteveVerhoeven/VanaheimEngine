@@ -189,7 +189,32 @@ void Vanir::Render()
     {
         Landscape::Smoke(*Locator::GetSceneManagerService()->GetActiveGameScene());
         Shelf::Smoke(*Locator::GetSceneManagerService()->GetActiveGameScene());
-        const bool passed = CheckTransformHistory(*GetUI<InspectorUI>());
+        bool passed = CheckTransformHistory(*GetUI<InspectorUI>());
+        {
+            using namespace DirectX;
+            GameObject root("root"),child("child");
+            auto* parent=root.GetComponent<TransformComponent>();
+            auto* local=child.GetComponent<TransformComponent>();
+            parent->Translate(2,3,4);parent->Scale(2,2,2);parent->Rotate(15,35,20);
+            local->Translate(7,8,9);
+            auto* panel=GetUI<InspectorUI>();
+            panel->SetHighlightedGameObject(&child);
+            passed=passed && panel->Attach(&root) && !root.Reparent(&child) && !child.Reparent(&child);
+            auto nearPosition=[&](float x){return XMVector3NearEqual(local->WorldNow().r[3],XMVectorSet(x,8,9,1),XMVectorReplicate(.001f));};
+            passed=passed && nearPosition(7);
+            parent->Translate(3,3,4);
+            passed=passed && nearPosition(8);
+            panel->Restore(false);
+            passed=passed && !child.Parent() && nearPosition(7);
+            panel->Restore(true);
+            passed=passed && child.Parent()==&root && nearPosition(8) && child.Reparent(nullptr) && nearPosition(8);
+            panel->SetHighlightedGameObject(nullptr);
+            auto* world=Locator::GetSceneManagerService()->GetActiveGameScene();
+            auto* barrier=world->GetObjectByName("Barrier 1");
+            auto* track=world->GetObjectByName("Track");
+            passed=passed && barrier && track && barrier->Reparent(track);
+            std::ofstream(passed?"smoke-parent.txt":"smoke-errors.txt",std::ios::app)<<"Parent, cycle, detach, history: "<<passed<<std::endl;
+        }
         std::ofstream(passed ? "smoke-history.txt" : "smoke-errors.txt",std::ios::app)
             << "Transform history and camera removal: " << (passed ? "pass" : "failure") << std::endl;
     }
@@ -203,7 +228,7 @@ void Vanir::Render()
             const auto point=XMVector3TransformCoord(XMVectorSet(-2.45f,1.14f,-10,1),viewProjection);
             auto* graphics=Locator::GetGraphicsService();
             auto* hit=graphics->Pick(.5f+.5f*XMVectorGetX(point),.5f-.5f*XMVectorGetY(point));
-            const bool valid=hit && hit->GetComponent<NameComponent>()->GetName()=="Barrier 1" &&
+            const bool valid=hit && hit->Parent() && hit->Parent()->GetComponent<NameComponent>()->GetName()=="Track" && hit->GetComponent<NameComponent>()->GetName()=="Barrier 1" &&
                 !graphics->Pick(-.1f,.5f) && !graphics->Pick(1.f,.5f);
             std::ofstream(valid?"smoke-pick.txt":"smoke-errors.txt",std::ios::app)<<"Projected barrier pick: "<<valid<<std::endl;
             if(valid) GetUI<InspectorUI>()->SetHighlightedGameObject(hit);

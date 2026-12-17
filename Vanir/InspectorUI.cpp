@@ -13,7 +13,8 @@ InspectorUI::~InspectorUI()
 
 void InspectorUI::SetHighlightedGameObject(GameObject* pGameObject)
 {
-	if (m_pGameObject == pGameObject && !m_life.expired()) return;
+	m_others.clear();
+    if (m_pGameObject == pGameObject && !m_life.expired()) return;
     m_life=pGameObject?pGameObject->Lifetime():std::weak_ptr<int>{};
     m_reveal=true;
     if(pGameObject && ImGui::GetCurrentContext() && ImGui::FindWindowByName("Inspector")){
@@ -34,7 +35,45 @@ bool InspectorUI::CanRemove(CameraComponent* camera) const
 InspectorUI::Pose InspectorUI::CurrentPose() const
 {
     auto* t = m_pGameObject->GetComponent<TransformComponent>();
-    return { t->GetPosition(), t->GetLocalRotationRadians(), t->GetScale() };
+    auto* parent=m_pGameObject->Parent();
+    return { {parent,parent?parent->Lifetime():std::weak_ptr<int>{}},t->GetPosition(), t->GetLocalRotationRadians(), t->GetScale() };
+}
+
+std::vector<GameObject*> InspectorUI::Selection() const
+{
+    std::vector<GameObject*> result;
+    if(auto* obj=GetHighlightedCameraGameobject()){
+        result.push_back(obj);
+        for(auto& entry:m_others) if(!entry.life.expired()) result.push_back(entry.object);
+    }
+    return result;
+}
+bool InspectorUI::Selected(GameObject* obj) const
+{
+    if(obj==GetHighlightedCameraGameobject()) return true;
+    for(auto& entry:m_others) if(!entry.life.expired() && entry.object==obj) return true;
+    return false;
+}
+void InspectorUI::Select(GameObject* obj,bool extend)
+{
+    auto list=Selection();
+    if(!extend || !obj || list.empty()){ SetHighlightedGameObject(obj);return; }
+    auto it=std::find(list.begin(),list.end(),obj);
+    if(it!=list.end()) list.erase(it);else list.insert(list.begin(),obj);
+    SetHighlightedGameObject(list.empty()?nullptr:list.front());
+    for(size_t i=1;i<list.size();++i)m_others.push_back({list[i],list[i]->Lifetime()});
+}
+bool InspectorUI::Attach(GameObject* target)
+{
+    auto* obj=GetHighlightedCameraGameobject();
+    if(!obj || obj->locked || obj==target) return false;
+    if(obj->Parent()==target) return true;
+    const auto before=CurrentPose();
+    if(!obj->Reparent(target)) return false;
+    if(m_undo.size()>=64)m_undo.erase(m_undo.begin());
+    m_undo.push_back(before);
+    m_redo.clear();
+    return true;
 }
 
 void InspectorUI::RecordTransform()
@@ -52,7 +91,11 @@ void InspectorUI::Restore(bool redo)
     auto& from = redo ? m_redo : m_undo;
     auto& to = redo ? m_undo : m_redo;
     if (from.empty() || m_life.expired()) return;
-    to.push_back(CurrentPose());
+    const auto& parent=from.back().parent;
+    if(m_pGameObject->locked || (parent.object && parent.life.expired())) return;
+    auto previous=CurrentPose();
+    if(!m_pGameObject->Reparent(parent.object,false)) return;
+    to.push_back(previous);
     auto* t = m_pGameObject->GetComponent<TransformComponent>();
     t->Translate(from.back().position);
     t->SetLocalRotation(from.back().angles);
@@ -88,7 +131,9 @@ void InspectorUI::Draw()
         return;
     }
     if (m_editID != ImGui::GetActiveID() || ImGui::IsMouseReleased(0)) m_editID = 0;
+    ImGui::BeginDisabled(m_pGameObject->locked);
     DrawComponents();
+    ImGui::EndDisabled();
 }
 
 void InspectorUI::DrawComponents()

@@ -150,7 +150,7 @@ HRESULT SceneRenderer::RenderShadowCasters(Graphics& graphics, const std::vector
 {
     for (auto* object : objects)
     {
-        if (!object || object->GetToBeRemoved()) continue;
+        if (!object || object->GetToBeRemoved() || object->Hidden()) continue;
         auto* model = object->GetComponent<ModelComponent>();
         auto* renderer = object->GetComponent<RenderComponent>();
         if (!model || !renderer || !model->GetMesh()) continue;
@@ -188,7 +188,7 @@ void SceneRenderer::Render(const std::vector<GameObject*>& objects, const Lighti
     m_culled=0;
     for (auto* object : objects)
     {
-        if (!object || object->GetToBeRemoved()) continue;
+        if (!object || object->GetToBeRemoved() || object->Hidden()) continue;
         auto* model = object->GetComponent<ModelComponent>();
         auto* material = model ? dynamic_cast<Material_Basic*>(model->GetMaterial()) : nullptr;
         if (material)

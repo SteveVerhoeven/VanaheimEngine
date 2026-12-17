@@ -172,11 +172,11 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
         if(ImGui::IsKeyPressed(ImGuiKey_Escape,false)){ inspector->SetHighlightedGameObject(nullptr);return; }
     }
     auto pick=[&](){
-        inspector->SetHighlightedGameObject(Locator::GetGraphicsService()->Pick(
-            (mouse.x-origin.x)/size.x,(mouse.y-origin.y)/size.y));
+        inspector->Select(Locator::GetGraphicsService()->Pick(
+            (mouse.x-origin.x)/size.x,(mouse.y-origin.y)/size.y),io.KeyCtrl);
     };
-    if(!transform || !camera){ if(click) pick();return; }
-    auto pos=transform->GetPosition();
+    if(!transform || !camera || selected->locked){ if(click) pick();return; }
+    auto pos=transform->GetWorldPosition();
     float radius=1.f;
     if(auto* model=selected->GetComponent<ModelComponent>()){
         if(auto* mesh=model->GetMesh()){
@@ -267,6 +267,12 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
                 XMVectorScale(XMLoadFloat3(&eye->GetUp()),snap(-my*m_unitsPerPixel.x,.5f)));
             XMStoreFloat3(&value,XMVectorAdd(XMLoadFloat3(&m_initial),offset));
         }else component+=snap(delta,.5f);
+        if(auto* parent=selected->Parent()){
+            const auto basis=parent->GetComponent<TransformComponent>()->WorldNow();
+            if(std::abs(XMVectorGetX(XMMatrixDeterminant(basis)))<1.e-8f)return;
+            const auto localDelta=XMVector3TransformNormal(XMVectorSubtract(XMLoadFloat3(&value),XMLoadFloat3(&m_initial)),XMMatrixInverse(nullptr,basis));
+            XMStoreFloat3(&value,XMVectorAdd(XMLoadFloat3(&m_initial),localDelta));
+        }
         transform->Translate(value);
     }else if(m_mode==1){
         component+=snap(delta*.6f,15.f);transform->Rotate(value.x,value.y,value.z);

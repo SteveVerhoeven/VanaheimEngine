@@ -15,7 +15,9 @@ class TransformComponent final : public Component
 		TransformComponent& operator=(const TransformComponent&) = delete;
 		TransformComponent& operator=(TransformComponent&&) noexcept = delete;
 
-		void Translate(const DirectX::XMFLOAT3& position);
+		DirectX::XMMATRIX WorldNow() const;
+        bool SetFromMatrix(const DirectX::XMMATRIX& local);
+        void Translate(const DirectX::XMFLOAT3& position);
 		void Translate(const DirectX::XMVECTOR& position);
 		void Translate(const float x, const float y, const float z);
 		void Rotate(const DirectX::XMFLOAT3& rotation);

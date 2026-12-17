@@ -1,5 +1,6 @@
 #include "VanaheimPCH.h"
 #include "SceneSerializer.h"
+#include <unordered_map>
 
 #include "yaml-cpp/yaml.h"
 #include <fstream>
@@ -386,11 +387,22 @@ try
     candidate.m_Name=data["Scene"].as<std::string>();
     if (data["Lighting"]) candidate.SetLighting(DecodeLighting(data["Lighting"]));
     if (data["Shadows"]) candidate.EnableShadows(data["Shadows"].as<bool>());
+    std::unordered_map<GameObject::Id,GameObject*> ids;
+    std::vector<std::pair<GameObject*,GameObject::Id>> links;
     for (YAML::detail::iterator_value yamlGO : data["GameObjects"])
     {
         if (!yamlGO["NameComponent"] || !yamlGO["TransformComponent"]) return false;
         auto owned=std::make_unique<GameObject>("");
         auto* pGO=owned.get();
+        if(yamlGO["ObjectId"]){
+            auto id=yamlGO["ObjectId"].as<GameObject::Id>();
+            if(!id || id>0x7fffffffffffffffULL || !ids.emplace(id,pGO).second) return false;
+            pGO->m_id=id;
+            if(id>=GameObject::serial.load()) GameObject::serial.store(id+1);
+            if(yamlGO["ParentId"]) links.emplace_back(pGO,yamlGO["ParentId"].as<GameObject::Id>());
+            pGO->hidden=yamlGO["Hidden"].as<bool>(false);
+            pGO->locked=yamlGO["Locked"].as<bool>(false);
+        }
         DeserializeNameComponent(yamlGO,pGO);
         DeserializeTransformComponent(yamlGO,pGO);
         DeserializeCameraComponent(yamlGO,pGO);
@@ -405,6 +417,15 @@ try
             auto* mesh=model->GetMesh();
             if (!mesh || !mesh->GetIBuffer() || !mesh->GetVBuffer() || !model->GetMaterial()->GetEffect()) return false;
         }
+    }
+    for(auto& link:links){
+        auto found=ids.find(link.second);
+        if(found==ids.end() || !link.first->Reparent(found->second,false)) return false;
+    }
+    for(auto* object:candidate.GetObjects()){
+        unsigned depth=0;
+        for(auto* node=object->Parent();node;node=node->Parent()) if(++depth>128) return false;
+        object->FixedUpdate(0.f);
     }
     Locator::ProvideResourceService(resources.original);
     resources.original->AdoptSceneResources(resources.staged);
@@ -422,7 +443,10 @@ catch (const std::exception&) { return false; }
 void SceneSerializer::SerializeGameObject(YAML::Emitter& out, GameObject* pGameObject)
 {
 	out << YAML::BeginMap;
-	out << YAML::Key << "GameObject" << YAML::Value << "1235456871354987412";
+	out << YAML::Key << "ObjectId" << YAML::Value << pGameObject->ObjectId();
+    if(pGameObject->Parent()) out << YAML::Key << "ParentId" << YAML::Value << pGameObject->Parent()->ObjectId();
+    out << YAML::Key << "Hidden" << YAML::Value << pGameObject->hidden;
+    out << YAML::Key << "Locked" << YAML::Value << pGameObject->locked;
 
 	std::string name{};
 	if (pGameObject->HasComponent<NameComponent>())

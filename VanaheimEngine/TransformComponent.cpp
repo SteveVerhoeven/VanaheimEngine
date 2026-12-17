@@ -34,7 +34,7 @@ void TransformComponent::Update(const float /*elapsedSec*/)
 {}
 void TransformComponent::FixedUpdate(const float /*timeEachUpdate*/)
 {
-	if (m_UpdateWorldMatrix)
+	if (m_UpdateWorldMatrix || (m_pParentObject && m_pParentObject->Parent()))
 	{
 		UpdateWorld();
 		UpdateVectors(DirectX::XMLoadFloat4(&m_Rotation));
@@ -101,7 +101,9 @@ void TransformComponent::UpdateVectors(const DirectX::XMVECTOR& rotationVector)
 	const DirectX::XMVECTOR world_Forward{ DirectX::XMVectorSet(0, 0, 1, 0) };
 	const DirectX::XMVECTOR world_Right{ DirectX::XMVectorSet(1, 0, 0, 0) };
 
-	const DirectX::XMMATRIX rotMat = DirectX::XMMatrixRotationRollPitchYawFromVector(rotationVector);
+	const auto rotMat = m_pParentObject && m_pParentObject->Parent() ?
+        DirectX::XMMatrixRotationQuaternion(DirectX::XMLoadFloat4(&m_WorldRotation)) :
+        DirectX::XMMatrixRotationRollPitchYawFromVector(rotationVector);
 	const DirectX::XMVECTOR forward = XMVector3TransformCoord(world_Forward, rotMat);
 	const DirectX::XMVECTOR right = XMVector3TransformCoord(world_Right, rotMat);
 	const DirectX::XMVECTOR up = DirectX::XMVector3Cross(forward, right);
@@ -110,13 +112,40 @@ void TransformComponent::UpdateVectors(const DirectX::XMVECTOR& rotationVector)
 	XMStoreFloat3(&m_Right, right);
 	XMStoreFloat3(&m_Up, up);
 }
+DirectX::XMMATRIX TransformComponent::WorldNow() const
+{
+    using namespace DirectX;
+    auto local=XMMatrixScalingFromVector(XMLoadFloat3(&m_Scale))*
+        XMMatrixRotationRollPitchYawFromVector(XMLoadFloat4(&m_Rotation))*XMMatrixTranslationFromVector(XMLoadFloat3(&m_Position));
+    auto* parent=m_pParentObject?m_pParentObject->Parent():nullptr;
+    return parent?local*parent->GetComponent<TransformComponent>()->WorldNow():local;
+}
+
+bool TransformComponent::SetFromMatrix(const DirectX::XMMATRIX& local)
+{
+    using namespace DirectX;
+    XMVECTOR scale,rotation,translation;
+    if(XMMatrixIsNaN(local)||XMMatrixIsInfinite(local)||!XMMatrixDecompose(&scale,&rotation,&translation,local)) return false;
+    XMFLOAT4X4 r;
+    XMStoreFloat4x4(&r,XMMatrixRotationQuaternion(rotation));
+    const float h=std::sqrt(r._31*r._31+r._33*r._33);
+    XMFLOAT4 angles{std::atan2(-r._32,h),h>.00001f?std::atan2(r._31,r._33):std::atan2(-r._13,r._11),
+        h>.00001f?std::atan2(r._12,r._22):0.f,1.f};
+    const auto check=XMMatrixScalingFromVector(scale)*XMMatrixRotationRollPitchYawFromVector(XMLoadFloat4(&angles));
+    for(int i=0;i<3;++i)
+        if(!XMVector3NearEqual(check.r[i],local.r[i],XMVectorReplicate(.0002f))) return false;
+    XMStoreFloat3(&m_Position,translation);
+    XMStoreFloat3(&m_Scale,scale);
+    SetLocalRotation(angles);
+    m_UpdateWorldMatrix=true;
+    return true;
+}
+
 void TransformComponent::UpdateWorld()
 {
-	const DirectX::XMVECTOR rotation{ DirectX::XMLoadFloat4(&m_Rotation) };
-	const DirectX::XMMATRIX world = DirectX::XMMatrixScaling(m_Scale.x, m_Scale.y, m_Scale.z) *
-									DirectX::XMMatrixRotationRollPitchYawFromVector(rotation) *
-									DirectX::XMMatrixTranslation(m_Position.x, m_Position.y, m_Position.z);
-	DirectX::XMStoreFloat4x4(&m_World, world);
+    const auto world=WorldNow();
+    DirectX::XMStoreFloat4x4(&m_World, world);
+    DirectX::XMStoreFloat3(&m_WorldPosition,world.r[3]);
 
 	// Store the needed world components to their respective variables
 	DirectX::XMVECTOR pos, scale, rot;

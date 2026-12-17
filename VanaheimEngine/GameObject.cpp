@@ -27,6 +27,30 @@ GameObject::~GameObject()
 	DELETE_POINTERS(m_pComponents, m_pComponents.size());
 }
 
+bool GameObject::Reparent(GameObject* target,bool preserve)
+{
+    using namespace DirectX;
+    if(target && (target->GetParentScene()!=m_pParentScene || target->GetToBeRemoved())) return false;
+    unsigned depth=0;
+    for(auto* node=target;node;node=node->Parent())
+        if(node==this || ++depth>128) return false;
+    if(Parent()==target) return true;
+    auto* transform=GetComponent<TransformComponent>();
+    if(preserve){
+        auto local=transform->WorldNow();
+        if(target){
+            const auto basis=target->GetComponent<TransformComponent>()->WorldNow();
+            if(std::abs(XMVectorGetX(XMMatrixDeterminant(basis)))<1.e-8f) return false;
+            local=local*XMMatrixInverse(nullptr,basis);
+        }
+        if(!transform->SetFromMatrix(local)) return false;
+    }
+    m_parent=target;
+    m_parentLife=target?target->Lifetime():std::weak_ptr<int>{};
+    transform->Translate(transform->GetPosition());
+    return true;
+}
+
 void GameObject::Initialize()
 {
 	for (Component* pComp : m_pComponents)

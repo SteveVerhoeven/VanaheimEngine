@@ -22,6 +22,10 @@ class InspectorUI final : public UI, public Subject
 		void ShowWindow() override;
 		
 		void RecordTransform();
+        bool Attach(GameObject* target);
+        void Select(GameObject* object,bool extend);
+        bool Selected(GameObject* object) const;
+        std::vector<GameObject*> Selection() const;
         bool CanRestore(bool redo) const { return !m_life.expired() && !(redo ? m_redo : m_undo).empty(); }
         void Restore(bool redo);
         void SetHighlightedGameObject(GameObject* pGameObject);
@@ -33,7 +37,9 @@ class InspectorUI final : public UI, public Subject
 		GameObject* m_pGameObject;
         std::weak_ptr<int> m_life;
         bool m_reveal=false;
-        struct Pose { DirectX::XMFLOAT3 position; DirectX::XMFLOAT4 angles; DirectX::XMFLOAT3 scale; };
+        struct Ref { GameObject* object; std::weak_ptr<int> life; };
+        std::vector<Ref> m_others;
+        struct Pose { Ref parent; DirectX::XMFLOAT3 position; DirectX::XMFLOAT4 angles; DirectX::XMFLOAT3 scale; };
         std::vector<Pose> m_undo, m_redo;
         ImGuiID m_editID = 0;
         Pose CurrentPose() const;

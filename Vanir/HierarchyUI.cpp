@@ -2,6 +2,9 @@
 #include "HierarchyUI.h"
 #include "Scene.h"
 #include "Vanir.h"
+#include "Glyph.h"
+#include <unordered_map>
+#include <functional>
 
 HierarchyUI::HierarchyUI()
 			: UI("Hierarchy")
@@ -43,63 +46,117 @@ void HierarchyUI::Draw()
         const auto& name = current->GetComponent<NameComponent>()->GetName();
         if (!filter.PassFilter(name.empty() ? "Unnamed" : name.c_str())) filter.Clear();
     }
-    filter.Draw("Search", -56.f);
-    ImGui::SameLine();
-    if (ImGui::Button("Clear")) filter.Clear();
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Clear the hierarchy search filter");
-    ImGui::BeginChild("Objects");
     m_pScene=Locator::GetSceneManagerService()->GetActiveGameScene();
-    if (!m_pScene)
-    {
-        ImGui::TextDisabled("No active scene");
-        ImGui::EndChild();
-        return;
+    if(!m_pScene) return;
+    const auto& objects=m_pScene->GetObjects();
+    filter.Draw("##Filter",-82.f);
+    ImGui::SameLine();
+    if(ImGui::SmallButton("Clear"))filter.Clear();
+    ImGui::SameLine();
+    if(ImGui::SmallButton("+")) ImGui::OpenPopup("Create");
+    if(ImGui::BeginPopup("Create")){
+        if(ImGui::MenuItem("Empty object")) m_pScene->AddEmptyGameObject();
+        if(ImGui::MenuItem("Camera")) m_pScene->AddCamera();
+        ImGui::EndPopup();
     }
-    // Displaying all game objects
-	const std::vector<GameObject*>& gameObjects{ m_pScene->GetObjects() };
-	const size_t nbrOfGameObjects{ gameObjects.size() };
-	for (size_t i{}; i < nbrOfGameObjects; ++i)
-	{
-		bool deleteGameObject{ false };
-
-		NameComponent* pNameComponent{ gameObjects[i]->GetComponent<NameComponent>() };
-
-		if (!pNameComponent) continue;
-        const char* displayName = pNameComponent->GetName().empty() ? "Unnamed" : pNameComponent->GetName().c_str();
-        if (!filter.PassFilter(displayName)) continue;
-        ImGui::PushID(gameObjects[i]);
-        const bool active=current==gameObjects[i];
-        if(active) ImGui::PushStyleColor(ImGuiCol_Header,IM_COL32(29,93,158,255));
-        if(ImGui::Selectable(displayName,active))
-            m_pInspectorUI->SetHighlightedGameObject(gameObjects[i]);
-        if(active) ImGui::PopStyleColor();
-        if(active && reveal) ImGui::SetScrollHereY(.5f);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", displayName);
-        
-		if (ImGui::BeginPopupContextItem())
-		{
-			if (gameObjects[i] != m_pScene->GetSceneCamera() && ImGui::MenuItem("Destroy Game Object"))
-			{
-				deleteGameObject = true;		// Delay the deletion to prevent code from breaking due to a possible to early delete
-				ImGui::CloseCurrentPopup();
-			}
-
-			ImGui::EndPopup();
-		}
-
-		ImGui::PopID();
-		if (deleteGameObject)
-		{
-			// Set the gameobject to be removed
-			gameObjects[i]->SetRemoveFlag();
-			// Set the scene to be cleaned
-			m_pScene->SetCleanSeneFlag();
-			// Set the target of the inspector UI back to nullptr
-			m_pInspectorUI->SetHighlightedGameObject(nullptr);
-		}
-	}
-
-	// If a click happened in the window then reset the selected object and set the object in the inspector ui to nullptr
+    static std::string status;
+    auto receive=[&](GameObject* target){
+        if(!ImGui::BeginDragDropTarget()) return;
+        if(auto* data=ImGui::AcceptDragDropPayload("VANIR_OBJECT")){
+            auto id=*static_cast<const GameObject::Id*>(data->Data);
+            for(auto* obj:objects) if(obj->ObjectId()==id){
+                m_pInspectorUI->SetHighlightedGameObject(obj);
+                status=m_pInspectorUI->Attach(target)?"":"Cannot attach. Check locks, cycles or incompatible scales.";
+                break;
+            }
+        }
+        ImGui::EndDragDropTarget();
+    };
+    if(ImGui::SmallButton("Scene root") && current && current->Parent())
+        status=m_pInspectorUI->Attach(nullptr)?"":"Cannot detach this transform.";
+    receive(nullptr);
+    if(ImGui::IsItemHovered())ImGui::SetTooltip("Drop here or click to unparent");
+    ImGui::SameLine();
+    ImGui::TextDisabled("%u / %u selected",unsigned(m_pInspectorUI->Selection().size()),unsigned(objects.size()));
+    if(!status.empty()){ImGui::TextWrapped("%s",status.c_str());if(ImGui::IsItemClicked())status.clear();}
+    ImGui::BeginChild("Objects");
+    std::unordered_map<GameObject*,std::vector<GameObject*>> children;
+    for(auto* obj:objects) children[obj->Parent()].push_back(obj);
+    static GameObject::Id edit=0;
+    static char buffer[256]{};
+    static bool focus=false;
+    auto rename=[](GameObject* obj){
+        edit=obj->ObjectId();focus=true;
+        strncpy_s(buffer,sizeof(buffer),obj->GetComponent<NameComponent>()->GetName().c_str(),_TRUNCATE);
+    };
+    if(current && !current->locked && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F2,false)) rename(current);
+    std::function<void(GameObject*)> row=[&](GameObject* obj){
+        auto* name=obj->GetComponent<NameComponent>();
+        if(!name)return;
+        auto title=name->GetName();
+        if(title.empty())title="Unnamed";
+        if(!filter.PassFilter(title.c_str()))return;
+        ImGui::PushID(obj);
+        const bool branch=!filter.IsActive() && children.count(obj)!=0;
+        bool open=false;
+        if(branch){
+            if(reveal) for(auto* a=current->Parent();a;a=a->Parent())if(a==obj)ImGui::SetNextItemOpen(true);
+            open=ImGui::TreeNodeEx("##children",ImGuiTreeNodeFlags_NoTreePushOnOpen|ImGuiTreeNodeFlags_OpenOnArrow);
+            ImGui::SameLine();
+        }else {ImGui::Dummy({ImGui::GetFontSize(),1});ImGui::SameLine();}
+        const auto a=ImGui::GetCursorScreenPos();
+        const auto width=(std::max)(26.f,ImGui::GetContentRegionAvail().x-52.f);
+        if(edit==obj->ObjectId()){
+            if(focus){ImGui::SetKeyboardFocusHere();focus=false;}
+            ImGui::SetNextItemWidth(width);
+            if(ImGui::InputText("##rename",buffer,sizeof(buffer),ImGuiInputTextFlags_EnterReturnsTrue)){
+                if(buffer[0]) name->SetName(std::string(buffer));
+                edit=0;
+            }else if(ImGui::IsItemDeactivated())edit=0;
+        }else{
+            ImGui::PushStyleColor(ImGuiCol_Header,IM_COL32(29,93,158,255));
+            if(ImGui::Selectable("##object",m_pInspectorUI->Selected(obj),0,{width,ImGui::GetFontSize()+3}))
+                m_pInspectorUI->Select(obj,ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeyShift);
+            ImGui::PopStyleColor();
+            auto* d=ImGui::GetWindowDrawList();
+            Glyph::Draw(d,a,ImGui::GetFontSize(),obj->HasComponent<CameraComponent>()?Glyph::Camera:
+                obj->HasComponent<ModelComponent>()?Glyph::Cube:Glyph::Document);
+            d->PushClipRect(a,{a.x+width,a.y+ImGui::GetTextLineHeight()+4},true);
+            d->AddText({a.x+ImGui::GetFontSize()+4,a.y},ImGui::GetColorU32(obj->Hidden()?ImGuiCol_TextDisabled:ImGuiCol_Text),title.c_str());
+            d->PopClipRect();
+            if(current==obj && reveal)ImGui::SetScrollHereY(.5f);
+            if(ImGui::IsItemHovered())ImGui::SetTooltip("%s\nDrag to parent   F2 rename   Ctrl add",title.c_str());
+            if(!obj->locked && ImGui::BeginDragDropSource()){
+                auto id=obj->ObjectId();
+                ImGui::SetDragDropPayload("VANIR_OBJECT",&id,sizeof(id));
+                ImGui::TextUnformatted(title.c_str());ImGui::EndDragDropSource();
+            }
+            receive(obj);
+            if(ImGui::BeginPopupContextItem()){
+                if(!obj->locked && ImGui::MenuItem("Rename","F2"))rename(obj);
+                if(obj->Parent() && ImGui::MenuItem("Detach")){
+                    m_pInspectorUI->SetHighlightedGameObject(obj);
+                    if(!m_pInspectorUI->Attach(nullptr))status="Cannot detach this transform.";
+                }
+                if(ImGui::MenuItem("Delete",nullptr,false,!obj->locked && children.count(obj)==0)){
+                    obj->SetRemoveFlag();m_pScene->SetCleanSeneFlag();
+                    m_pInspectorUI->SetHighlightedGameObject(nullptr);
+                }
+                ImGui::EndPopup();
+            }
+        }
+        ImGui::SameLine();
+        if(ImGui::SmallButton(obj->hidden?"-":"V"))obj->hidden=!obj->hidden;
+        if(ImGui::IsItemHovered())ImGui::SetTooltip("Toggle visibility of this branch");
+        ImGui::SameLine();
+        if(ImGui::SmallButton(obj->locked?"L":"."))obj->locked=!obj->locked;
+        if(ImGui::IsItemHovered())ImGui::SetTooltip("Lock or unlock editing");
+        if(open){ImGui::Indent();for(auto* child:children.at(obj))row(child);ImGui::Unindent();}
+        ImGui::PopID();
+    };
+    if(filter.IsActive()){for(auto* obj:objects)row(obj);}
+    else if(children.count(nullptr))for(auto* obj:children.at(nullptr))row(obj);
+    // If a click happened in the window then reset the selected object and set the object in the inspector ui to nullptr
 	if (ImGui::IsMouseClicked(0) && ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered())
 	{
 		m_pInspectorUI->SetHighlightedGameObject(nullptr);

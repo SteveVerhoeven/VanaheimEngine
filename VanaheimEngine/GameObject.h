@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <atomic>
 #include <memory>
 #include <vector>
 
@@ -35,7 +36,13 @@ class GameObject final
 		void SetParentScene(Scene* const pParentScene) { m_pParentScene = pParentScene; }
 		Scene* GetParentScene() const { return m_pParentScene; }
 
-		void SetRemoveFlag() { m_ToBeRemoved = true; }
+		using Id=unsigned long long;
+        Id ObjectId() const { return m_id; }
+        GameObject* Parent() const { return m_parentLife.expired()?nullptr:m_parent; }
+        bool Reparent(GameObject* target,bool preserve=true);
+        bool hidden=false,locked=false;
+        bool Hidden() const { return hidden || (Parent() && Parent()->Hidden()); }
+        void SetRemoveFlag() { m_ToBeRemoved = true; }
 		bool GetToBeRemoved() { return m_ToBeRemoved; }
 
 		void AddComponent(Component* pComponent);
@@ -53,6 +60,11 @@ class GameObject final
 	protected:
 
 	private:
+        friend class SceneSerializer;
+        inline static std::atomic<Id> serial{1};
+        Id m_id=serial.fetch_add(1);
+        GameObject* m_parent=nullptr;
+        std::weak_ptr<int> m_parentLife;
         std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);
 		bool m_ToBeRemoved;
 
