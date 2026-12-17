@@ -261,6 +261,7 @@ namespace
         node["shadowCenter"] = triple(l.shadowCenter);
         node["intensity"] = l.intensity;
         node["exposure"] = l.exposure;
+        node["environment"] = l.environment;
         node["occlusion"] = l.occlusion;
         node["bloom"] = l.bloom;
         node["saturation"] = l.saturation;
@@ -309,6 +310,7 @@ namespace
         Triple(node["skyZenith"],l.skyZenith);
         Triple(node["shadowCenter"],l.shadowCenter);
         l.intensity = Bounded(node["intensity"],0.0f,100000.0f);
+        if (node["environment"]) l.environment = Bounded(node["environment"],0,4);
         l.exposure = Bounded(node["exposure"],0.0f,100.0f);
         l.occlusion = Bounded(node["occlusion"],0.0f,2.0f);
         l.bloom = Bounded(node["bloom"],0.0f,1.0f);
@@ -583,6 +585,7 @@ void SceneSerializer::SerializeMaterial(YAML::Emitter& out, ModelComponent* pMod
         entry["Metallic"]=v.metallic;
         entry["Emission"]=v.emission;
         entry["Weathering"]=v.weathering;
+        entry["Opacity"]=v.opacity;
         entry["BaseMap"]=v.baseColor;
         entry["MRMap"]=v.metallicRoughness;
         entry["NormalMap"]=v.normal;
@@ -832,6 +835,8 @@ void SceneSerializer::DeserializeModelComponent(const YAML::detail::iterator_val
             throw std::runtime_error("Material parameters");
         surface->SetEmission(Bounded(spec["Emission"],0,100));
         surface->SetWeathering(Bounded(spec["Weathering"],0,1));
+        if (spec["Opacity"] && FAILED(surface->SetOpacity(Bounded(spec["Opacity"],0,1))))
+            throw std::runtime_error("Invalid surface opacity");
         const auto base=spec["BaseMap"].as<std::string>();
         const auto mr=spec["MRMap"].as<std::string>();
         const auto normal=spec["NormalMap"].as<std::string>();

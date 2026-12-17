@@ -97,6 +97,8 @@ void InspectorUI::DrawComponents()
     {
         const auto& s = surface->GetSurface();
         float roughness = s.roughness, metallic = s.metallic;
+        float opacity = s.opacity;
+        if (ImGui::SliderFloat("Opacity (dithered)", &opacity, 0.f, 1.f)) surface->SetOpacity(opacity);
         float emission = s.emission, weathering = s.weathering;
         bool edit = ImGui::SliderFloat("Roughness", &roughness, .045f, 1.f);
         edit = ImGui::SliderFloat("Metallic", &metallic, 0.f, 1.f) || edit;

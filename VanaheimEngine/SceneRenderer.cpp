@@ -2,12 +2,14 @@
 #include "SceneRenderer.h"
 #include "Graphics.h"
 #include <cmath>
+#include <algorithm>
 #include "Material_Basic.h"
 #include "ModelComponent.h"
 #include "RenderComponent.h"
 
 SceneRenderer::~SceneRenderer()
 {
+    DELETE_RESOURCE(m_environment);
     for (auto& cascade : m_cascades)
     {
         DELETE_RESOURCE(cascade.depth);
@@ -15,9 +17,98 @@ SceneRenderer::~SceneRenderer()
     }
 }
 
+// Bake a small linear HDR sky probe. Integrate GGX lobes over directions
+// instead of filtering each face in isolation, keeping edges continuous.
+HRESULT SceneRenderer::UpdateEnvironment(ID3D11Device* device, const LightingSettings& sky)
+{
+    using namespace DirectX;
+    if (!device) return E_POINTER;
+    const float key[] = {sky.skyZenith[0],sky.skyZenith[1],sky.skyZenith[2],
+                         sky.fogColor[0],sky.fogColor[1],sky.fogColor[2],sky.clouds};
+    if (m_environment && std::equal(key,key+7,m_skyKey)) return S_OK;
+    constexpr UINT edge = 32, levels = 6;
+    D3D11_SUBRESOURCE_DATA data[6*levels]{};
+    std::vector<XMFLOAT4> pixels[6*levels];
+    const auto horizon = XMVectorSet(key[3],key[4],key[5],1);
+    const auto zenith = XMVectorSet(key[0],key[1],key[2],1);
+    const auto up = XMVectorSet(0,1,0,0);
+    for (UINT mip=0; mip<levels; ++mip)
+    {
+        const UINT size = edge >> mip;
+        const float rough = float(mip)/(levels-1);
+        const float alpha = rough*rough;
+        const UINT samples = mip ? 64 : 1;
+        XMFLOAT3 kernel[64];
+        for (UINT i=0; i<samples; ++i)
+        {
+            const float u = (i+.5f)/samples;
+            const float z = 2*(1-u)/(1-u+alpha*alpha*u)-1;
+            const float radius = std::sqrt((std::max)(0.f,1-z*z));
+            kernel[i] = {radius*std::cos(i*2.399963f),radius*std::sin(i*2.399963f),z};
+        }
+        for (UINT face=0; face<6; ++face)
+        {
+            const UINT index = face*levels+mip;
+            auto& dst = pixels[index];
+            dst.resize(size*size);
+            data[index].pSysMem = dst.data();
+            data[index].SysMemPitch = size*sizeof(XMFLOAT4);
+            for (UINT y=0; y<size; ++y)
+            for (UINT x=0; x<size; ++x)
+            {
+                const float a = (2*x+1.f)/size-1, b = (2*y+1.f)/size-1;
+                const XMFLOAT3 faces[] = {{1,-b,-a},{-1,-b,a},{a,1,b},{a,-1,-b},{a,-b,1},{-a,-b,-1}};
+                const auto n = XMVector3Normalize(XMLoadFloat3(&faces[face]));
+                const auto tangent = XMVector3Normalize(XMVector3Cross(
+                    std::abs(XMVectorGetY(n))>.99f ? XMVectorSet(1,0,0,0) : up,n));
+                const auto bitangent = XMVector3Cross(n,tangent);
+                auto sum = XMVectorZero();
+                float weight = 0;
+                for (UINT i=0; i<samples; ++i)
+                {
+                    const auto k = kernel[i];
+                    if (k.z<=0) continue;
+                    const auto ray = tangent*k.x + bitangent*k.y + n*k.z;
+                    const float h = XMVectorGetY(ray);
+                    const float t = (std::min)(1.f,std::abs(h)*1.92f);
+                    const auto pole = h<0 ? horizon*.14f : XMVectorLerp(zenith,horizon,sky.clouds*.36f);
+                    sum += XMVectorLerp(horizon,pole,t*t*(3-2*t))*k.z;
+                    weight += k.z;
+                }
+                XMStoreFloat4(&dst[y*size+x],XMVectorScale(sum,1.f/weight));
+            }
+        }
+    }
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = desc.Height = edge;
+    desc.ArraySize = 6;
+    desc.MipLevels = levels;
+    desc.Format = DXGI_FORMAT_R32G32B32A32_FLOAT;
+    desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_IMMUTABLE;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    desc.MiscFlags = D3D11_RESOURCE_MISC_TEXTURECUBE;
+    ID3D11Texture2D* texture = nullptr;
+    HRESULT hr = device->CreateTexture2D(&desc,data,&texture);
+    if (FAILED(hr)) return hr;
+    ID3D11ShaderResourceView* view = nullptr;
+    D3D11_SHADER_RESOURCE_VIEW_DESC srv{};
+    srv.Format = desc.Format;
+    srv.ViewDimension = D3D11_SRV_DIMENSION_TEXTURECUBE;
+    srv.TextureCube.MipLevels = levels;
+    hr = device->CreateShaderResourceView(texture,&srv,&view);
+    texture->Release();
+    if (FAILED(hr)) return hr;
+    DELETE_RESOURCE(m_environment);
+    m_environment = view;
+    std::copy(key,key+7,m_skyKey);
+    return S_OK;
+}
+
 void SceneRenderer::Prepare(Graphics& graphics, const std::vector<GameObject*>& objects,
                             const LightingSettings& lighting, bool shadows)
 {
+    m_environmentStatus = lighting.environment > 0 ? UpdateEnvironment(graphics.GetDevice(), lighting) : S_FALSE;
     m_status = S_FALSE;
     m_shadowDraws = 0;
     if (!shadows) return;
@@ -96,6 +187,8 @@ void SceneRenderer::Render(const std::vector<GameObject*>& objects, const Lighti
                 {l.ambient[0], l.ambient[1], l.ambient[2]});
             if (SUCCEEDED(hr))
                 hr = material->SetLocalLights(l);
+            if (SUCCEEDED(hr))
+                hr = material->SetEnvironment(m_environmentStatus == S_OK ? m_environment : nullptr, l.environment);
             if (SUCCEEDED(hr))
                 hr = material->SetAtmosphere(1.0f, l.fogDensity, {l.fogColor[0], l.fogColor[1], l.fogColor[2]});
             if (SUCCEEDED(hr))

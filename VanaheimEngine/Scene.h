@@ -30,7 +30,8 @@ class Scene
 		const LightingSettings& GetLighting() const { return m_lighting; }
 		void SetLighting(const LightingSettings& settings) { m_lighting = settings; }
 		void PrepareRender();
-		HRESULT GetShadowStatus() const;
+		HRESULT GetEnvironmentStatus() const;
+        HRESULT GetShadowStatus() const;
 		unsigned int GetShadowDraws() const;
 
 		// Add prefabs

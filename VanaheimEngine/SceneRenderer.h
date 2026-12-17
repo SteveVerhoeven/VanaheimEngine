@@ -18,11 +18,16 @@ public:
     void Prepare(Graphics& graphics, const std::vector<GameObject*>& objects,
                  const LightingSettings& lighting, bool shadows);
     void Render(const std::vector<GameObject*>& objects, const LightingSettings& lighting) const;
+    HRESULT GetEnvironmentStatus() const { return m_environmentStatus; }
     HRESULT GetShadowStatus() const { return m_status; }
     unsigned int GetShadowDraws() const { return m_shadowDraws; }
 private:
     HRESULT RenderShadowCasters(Graphics& graphics, const std::vector<GameObject*>& objects,
                                 const DirectX::XMFLOAT4X4& projection);
+    HRESULT UpdateEnvironment(ID3D11Device* device, const LightingSettings& lighting);
+    ID3D11ShaderResourceView* m_environment = nullptr;
+    HRESULT m_environmentStatus = S_FALSE;
+    float m_skyKey[7]{};
     static constexpr UINT Resolution = 2048;
     HRESULT m_status = S_FALSE;
     unsigned int m_shadowDraws = 0;

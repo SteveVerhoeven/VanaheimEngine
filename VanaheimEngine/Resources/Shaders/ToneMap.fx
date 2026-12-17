@@ -80,10 +80,17 @@ float Occlusion(float2 pixel,float2 reciprocal,float3 pos)
 float Luma(float3 c) { return dot(c,float3(.2126,.7152,.0722)); }
 float3 FilterEdge(int2 p,float3 center)
 {
+    if (gGrade.w<=0) return center;
     float4 a=gScene.Load(int3(p+int2(-1,0),0));
     float4 b=gScene.Load(int3(p+int2(1,0),0));
     float4 c=gScene.Load(int3(p+int2(0,-1),0));
     float4 d=gScene.Load(int3(p+int2(0,1),0));
+    // Out-of-range loads and clear sky have no geometry color.
+    // Avoid black borders along the silhouette and viewport.
+    if (a.a==0) a.rgb=center;
+    if (b.a==0) b.rgb=center;
+    if (c.a==0) c.rgb=center;
+    if (d.a==0) d.rgb=center;
     float2 gradient=abs(float2(Luma(a.rgb-b.rgb),Luma(c.rgb-d.rgb)));
     float weight=smoothstep(.025,.20,max(gradient.x,gradient.y))*gGrade.w;
     float4 pair=gradient.x>gradient.y?a+b:c+d;
@@ -107,6 +114,8 @@ float4 PS(float4 position : SV_POSITION) : SV_TARGET
     float3 x=min(max(hdr*gExposure,0),10000);
     // Sample the highlights before compression. Normalize each ring separately.
     float3 glow = 0;
+    [branch] if (gOptics.w>0)
+    {
     [unroll] for(int i=0;i<8;++i)
     {
         float a = i * .78539816;
@@ -116,6 +125,7 @@ float4 PS(float4 position : SV_POSITION) : SV_TARGET
         glow += max(min(nearColor,8)-1,0) + .55*max(min(farColor,8)-1,0);
     }
     x += glow * (gOptics.w / 12.4) * gExposure;
+    }
     float3 filmic = saturate((x * (2.51f*x + 0.03f)) / (x * (2.43f*x + 0.59f) + 0.14f));
     filmic=saturate((lerp(Luma(filmic).xxx,filmic,gGrade.x)-.18)*gGrade.y+.18);
     // The editor samples an ordinary UNORM target, so encode display sRGB here.

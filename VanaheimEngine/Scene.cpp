@@ -85,6 +85,11 @@ void Scene::Render() const
 {
     if (m_IsActive) m_renderer->Render(m_pGameObjects, m_lighting);
 }
+HRESULT Scene::GetEnvironmentStatus() const
+{
+    return m_renderer->GetEnvironmentStatus();
+}
+
 HRESULT Scene::GetShadowStatus() const
 {
     return m_renderer->GetShadowStatus();

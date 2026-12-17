@@ -17,6 +17,7 @@ class Material_Basic final : public Material
 
 		struct Surface
         {
+            float opacity = 1.f;
             float roughness = .65f, metallic = 0, emission = 0, weathering = 0;
             std::string baseColor, metallicRoughness, normal;
         };
@@ -51,6 +52,22 @@ class Material_Basic final : public Material
             return size->SetInt(static_cast<int>(count));
         }
 
+        HRESULT SetEnvironment(ID3D11ShaderResourceView* view, float strength)
+        {
+            if (!m_pDirectXEffect) return E_UNEXPECTED;
+            auto* probe = m_pDirectXEffect->GetVariableByName("gEnvironment")->AsShaderResource();
+            auto* level = m_pDirectXEffect->GetVariableByName("gEnvironmentStrength")->AsScalar();
+            if (!probe->IsValid() || !level->IsValid()) return E_FAIL;
+            const HRESULT hr = probe->SetResource(view);
+            return FAILED(hr) ? hr : level->SetFloat(view ? strength : 0.f);
+        }
+        HRESULT SetOpacity(float value)
+        {
+            if (!m_pDirectXEffect || !(value >= 0 && value <= 1)) return E_INVALIDARG;
+            const HRESULT hr = m_pDirectXEffect->GetVariableByName("gOpacity")->AsScalar()->SetFloat(value);
+            if (SUCCEEDED(hr)) m_surface.opacity = value;
+            return hr;
+        }
         void SetEmission(float value)
         {
             if (m_pDirectXEffect && value >= 0 && value <= 100 &&

@@ -12,6 +12,10 @@
 #include "Application.h"
 #include "Scene.h"
 #include "SceneSerializer.h"
+#include "Material_Basic.h"
+#include "ModelComponent.h"
+#include <fstream>
+#include <iterator>
 
 VanaheimEngine::VanaheimEngine()
 			   : m_pTimer(nullptr)
@@ -66,6 +70,8 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
 
 	const bool smoke = GetEnvironmentVariableA("VANAHEIM_SMOKE", nullptr, 0) != 0;
 	unsigned int frames = 0;
+    float originalEnvironment = 0;
+    std::vector<std::pair<Material_Basic*,float>> opacityBackup;
 	MSG msg{};
 	while (msg.message != WM_QUIT)
 	{
@@ -97,12 +103,61 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
             m_pInputManager->QuitGame();
             return 4;
         }
-		if (smoke && ++frames == 5)
+		if (smoke) ++frames;
+        if (smoke && frames >= 2 && frames <= 4)
+        {
+            auto* active = m_pSceneManager->GetActiveGameScene();
+            if (!active) return 11;
+            auto settings = active->GetLighting();
+            if (frames == 2)
+            {
+                originalEnvironment = settings.environment;
+                settings.environment = 0;
+                active->SetLighting(settings);
+            }
+            else if (frames == 3)
+            {
+                if (FAILED(m_pGraphics->ValidateGameTarget()) ||
+                    !MoveFileExA("smoke-scene.bmp","smoke-no-probe.bmp",MOVEFILE_REPLACE_EXISTING)) return 12;
+                settings.environment = originalEnvironment;
+                active->SetLighting(settings);
+                for (auto* object : active->GetObjects())
+                {
+                    auto* model = object->GetComponent<ModelComponent>();
+                    auto* surface = model ? dynamic_cast<Material_Basic*>(model->GetMaterial()) : nullptr;
+                    if (!surface) continue;
+                    opacityBackup.emplace_back(surface,surface->GetSurface().opacity);
+                }
+                for (const auto& entry : opacityBackup)
+                    if (FAILED(entry.first->SetOpacity(.5f))) return 13;
+            }
+            else
+            {
+                if (FAILED(m_pGraphics->ValidateGameTarget()) ||
+                    !MoveFileExA("smoke-scene.bmp","smoke-coverage.bmp",MOVEFILE_REPLACE_EXISTING)) return 14;
+                for (const auto& entry : opacityBackup)
+                    if (FAILED(entry.first->SetOpacity(entry.second))) return 15;
+                opacityBackup.clear();
+            }
+        }
+        if (smoke && frames == 5)
         {
             auto* active=m_pSceneManager->GetActiveGameScene();
             std::ofstream trace("smoke-roundtrip.txt");
             if (!active || active->GetObjects().empty() || FAILED(m_pGraphics->ValidateGameTarget())) return 5;
             if (!MoveFileExA("smoke-scene.bmp","smoke-before.bmp",MOVEFILE_REPLACE_EXISTING)) return 6;
+            auto readFrame = [](const char* path)
+            {
+                std::ifstream file(path,std::ios::binary);
+                return std::vector<char>(std::istreambuf_iterator<char>(file),std::istreambuf_iterator<char>());
+            };
+            const auto baseline = readFrame("smoke-before.bmp");
+            for (auto path : {"smoke-no-probe.bmp","smoke-coverage.bmp"})
+            {
+                const auto variant = readFrame(path);
+                if (baseline.size()!=variant.size() || baseline==variant) return 16;
+                trace << path << " differs from baseline" << std::endl;
+            }
             const auto objects=active->GetObjects().size();
             const auto first=active->GetObjects().front();
             const auto lighting=active->GetLighting();
@@ -116,6 +171,7 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
             trace << "rejectedBrokenScene=1" << std::endl;
             if (!serializer.Deserialize("smoke-roundtrip.Vanaheim",active,nullptr)) return 9;
             if (active->GetObjects().size()!=objects || active->GetLighting().exposure!=lighting.exposure ||
+                active->GetLighting().environment!=lighting.environment ||
                 active->GetLighting().lights[0].intensity!=lighting.lights[0].intensity) return 10;
             trace << "reloaded=1" << std::endl;
         }
@@ -125,13 +181,14 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
 			const HRESULT hr = m_pGraphics->ValidateGameTarget();
 			std::ofstream report("smoke-result.txt");
 			report << "frames=" << frames << "\nreadback=" << std::hex << hr
-				<< "\nshadow=" << (scene ? scene->GetShadowStatus() : E_FAIL)
+				<< "\nenvironment=" << (scene ? scene->GetEnvironmentStatus() : E_FAIL)
+                << "\nshadow=" << (scene ? scene->GetShadowStatus() : E_FAIL)
 				<< "\nshadowDraws=" << std::dec << (scene ? scene->GetShadowDraws() : 0)
 				<< "\nindexedDraws=" << m_pGraphics->GetDrawCalls()
 				<< "\nsubmittedIndices=" << m_pGraphics->GetSubmittedIndices()
 				<< "\npresent=" << std::hex << m_pGraphics->GetLastPresentStatus() << '\n';
 			m_pInputManager->QuitGame();
-			return scene && scene->GetShadowStatus() == S_OK && scene->GetShadowDraws() > 0 && m_pGraphics->GetDrawCalls() > scene->GetShadowDraws() && SUCCEEDED(hr) && SUCCEEDED(m_pGraphics->GetLastPresentStatus()) && report.good() ? 0 : 3;
+			return scene && scene->GetEnvironmentStatus() == S_OK && scene->GetShadowStatus() == S_OK && scene->GetShadowDraws() > 0 && m_pGraphics->GetDrawCalls() > scene->GetShadowDraws() && SUCCEEDED(hr) && SUCCEEDED(m_pGraphics->GetLastPresentStatus()) && report.good() ? 0 : 3;
 		}
 	}
 

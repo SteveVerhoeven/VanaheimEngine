@@ -19,6 +19,7 @@ struct LightingSettings
     float ambient[3] = { 0.15f, 0.15f, 0.15f };
     float intensity = 2.5f;
     float exposure = 1.0f;
+    float environment = .65f;
     float occlusion = .85f;
     float bloom = .14f;
     float saturation = 1.f;

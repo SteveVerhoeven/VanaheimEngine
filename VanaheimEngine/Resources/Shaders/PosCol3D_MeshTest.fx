@@ -6,6 +6,26 @@ float gRoughness = 0.65f;
 float gMetallic = 0.0f;
 float gEmission = 0;
 float gWeathering = 0;
+float gOpacity = 1;
+TextureCube gEnvironment;
+float gEnvironmentStrength = 0;
+SamplerState gProbeSampler
+{
+    Filter = MIN_MAG_MIP_LINEAR;
+    AddressU = Clamp;
+    AddressV = Clamp;
+    AddressW = Clamp;
+};
+
+// Ordered coverage keeps HDR alpha available for linear depth in both views.
+void Coverage(float2 pixel)
+{
+    if (gOpacity >= 1) return;
+    uint2 q = uint2(pixel) & 3u;
+    uint2 bits = (q.xx ^ q.yy);
+    uint rank = ((bits.x & 1u)<<3) | ((q.y & 1u)<<2) | (bits.x & 2u) | ((q.y & 2u)>>1);
+    clip(gOpacity - (float(rank)+.5)/16);
+}
 bool gUseConcrete = false;
 float3 gSunDirection = float3(-0.45f, 0.8f, -0.35f);
 float3 gSunColor = float3(1.0f, 0.96f, 0.88f);
@@ -181,7 +201,16 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
         float layer = .58 + .28*grain + .43*drift + .15*ConcreteNoise(p*float3(2,.13,2));
         base *= lerp(1,layer,gWeathering);
     }
+    Coverage(input.Position.xy);
     float3 radiance = base*gAmbientColor*(.68+.32*n.y);
+    if (gEnvironmentStrength > 0)
+    {
+        float nv = saturate(dot(n,v));
+        float3 f0 = lerp(float3(.04,.04,.04),base,metal);
+        float3 fresnel = f0 + (max(1-rough,f0)-f0)*pow(1-nv,5);
+        float3 probe = gEnvironment.SampleLevel(gProbeSampler,reflect(-v,n),rough*5).rgb;
+        radiance += max(probe,0)*fresnel*gEnvironmentStrength;
+    }
     radiance += BRDF(n,v,light,base,rough,metal)*gSunColor*gSunIntensity*ShadowVisibility(input.WorldPosition,nl);
     [loop] for (int idx=0;idx<gLightCount;++idx)
     {
@@ -221,6 +250,10 @@ technique11 DefaultTechnique
 	}
 }
 
+void ShadowCoverage(float4 position : SV_POSITION)
+{
+    Coverage(position.xy);
+}
 // Depth-only pass. Bind a shadow DSV with no color target before drawing.
 float4 ShadowVS(VS_INPUT input) : SV_POSITION
 {
@@ -240,6 +273,6 @@ technique11 ShadowDepthTechnique
 		SetDepthStencilState(ShadowDepthState, 0);
 		SetVertexShader(CompileShader(vs_5_0, ShadowVS()));
 		SetGeometryShader(NULL);
-		SetPixelShader(NULL);
+		SetPixelShader(CompileShader(ps_5_0, ShadowCoverage()));
 	}
 }

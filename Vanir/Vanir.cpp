@@ -158,6 +158,7 @@ void Vanir::Render()
             ImGui::SliderFloat("Sun intensity", &light.intensity, 0.0f, 8.0f);
             ImGui::ColorEdit3("Sun color", light.color);
             ImGui::ColorEdit3("Ambient", light.ambient);
+            ImGui::SliderFloat("Sky reflections", &light.environment, 0.f, 4.f);
             ImGui::SliderFloat("Exposure", &light.exposure, 0.1f, 4.0f);
             ImGui::SliderFloat("Fog density", &light.fogDensity, 0.0f, 0.05f, "%.4f");
             ImGui::ColorEdit3("Fog / horizon", light.fogColor);
@@ -176,6 +177,7 @@ void Vanir::Render()
             {
                 static int selected = 0;
                 ImGui::SliderInt("Slot", &selected, 0, LightingSettings::Capacity - 1);
+                selected = (std::max)(0, (std::min)(selected, LightingSettings::Capacity-1));
                 auto& lamp = light.lights[selected];
                 ImGui::DragFloat3("Position", lamp.position, .05f);
                 ImGui::ColorEdit3("Tint", lamp.color);
@@ -203,6 +205,8 @@ void Vanir::Render()
         const float fps = ImGui::GetIO().Framerate;
         const float ms = fps>0 ? 1000.f/fps : 0.f;
         const float gpu = graphics->GetGpuMilliseconds();
+        ImGui::Text("Sky probe  %s", scene->GetEnvironmentStatus()==S_OK ? "ready" :
+            (scene->GetEnvironmentStatus()==S_FALSE ? "off" : "unavailable"));
         static float history[120]{};
         static int cursor=0;
         history[cursor]=ImGui::GetIO().DeltaTime*1000.f;
