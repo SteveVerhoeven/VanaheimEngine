@@ -28,7 +28,9 @@ Graphics::Graphics(HWND hWnd, const int width, const int height)
 {
 	m_initializeStatus = InitializeDirectX(width, height);
 	if (FAILED(m_initializeStatus))
+	{
 		LOG_HRESULT(m_initializeStatus, "Graphics::InitializeDirectX", __FILE__, std::to_string(__LINE__));
+	}
 	else InitializeGpuTimers();
 }
 Graphics::Graphics(Window* pWindow)
