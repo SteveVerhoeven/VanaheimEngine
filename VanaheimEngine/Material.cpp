@@ -80,14 +80,12 @@ void Material::Update(GameObject* pParentGameObject)
 	if (!pCameraComponent || !pTransformComponent) return;
 
 	DirectX::XMFLOAT4X4 world{ pTransformComponent->GetWorld() };
-	DirectX::XMFLOAT4X4 view{ pCameraComponent->GetView() };
-	DirectX::XMFLOAT4X4 projection{ pCameraComponent->GetProjection() };
+	DirectX::XMFLOAT4X4 viewProjection{ pCameraComponent->GetViewProjection() };
 
 	DirectX::XMMATRIX matrix_world{ DirectX::XMLoadFloat4x4(&world) };
-	DirectX::XMMATRIX matrix_view{ DirectX::XMLoadFloat4x4(&view) };
-	DirectX::XMMATRIX matrix_projection{ DirectX::XMLoadFloat4x4(&projection) };
+	DirectX::XMMATRIX matrix_viewProjection{ DirectX::XMLoadFloat4x4(&viewProjection) };
 
-	DirectX::XMMATRIX wvp{ matrix_world * matrix_view * matrix_projection };
+	DirectX::XMMATRIX wvp{ matrix_world * matrix_viewProjection };
 
 	auto* worldVariable = m_WorldBinding;
 	if (worldVariable && worldVariable->IsValid())
@@ -95,7 +93,7 @@ void Material::Update(GameObject* pParentGameObject)
 	auto* cameraVariable = m_CameraBinding;
 	if (cameraVariable && cameraVariable->IsValid())
 	{
-		DirectX::XMMATRIX inverseView = DirectX::XMMatrixInverse(nullptr, matrix_view);
+		DirectX::XMMATRIX inverseView = DirectX::XMLoadFloat4x4(&pCameraComponent->GetViewInverse());
 		DirectX::XMFLOAT4 cameraPosition{};
 		DirectX::XMStoreFloat4(&cameraPosition, inverseView.r[3]);
 		cameraVariable->SetFloatVector(&cameraPosition.x);

@@ -10,7 +10,7 @@
 #include "backends\imgui_impl_win32.h"
 
 Window::Window(const std::string& name, HINSTANCE instance)
-	   : m_pName(name.c_str())
+	   : m_Name(name)
 	   , m_Instance(instance)
 	   , m_Window()
 {
@@ -54,7 +54,7 @@ void Window::CreateClass()
 	wc.hCursor = nullptr;
 	wc.hbrBackground = nullptr;
 	wc.lpszMenuName = nullptr;
-	wc.lpszClassName = m_pName;
+	wc.lpszClassName = m_Name.c_str();
 	wc.hIconSm = static_cast<HICON>(LoadImage(m_Instance, MAKEINTRESOURCE(IDI_ICON1), IMAGE_ICON, 16, 16, 0));
 
 	// RegisterClassEx - Reference: https://docs.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerclassexa
@@ -73,8 +73,8 @@ void Window::CreateShowWindow()
 	AdjustWindowRect(&windowRect, dwStyleAdjustWindowRect, FALSE);
 
 	// CreateWindowA - Reference: https://docs.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-createwindowa
-	LPCSTR    lpClassName = m_pName;
-	LPCSTR    lpWindowName = m_pName;
+	LPCSTR    lpClassName = m_Name.c_str();
+	LPCSTR    lpWindowName = m_Name.c_str();
 	/** Window Styles - Reference: https://docs.microsoft.com/en-us/windows/win32/winmsg/window-styles
 		WS_CAPTION: The window has a title bar (includes the WS_BORDER style).
 		WS_MINIMIZEBOX: The window has a minimize button. Cannot be combined with the WS_EX_CONTEXTHELP style. The WS_SYSMENU style must also be specified.
@@ -140,9 +140,14 @@ void Window::GetSize()
 {
 	HWND desktopWindowHandle = GetDesktopWindow();
 	HMONITOR monitor = MonitorFromWindow(desktopWindowHandle, MONITOR_DEFAULTTONEAREST);
-	MONITORINFO info;
+	MONITORINFO info{};
 	info.cbSize = sizeof(MONITORINFO);
-	GetMonitorInfo(monitor, &info);
+	if (GetEnvironmentVariableA("VANAHEIM_SMOKE", nullptr, 0) || !GetMonitorInfo(monitor, &info))
+	{
+		m_Width = 960;
+		m_Height = 540;
+		return;
+	}
 	m_Width = info.rcMonitor.right - info.rcMonitor.left;
 	m_Height = info.rcMonitor.bottom - info.rcMonitor.top;
 }

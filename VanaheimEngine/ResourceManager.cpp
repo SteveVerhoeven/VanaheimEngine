@@ -139,7 +139,7 @@ bool ResourceManager::MeshAlreadyParsed(const std::string& newName, int& meshID)
 	{
 		if (pMeshData->name == newName)
 		{
-			meshID = pMeshData->ID;
+			meshID = static_cast<int>(std::find(m_p3DMeshes.begin(), m_p3DMeshes.end(), pMeshData) - m_p3DMeshes.begin());
 			return true;
 		}
 		return false;
@@ -164,14 +164,14 @@ bool ResourceManager::MeshAlreadyLoaded(Mesh_Base* pMeshBase, int& meshID)
 		Mesh* pMesh{ dynamic_cast<Mesh*>(pMeshData->pMesh) };
 		Mesh* pMeshTest{ dynamic_cast<Mesh*>(pMeshBase) };
 
-		if (pLine && pLine->GetLineType() == pLineTest->GetLineType())
+		if (pLine && pLineTest && pLine->GetLineType() == pLineTest->GetLineType())
 		{
-			meshID = pMeshData->ID;
+			meshID = static_cast<int>(std::find(m_p3DMeshes.begin(), m_p3DMeshes.end(), pMeshData) - m_p3DMeshes.begin());
 			return true;
 		}
 		if (pMesh && pMesh == pMeshTest)
 		{
-			meshID = pMeshData->ID;
+			meshID = static_cast<int>(std::find(m_p3DMeshes.begin(), m_p3DMeshes.end(), pMeshData) - m_p3DMeshes.begin());
 			return true;
 		}
 		return false;
@@ -194,7 +194,7 @@ bool ResourceManager::MaterialAlreadyLoaded(const Material* material_in, int& ma
 	{
 		if (pMaterialData->name == material_in->GetName())
 		{
-			materialID = pMaterialData->ID;
+			materialID = static_cast<int>(std::find(m_p3DMaterials.begin(), m_p3DMaterials.end(), pMaterialData) - m_p3DMaterials.begin());
 			return true;
 		}
 		return false;
@@ -217,7 +217,7 @@ bool ResourceManager::TextureAlreadyLoaded(const std::string& filePath, int& tex
 	{ 
 			if (pTextureData->filePath == filePath)
 			{
-				textureID = pTextureData->ID;
+				textureID = static_cast<int>(std::find(m_pTextures.begin(), m_pTextures.end(), pTextureData) - m_pTextures.begin());
 				return true;
 			}
 			return false;

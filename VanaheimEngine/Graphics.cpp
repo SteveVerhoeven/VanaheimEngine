@@ -25,9 +25,9 @@ Graphics::Graphics(HWND hWnd, const int width, const int height)
 	     , m_pRenderTargetView_Camera(nullptr)
 	     , m_pShaderResourceView_Camera(nullptr)
 {
-	HRESULT hr{ InitializeDirectX(width, height) };
-	if (hr != S_OK)
-		LOG_HRESULT(hr, "Graphics::InitializeDirectX", __FILE__, std::to_string(__LINE__));
+	m_initializeStatus = InitializeDirectX(width, height);
+	if (FAILED(m_initializeStatus))
+		LOG_HRESULT(m_initializeStatus, "Graphics::InitializeDirectX", __FILE__, std::to_string(__LINE__));
 }
 Graphics::Graphics(Window* pWindow)
 		 : Graphics(pWindow->GetWindowHandle(), pWindow->GetWindowWidth(), pWindow->GetWindowHeight())
@@ -166,7 +166,7 @@ HRESULT Graphics::CreateDevice_Context()
 	// Creating device
 	/* D3D11CreateDevice - Parameters */
 	IDXGIAdapter* pAdapter{ 0 };
-	D3D_DRIVER_TYPE driverType{ D3D_DRIVER_TYPE_HARDWARE };
+	D3D_DRIVER_TYPE driverType = GetEnvironmentVariableA("VANAHEIM_SMOKE", nullptr, 0) ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE;
 	HMODULE software{ 0 };
 	UINT flags{ createDeviceFlags };
 	const D3D_FEATURE_LEVEL* pFeatureLevels{ 0 };
@@ -178,7 +178,10 @@ HRESULT Graphics::CreateDevice_Context()
 
 	// Explanation for all parameters in link below
 	// Reference: https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-d3d11createdevice
-	return D3D11CreateDevice(pAdapter, driverType, software, flags, pFeatureLevels, featureLevels, sdkVersion, ppDevice, pFeatureLevel, ppImmediateContext);
+	HRESULT hr = D3D11CreateDevice(pAdapter, driverType, software, flags, pFeatureLevels, featureLevels, sdkVersion, ppDevice, pFeatureLevel, ppImmediateContext);
+	if (FAILED(hr) && driverType == D3D_DRIVER_TYPE_HARDWARE)
+		hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, nullptr, 0, sdkVersion, ppDevice, pFeatureLevel, ppImmediateContext);
+	return hr;
 }
 HRESULT Graphics::CreateFactory()
 {
@@ -471,4 +474,36 @@ void Graphics::SetCameraRenderTarget()
 void Graphics::SetMainRenderTarget()
 {
 	m_pDeviceContext->OMSetRenderTargets(1, &m_pRenderTargetView_Main, m_pDepthStencilViewGame);
+}
+
+// A synchronous readback is intentionally restricted to smoke testing, never the frame loop.
+HRESULT Graphics::ValidateGameTarget() const
+{
+	if (!IsReady() || !m_pRenderTargetBuffer_Game) return E_UNEXPECTED;
+	D3D11_TEXTURE2D_DESC desc{};
+	m_pRenderTargetBuffer_Game->GetDesc(&desc);
+	desc.Usage = D3D11_USAGE_STAGING;
+	desc.BindFlags = 0;
+	desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+	ID3D11Texture2D* staging = nullptr;
+	HRESULT hr = m_pDevice->CreateTexture2D(&desc, nullptr, &staging);
+	if (FAILED(hr)) return hr;
+	m_pDeviceContext->CopyResource(staging, m_pRenderTargetBuffer_Game);
+	D3D11_MAPPED_SUBRESOURCE mapped{};
+	hr = m_pDeviceContext->Map(staging, 0, D3D11_MAP_READ, 0, &mapped);
+	if (SUCCEEDED(hr))
+	{
+		unsigned int litPixels = 0;
+		for (UINT y = 0; y < desc.Height; ++y)
+		{
+			const auto* row = static_cast<const unsigned char*>(mapped.pData) + y * mapped.RowPitch;
+			for (UINT x = 0; x < desc.Width; ++x)
+				if (row[4*x] > 4 || row[4*x+1] > 4 || row[4*x+2] > 4) ++litPixels;
+		}
+		m_pDeviceContext->Unmap(staging, 0);
+		// Prove that the scene target is not just the black clear color.
+		if (litPixels < 100) hr = E_FAIL;
+	}
+	staging->Release();
+	return FAILED(hr) ? hr : m_pDevice->GetDeviceRemovedReason();
 }

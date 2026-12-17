@@ -147,6 +147,29 @@ void Vanir::Render()
 {
     for (UI* pUI : m_pUIs)
         pUI->ShowWindow();
+
+    if (ImGui::Begin("Lighting and diagnostics"))
+    {
+        const float fps = ImGui::GetIO().Framerate;
+        ImGui::Text("CPU frame average: %.2f ms (%.1f FPS)", fps > 0.0f ? 1000.0f / fps : 0.0f, fps);
+        auto* scene = Locator::GetSceneManagerService()->GetActiveGameScene();
+        if (scene)
+        {
+            auto light = scene->GetLighting();
+            ImGui::SliderFloat("Sun intensity", &light.intensity, 0.0f, 8.0f);
+            ImGui::ColorEdit3("Sun color", light.color);
+            ImGui::ColorEdit3("Ambient", light.ambient);
+            ImGui::SliderFloat("Exposure", &light.exposure, 0.1f, 4.0f);
+            ImGui::SliderFloat("Fog density", &light.fogDensity, 0.0f, 0.05f, "%.4f");
+            ImGui::ColorEdit3("Fog color", light.fogColor);
+            scene->SetLighting(light);
+            bool shadows = scene->AreShadowsEnabled();
+            if (ImGui::Checkbox("Directional shadows", &shadows)) scene->EnableShadows(shadows);
+            ImGui::Text("Shadow pass: %s", scene->GetShadowStatus() == S_OK ? "OK" : (shadows ? "Not ready / failed" : "Disabled"));
+            ImGui::TextUnformatted("DX11 | local tone mapping (not global HDR)");
+        }
+    }
+    ImGui::End();
 }
 void Vanir::Postrender()
 {
@@ -171,7 +194,8 @@ void Vanir::InitializeImGui(Window* pWindow, Graphics* pGraphics)
     ImGuiIO& io = ImGui::GetIO(); (void)io;
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;       // Enable Keyboard Controls
     io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;           // Enable Docking
-    io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable;         // Enable Multi-Viewport / Platform Windows
+    if (!GetEnvironmentVariableA("VANAHEIM_SMOKE", nullptr, 0))
+        io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable; // Keep CI on a single window.
 
     io.ConfigViewportsNoDecoration = true;
 

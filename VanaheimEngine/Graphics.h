@@ -113,6 +113,8 @@ class Graphics final
 			return hr;
 		}
 
+		bool IsReady() const { return SUCCEEDED(m_initializeStatus); }
+		HRESULT ValidateGameTarget() const;
 		void ClearBackbuffer();
 		void PresentBackbuffer();
 
@@ -139,6 +141,7 @@ class Graphics final
 
 	protected:
 	private:
+		HRESULT m_initializeStatus = E_FAIL;
 		HWND m_Window;
 
 		ID3D11Device* m_pDevice;

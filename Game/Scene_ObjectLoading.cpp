@@ -19,15 +19,22 @@ void Scene_ObjectLoading::Initialize()
 	{
 		auto* concrete = material->GetEffect()->GetVariableByName("gUseConcrete")->AsScalar();
 		if (concrete->IsValid()) concrete->SetBool(true);
-		material->SetAtmosphere(0.95f, 0.003f, {0.35f,0.40f,0.45f});
+		material->SetSurfaceProperties(0.82f, 0.0f);
 	}
 	pGameObject->AddComponent(pModelComponent);
 	AddGameObject(pGameObject);
 
 	// Exercise the integrated shadow pipeline in the existing object-loading demo.
+	LightingSettings lighting;
+	lighting.exposure = 0.95f;
+	lighting.fogDensity = 0.003f;
+	SetLighting(lighting);
 	EnableShadows(true);
 	ActivateScene();
 	Scene::Initialize();
+	auto* transform = GetSceneCamera()->GetComponent<TransformComponent>();
+	transform->Translate(0.0f, 9.0f, -32.0f);
+	transform->Rotate(10.0f, 0.0f, 0.0f);
 }
 void Scene_ObjectLoading::PostInitialize()
 { Scene::PostInitialize(); }

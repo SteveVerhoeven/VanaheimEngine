@@ -36,6 +36,7 @@ void DebugLogger::LogHRESULT(HRESULT hr, const std::string& functionName, const 
 		return;
 
 	std::string outputMessage{};
+	outputMessage += "HRESULT " + std::to_string(static_cast<unsigned long>(hr)) + '\n';
 	outputMessage += ">Error name< " + GetErrorName(hr) + '\n';
 	outputMessage += ">Error Description< " + GetErrorDescription(hr) + '\n';
 	outputMessage += ">File< " + GetErrorFile(file) + '\n';
@@ -141,6 +142,12 @@ void DebugLogger::OutputMessageBox(const ErrorLevel& errorLevel, const std::stri
 	// *************************************************************
 	// Explanation for all parameters in link below
 	// Reference: https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-d3d11createdevice
+	if (GetEnvironmentVariableA("VANAHEIM_SMOKE", nullptr, 0))
+	{
+		if (errorLevel == ErrorLevel::LOG_ERROR || errorLevel == ErrorLevel::LOG_FATAL)
+			std::ofstream("smoke-errors.txt", std::ios::app) << outputMessage << '\n';
+		return;
+	}
 	if (errorLevel == ErrorLevel::LOG_ERROR)
 	{
 		/* MessageBoxA - Parameters */
@@ -164,6 +171,11 @@ void DebugLogger::OutputMessageBox(const ErrorLevel& errorLevel, const std::stri
 }
 void DebugLogger::OutputMessageBox_HRESULT(LPCSTR errMsg)
 {
+	if (GetEnvironmentVariableA("VANAHEIM_SMOKE", nullptr, 0))
+	{
+		std::ofstream("smoke-errors.txt", std::ios::app) << errMsg << '\n';
+		return;
+	}
 	// *************************************************************
 	// If the message is an ERROR or a FATAL then output a message box
 	// *************************************************************

@@ -14,6 +14,17 @@
 #include "Vanir.h"
 #include "VGame.h"
 #include "Window.h"
+#include <objbase.h>
+#pragma comment(lib, "ole32.lib")
+
+namespace
+{
+	struct ComScope
+	{
+		HRESULT result = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+		~ComScope() { if (SUCCEEDED(result)) CoUninitialize(); }
+	};
+}
 
 // Application Entry Point - References:
 // - https://docs.microsoft.com/en-us/windows/win32/learnwin32/winmain--the-application-entry-point
@@ -21,8 +32,10 @@
 int CALLBACK WinMain(HINSTANCE hInstance, HINSTANCE /*hPrevInstance*/, LPSTR /*lpCmdLine*/, int /*nShowCmd*/)
 {	
 	// Create the engine object & Initialize it
+	ComScope com;
+	if (FAILED(com.result)) return 1;
 	VanaheimEngine vEngine{};
-	vEngine.Initialize(hInstance);
+	if (!vEngine.Initialize(hInstance)) return 2;
 
 	// Create the editor object & Initialize it
 	Vanir vanir{ "Vanir the Vaneheim Editor" };

@@ -24,7 +24,7 @@ class Window final
 		void MaximizeWindow(const bool restore);
 
 	private:
-		const char* m_pName;
+		std::string m_Name;
 		int m_Height;
 		int m_Width;
 		HINSTANCE m_Instance;

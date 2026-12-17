@@ -1,4 +1,5 @@
 #pragma once
+#include "LightingSettings.h"
 
 class Mesh;
 class Line;
@@ -23,6 +24,9 @@ class Scene
 		virtual void LateUpdate();
 		virtual void Render() const;
 		void EnableShadows(bool enabled) { m_shadowsEnabled = enabled; }
+		bool AreShadowsEnabled() const { return m_shadowsEnabled; }
+		const LightingSettings& GetLighting() const { return m_lighting; }
+		void SetLighting(const LightingSettings& settings) { m_lighting = settings; }
 		HRESULT GetShadowStatus() const { return m_shadowStatus; }
 		HRESULT RenderShadowCasters(ID3D11ShaderResourceView* shadowMap, const DirectX::XMFLOAT4X4& lightMatrix, UINT resolution) const;
 
@@ -54,6 +58,7 @@ class Scene
 	private:
 		friend class SceneSerializer;
 
+		LightingSettings m_lighting{};
 		bool m_shadowsEnabled = false;
 		mutable HRESULT m_shadowStatus = S_FALSE;
 		mutable ID3D11DepthStencilView* m_shadowDepth = nullptr;

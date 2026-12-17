@@ -93,7 +93,7 @@ void Scene::Render() const
 		if (!m_shadowDepth || !m_shadowView)
 			m_shadowStatus = graphics->CreateShadowDepthResources(resolution, &m_shadowDepth, &m_shadowView);
 		if (SUCCEEDED(m_shadowStatus))
-			m_shadowStatus = Graphics::BuildShadowProjection({0,0,0}, {-0.45f,0.8f,-0.35f}, 50.0f, lightMatrix);
+			m_shadowStatus = Graphics::BuildShadowProjection({m_lighting.shadowCenter[0],m_lighting.shadowCenter[1],m_lighting.shadowCenter[2]}, {m_lighting.direction[0],m_lighting.direction[1],m_lighting.direction[2]}, m_lighting.shadowRadius, lightMatrix);
 		if (SUCCEEDED(m_shadowStatus))
 		{
 			Graphics::ShadowPass pass(graphics->GetDeviceContext(), m_shadowDepth, resolution);
@@ -102,11 +102,17 @@ void Scene::Render() const
 	}
 	for (auto* object : m_pGameObjects)
 	{
-		if (!object) continue;
+		if (!object || object->GetToBeRemoved()) continue;
 		auto* model = object->GetComponent<ModelComponent>();
 		auto* material = model ? dynamic_cast<Material_Basic*>(model->GetMaterial()) : nullptr;
 		if (material)
+		{
+			const auto& l = m_lighting;
+			material->SetLighting({l.direction[0],l.direction[1],l.direction[2]},
+				{l.color[0],l.color[1],l.color[2]}, l.intensity, {l.ambient[0],l.ambient[1],l.ambient[2]});
+			material->SetAtmosphere(l.exposure, l.fogDensity, {l.fogColor[0],l.fogColor[1],l.fogColor[2]});
 			material->SetShadowMap(m_shadowStatus == S_OK ? m_shadowView : nullptr, lightMatrix, resolution);
+		}
 		object->Render();
 	}
 }
@@ -199,7 +205,7 @@ GameObject* Scene::GetObjectByName(const std::string& name) const
 void Scene::CreateCamera(const std::string& name, const DirectX::XMFLOAT3& position, const bool isMainCamera)
 {
 	// Game Object
-	GameObject* pMesh{ new GameObject(position, {}, {}, name) };
+	GameObject* pMesh{ new GameObject(position, {}, {1,1,1}, name) };
 
 	// Camera
 	CameraComponent* pCameraComponent{ new CameraComponent() };
@@ -221,7 +227,7 @@ void Scene::CreateCamera(const std::string& name, const DirectX::XMFLOAT3& posit
 void Scene::CreateSceneCamera(const std::string& name, const DirectX::XMFLOAT3& position)
 {
 	// Game Object
-	m_pSceneCameraGO = new GameObject(position, {}, {}, name);
+	m_pSceneCameraGO = new GameObject(position, {}, {1,1,1}, name);
 
 	// Camera
 	CameraComponent* pCameraComponent{ new CameraComponent() };
@@ -240,7 +246,7 @@ void Scene::CreateSceneCamera(const std::string& name, const DirectX::XMFLOAT3& 
 void Scene::Create3DObject(const std::string& name, const DirectX::XMFLOAT3& position, const std::string& meshPath, Material* pMaterial)
 {
 	// Game Object
-	GameObject* pMeshGO{ new GameObject(position, {}, {}, name) };
+	GameObject* pMeshGO{ new GameObject(position, {}, {1,1,1}, name) };
 
 	// Model
 	ModelComponent* pModelComponent{ new ModelComponent(meshPath) };
@@ -258,7 +264,7 @@ void Scene::Create3DObject(const std::string& name, const DirectX::XMFLOAT3& pos
 void Scene::Create3DObject(const std::string& name, const DirectX::XMFLOAT3& position, Mesh* pMesh, Material* pMaterial)
 {
 	// Game Object
-	GameObject* pMeshGO{ new GameObject(position, {}, {}, name) };
+	GameObject* pMeshGO{ new GameObject(position, {}, {1,1,1}, name) };
 
 	// Model
 	ModelComponent* pModelComponent{ new ModelComponent(pMesh) };
@@ -276,7 +282,7 @@ void Scene::Create3DObject(const std::string& name, const DirectX::XMFLOAT3& pos
 void Scene::CreateLineObject(const std::string& name, const DirectX::XMFLOAT3& position, Line* pLine)
 {
 	// Game Object
-	GameObject* pLineGO{ new GameObject(position, {}, {}, name) };
+	GameObject* pLineGO{ new GameObject(position, {}, {1,1,1}, name) };
 
 	// Model
 	LineComponent* pLineComponent{ new LineComponent(pLine) };
@@ -296,25 +302,15 @@ void Scene::CleanScene()
 {
 	if (m_Cleanup == true)
 	{
-		for (GameObject* pObject : m_pGameObjects)
+		for (auto it = m_pGameObjects.begin(); it != m_pGameObjects.end(); )
 		{
+			GameObject* pObject = *it;
 			if (pObject->GetToBeRemoved())
 			{
-				// Find the object
-				auto object = std::find(m_pGameObjects.begin(), m_pGameObjects.end(), pObject);
-				
-				// Check if the object that is found is not the end of the vector
-				if (object != m_pGameObjects.end())
-				{
-					// Calculate the distance (index position)
-					auto distance{ std::distance(m_pGameObjects.begin(), object) };
-
-					// Remove from the vector
-					m_pGameObjects.erase(m_pGameObjects.begin() + distance);
-				}
-
+				it = m_pGameObjects.erase(it);
 				DELETE_POINTER(pObject);
 			}
+			else ++it;
 		}
 
 		m_Cleanup = false;

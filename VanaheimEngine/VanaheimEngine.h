@@ -20,7 +20,7 @@ class VanaheimEngine final
 		VanaheimEngine(VanaheimEngine&&) = delete;
 		VanaheimEngine& operator=(VanaheimEngine&&) = delete;
 
-		void Initialize(HINSTANCE instance);
+		bool Initialize(HINSTANCE instance);
 		int EngineLoop(Application& vEditor);
 
 	protected:

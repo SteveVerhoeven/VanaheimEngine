@@ -25,7 +25,9 @@ void RenderComponent::FixedUpdate(const float /*timeEachUpdate*/)
 
 void RenderComponent::Render3DMesh(ID3D11DeviceContext* pDeviceContext, Mesh* p3DMesh, Material* pEffect)
 {
-	if (!m_CanRenderComponent)
+	if (!m_CanRenderComponent || !pDeviceContext || !p3DMesh || !pEffect ||
+		!pEffect->GetTechnique() || !pEffect->GetTechnique()->IsValid() ||
+		!p3DMesh->GetVBuffer() || !p3DMesh->GetIBuffer() || !p3DMesh->GetInputLayout())
 		return;
 
 	SetBlendingState(pDeviceContext);
@@ -130,6 +132,7 @@ void RenderComponent::SetRasterizerState(ID3D11DeviceContext* pDeviceContext)
 void RenderComponent::SetFilterMethod(Material* pEffect)
 {
 	ID3DX11EffectSamplerVariable* samplerVariable{ pEffect->GetSamplerVariable() };
+	if (!samplerVariable || !samplerVariable->IsValid()) return;
 	Material::SamplingType samplingState{ pEffect->GetSamplingType() };
 
 	if (samplingState == Material::SamplingType::POINT)

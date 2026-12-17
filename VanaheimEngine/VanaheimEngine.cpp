@@ -10,6 +10,7 @@
 #include "Window.h"
 #include "Graphics.h"
 #include "Application.h"
+#include "Scene.h"
 
 VanaheimEngine::VanaheimEngine()
 			   : m_pTimer(nullptr)
@@ -24,28 +25,46 @@ VanaheimEngine::VanaheimEngine()
 {}
 VanaheimEngine::~VanaheimEngine()
 {
-	DELETE_POINTER(m_pTimer);
-	DELETE_POINTER(m_pWindow);
-	DELETE_POINTER(m_pGraphics);
-	DELETE_POINTER(m_pDebugLogger);
 	DELETE_POINTER(m_pSceneManager);
-	DELETE_POINTER(m_pInputManager);
-	DELETE_POINTER(m_pResourceManager);
 	DELETE_POINTER(m_pGeneratorManager);
+	DELETE_POINTER(m_pResourceManager);
+	DELETE_POINTER(m_pInputManager);
+	DELETE_POINTER(m_pGraphics);
+	DELETE_POINTER(m_pWindow);
+	DELETE_POINTER(m_pTimer);
+	DELETE_POINTER(m_pDebugLogger);
+	Locator::ProvideSceneService(nullptr);
+	Locator::ProvideRenderCameraService(nullptr);
+	Locator::ProvideGeneratorManagerService(nullptr);
+	Locator::ProvideResourceService(nullptr);
+	Locator::ProvideInputService(nullptr);
+	Locator::ProvideGraphicsService(nullptr);
+	Locator::ProvideWindowService(nullptr);
+	Locator::ProvideTimerService(nullptr);
+	Locator::ProvideLoggingService(nullptr);
+	Locator::ProvideEditorService(nullptr);
 }
 
-void VanaheimEngine::Initialize(HINSTANCE instance)
-{	
+bool VanaheimEngine::Initialize(HINSTANCE instance)
+{
+	m_pDebugLogger = new DebugLogger();
+	m_pDebugLogger->Initialize();
+	Locator::ProvideLoggingService(m_pDebugLogger);	
 	m_pWindow = new Window("Vanaheim Engine", instance);
+	if (!m_pWindow->GetWindowHandle()) return false;
 	m_pGraphics = new Graphics(m_pWindow);
+	if (!m_pGraphics->IsReady()) return false;
 
 	InitializeLocator();
 	InitializeEngineUI();
+	return true;
 }
 int VanaheimEngine::EngineLoop(Application& vEditor)
 {
 	const float timeEachUpdate{ m_pTimer->GetMsEachUpdate() };
 
+	const bool smoke = GetEnvironmentVariableA("VANAHEIM_SMOKE", nullptr, 0) != 0;
+	unsigned int frames = 0;
 	MSG msg{};
 	while (msg.message != WM_QUIT)
 	{
@@ -73,9 +92,19 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
 
 		// Render game
 		m_pSceneManager->Render(vEditor);
+		if (smoke && ++frames == 12)
+		{
+			const auto* scene = m_pSceneManager->GetActiveGameScene();
+			const HRESULT hr = m_pGraphics->ValidateGameTarget();
+			std::ofstream report("smoke-result.txt");
+			report << "frames=" << frames << "\nreadback=" << std::hex << hr
+				<< "\nshadow=" << (scene ? scene->GetShadowStatus() : E_FAIL) << '\n';
+			m_pInputManager->QuitGame();
+			return scene && scene->GetShadowStatus() == S_OK && SUCCEEDED(hr) && report.good() ? 0 : 3;
+		}
 	}
 
-	return msg.wParam;
+	return smoke ? 4 : static_cast<int>(msg.wParam);
 }
 
 void VanaheimEngine::InitializeLocator()
@@ -88,10 +117,6 @@ void VanaheimEngine::InitializeLocator()
 
 	m_pTimer = new Timer();
 	Locator::ProvideTimerService(m_pTimer);
-
-	m_pDebugLogger = new DebugLogger();
-	m_pDebugLogger->Initialize();
-	Locator::ProvideLoggingService(m_pDebugLogger);
 
 	m_pSceneManager = new SceneManager();
 	Locator::ProvideSceneService(m_pSceneManager);
