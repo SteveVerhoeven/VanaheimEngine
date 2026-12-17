@@ -1,5 +1,6 @@
 #include "VanirPCH.h"
 #include "ViewportUI.h"
+#include "EditorHistory.h"
 
 #include <Graphics.h>
 #include <Mesh.h>
@@ -210,6 +211,8 @@ void ViewportUI::ShowWindow()
             const bool hovered=m_MouseInWindow;
             m_MouseInWindow=true;
             auto* t=object->GetComponent<TransformComponent>();
+            panel->History().Commit();
+            const auto priorRevision=panel->History().RevisionId();
             const auto start=t->GetPosition();
             const auto pivot=m_center;
             auto* list=ImGui::GetWindowDrawList();
@@ -217,10 +220,11 @@ void ViewportUI::ShowWindow()
             DrawHandles(imageOrigin,imageSize,pivot,true,false,true);
             DrawHandles(imageOrigin,imageSize,{pivot.x+12,pivot.y},false,true,true);
             DrawHandles(imageOrigin,imageSize,{pivot.x+24,pivot.y},false,true,true);
+            panel->History().Commit();
             const auto moved=t->GetPosition();
             bool valid=m_axis==3 && std::abs(moved.x-start.x)>.01f && panel->CanRestore(false);
             panel->Restore(false);
-            valid=valid && t->GetPosition().x==start.x && !panel->CanRestore(false);
+            valid=valid && t->GetPosition().x==start.x && panel->History().RevisionId()==priorRevision;
             panel->Restore(true);
             valid=valid && t->GetPosition().x==moved.x;
             panel->Restore(false);

@@ -1,5 +1,6 @@
 #include "VanirPCH.h"
 #include "MenubarUI.h"
+#include "EditorHistory.h"
 
 #include "SceneSerializer.h"
 #include "Graphics.h"
@@ -125,6 +126,8 @@ bool MenubarUI::Toolbar()
         if(ImGui::IsKeyPressed(ImGuiKey_Y,false))inspector->Restore(true);
     }
     ImGui::SameLine(0,16);
+    if(ImGui::SmallButton("History"))inspector->History().show=true;
+    ImGui::SameLine();
     return ImGui::SmallButton("Reset layout");
 }
 void MenubarUI::MenuButtons()
@@ -171,8 +174,9 @@ void MenubarUI::EditMenu()
     if (ImGui::BeginMenu("Edit"))
     {
         auto* inspector = Locator::GetEditorService()->GetUI<InspectorUI>();
-        if (ImGui::MenuItem("Undo transform", nullptr, false, inspector->CanRestore(false))) inspector->Restore(false);
-        if (ImGui::MenuItem("Redo transform", nullptr, false, inspector->CanRestore(true))) inspector->Restore(true);
+        if(ImGui::MenuItem("History"))inspector->History().show=true;
+        if (ImGui::MenuItem("Undo", "Ctrl+Z", false, inspector->CanRestore(false))) inspector->Restore(false);
+        if (ImGui::MenuItem("Redo", "Ctrl+Y", false, inspector->CanRestore(true))) inspector->Restore(true);
         ImGui::Separator();
         if (ImGui::MenuItem("Fullscreen"))
         {

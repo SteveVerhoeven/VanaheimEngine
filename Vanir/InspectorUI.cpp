@@ -1,5 +1,6 @@
 #include "VanirPCH.h"
 #include "InspectorUI.h"
+#include "EditorHistory.h"
 #include <Material_Basic.h>
 
 #include "Window.h"
@@ -7,6 +8,7 @@
 InspectorUI::InspectorUI()
 		   : UI("Inspector")
 		   , m_pGameObject(nullptr)
+           , m_history(std::make_unique<EditorHistory>())
 {}
 InspectorUI::~InspectorUI()
 {}
@@ -21,27 +23,12 @@ void InspectorUI::SetHighlightedGameObject(GameObject* pGameObject)
         ActivateUI();
         ImGui::SetWindowFocus("Inspector");
     }
-    m_undo.clear();
-    m_redo.clear();
-    m_editID = 0;
     m_pGameObject = pGameObject;
 }
 
 bool InspectorUI::CanRemove(CameraComponent* camera) const
 {
     return !camera->GetIsMainCamera();
-}
-
-InspectorUI::Pose InspectorUI::CurrentPose() const
-{
-    auto* t = m_pGameObject->GetComponent<TransformComponent>();
-    auto* parent=m_pGameObject->Parent();
-    Pose pose{ {parent,parent?parent->Lifetime():std::weak_ptr<int>{}},t->GetPosition(), t->GetLocalRotationRadians(), t->GetScale(),{} };
-    for(auto& entry:m_others)if(!entry.life.expired() && !entry.object->locked){
-        auto* other=entry.object->GetComponent<TransformComponent>();
-        pose.others.push_back({entry,other->GetPosition(),other->GetLocalRotationRadians(),other->GetScale()});
-    }
-    return pose;
 }
 
 void InspectorUI::MoveGroup(const DirectX::XMFLOAT3& value)
@@ -96,44 +83,14 @@ bool InspectorUI::Attach(GameObject* target)
     auto* obj=GetHighlightedCameraGameobject();
     if(!obj || obj->locked || obj==target) return false;
     if(obj->Parent()==target) return true;
-    const auto before=CurrentPose();
-    if(!obj->Reparent(target)) return false;
-    if(m_undo.size()>=64)m_undo.erase(m_undo.begin());
-    m_undo.push_back(before);
-    m_redo.clear();
-    return true;
+    History().Commit();
+    if(!obj->Reparent(target))return false;
+    History().Label(target?"Attach":"Detach");
+    History().Commit();return true;
 }
-
-void InspectorUI::RecordTransform()
-{
-    const auto id = ImGui::GetActiveID();
-    if (id && id == m_editID) return;
-    m_editID = id;
-    if (m_undo.size() >= 64) m_undo.erase(m_undo.begin());
-    m_undo.push_back(CurrentPose());
-    m_redo.clear();
-}
-
-void InspectorUI::Restore(bool redo)
-{
-    auto& from = redo ? m_redo : m_undo;
-    auto& to = redo ? m_undo : m_redo;
-    if (from.empty() || m_life.expired()) return;
-    const auto& parent=from.back().parent;
-    if(m_pGameObject->locked || (parent.object && parent.life.expired())) return;
-    auto previous=CurrentPose();
-    if(!m_pGameObject->Reparent(parent.object,false)) return;
-    to.push_back(previous);
-    auto* t = m_pGameObject->GetComponent<TransformComponent>();
-    t->Translate(from.back().position);
-    t->SetLocalRotation(from.back().angles);
-    t->Scale(from.back().scale);
-    for(auto& entry:from.back().others)if(!entry.target.life.expired() && !entry.target.object->locked){
-        auto* other=entry.target.object->GetComponent<TransformComponent>();
-        other->Translate(entry.position);other->SetLocalRotation(entry.angles);other->Scale(entry.scale);
-    }
-    from.pop_back();
-}
+void InspectorUI::RecordTransform(){History().Label("Transform");}
+bool InspectorUI::CanRestore(bool redo) const {return History().Can(redo);}
+void InspectorUI::Restore(bool redo){ History().Restore(redo); }
 
 void InspectorUI::Initialize(const Vanir& /*vEditor*/)
 {}
@@ -162,7 +119,6 @@ void InspectorUI::Draw()
         ImGui::TextWrapped("Click an object in the viewport or choose a row in the hierarchy.");
         return;
     }
-    if (m_editID != ImGui::GetActiveID() || ImGui::IsMouseReleased(0)) m_editID = 0;
     ImGui::BeginDisabled(m_pGameObject->locked);
     DrawComponents();
     ImGui::EndDisabled();

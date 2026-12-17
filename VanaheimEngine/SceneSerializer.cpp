@@ -442,9 +442,15 @@ try
 catch (const std::exception&) { return false; }
 
 GameObject* SceneSerializer::DuplicateBranch(Scene& scene,GameObject* root)
+{
+    if(!root)return {};
+    return PasteBranch(scene,CopyBranch(scene,root),root->Parent());
+}
+
+std::string SceneSerializer::CopyBranch(Scene& scene,GameObject* root)
 try
 {
-    if(!root || root->GetParentScene()!=&scene || root->GetToBeRemoved())return nullptr;
+    if(!root || root->GetParentScene()!=&scene || root->GetToBeRemoved())return {};
     std::vector<GameObject*> originals{root};
     for(size_t i=0;i<originals.size();++i)
         for(auto* node:scene.GetObjects())if(node->Parent()==originals[i] && !node->GetToBeRemoved())originals.push_back(node);
@@ -453,45 +459,56 @@ try
     out<<YAML::BeginSeq;
     for(auto* obj:originals){
         auto* model=obj->GetComponent<ModelComponent>();
-        if(model && !dynamic_cast<Material_Basic*>(model->GetMaterial()))return nullptr;
+        if(model && !dynamic_cast<Material_Basic*>(model->GetMaterial()))return {};
         SerializeGameObject(out,obj);
     }
     out<<YAML::EndSeq;
-    if(!out.good())return nullptr;
-    auto data=YAML::Load(out.c_str());
+    if(!out.good())return {};
+    if(out.size()>64u*1024u*1024u)return {};
+    return std::string(out.c_str(),out.size());
+}
+catch(const std::exception&){return {};}
+
+GameObject* SceneSerializer::PasteBranch(Scene& scene,const std::string& payload,GameObject* parent)
+try
+{
+    if(payload.empty())return {};
+    auto data=YAML::Load(payload);
+    if(!data.IsSequence() || !data.size())return {};
     SceneLoadScope resources;
     std::vector<std::unique_ptr<GameObject>> copies;
-    std::unordered_map<GameObject*,GameObject*> lookup;
+    std::unordered_map<GameObject::Id,GameObject*> lookup;
     for(YAML::detail::iterator_value node:data){
-        auto* source=originals.at(copies.size());
+        const auto id=node["ObjectId"].as<GameObject::Id>();
         auto owned=std::make_unique<GameObject>("");
         auto* obj=owned.get();
         obj->SetParentScene(&scene);
-        obj->hidden=source->hidden;
-        obj->folder=source->folder;
-        obj->GetComponent<NameComponent>()->SetName(source->GetComponent<NameComponent>()->GetName()+" copy "+std::to_string(obj->ObjectId()));
+        obj->hidden=node["Hidden"].as<bool>(false);
+        if(node["Folder"])obj->folder=node["Folder"].as<std::string>();
+        DeserializeNameComponent(node,obj);
+        obj->GetComponent<NameComponent>()->SetName(obj->GetComponent<NameComponent>()->GetName()+" copy "+std::to_string(obj->ObjectId()));
         DeserializeTransformComponent(node,obj);
         DeserializeCameraComponent(node,obj);
         DeserializeRenderComponent(node,obj);
         DeserializeModelComponent(node,obj,nullptr);
         DeserializeTerrainGeneratorComponent(node,obj);
-        if(!obj->Reparent(source==root?root->Parent():lookup.at(source->Parent()),false))return nullptr;
+        if(!obj->Reparent(copies.empty()?parent:lookup.at(node["ParentId"].as<GameObject::Id>()),false))return {};
         obj->Initialize();obj->PostInitialize();
         if(auto* model=obj->GetComponent<ModelComponent>()){
             auto* mesh=model->GetMesh();
-            if(!mesh || !mesh->GetIBuffer() || !mesh->GetVBuffer() || !model->GetMaterial()->GetEffect())return nullptr;
+            if(!mesh || !mesh->GetIBuffer() || !mesh->GetVBuffer() || !model->GetMaterial()->GetEffect())return {};
         }
-        lookup[source]=obj;
+        lookup[id]=obj;
         copies.push_back(std::move(owned));
     }
-    if(copies.size()!=originals.size())return nullptr;
+    auto* first=copies.front().get();
     scene.m_pGameObjects.reserve(scene.m_pGameObjects.size()+copies.size());
     Locator::ProvideResourceService(resources.original);
     resources.original->AppendSceneResources(resources.staged);
     for(auto& obj:copies)scene.AddGameObject(obj.release());
-    return lookup.at(root);
+    return first;
 }
-catch(const std::exception&){return nullptr;}
+catch(const std::exception&){return {};}
 
 void SceneSerializer::SerializeGameObject(YAML::Emitter& out, GameObject* pGameObject)
 {

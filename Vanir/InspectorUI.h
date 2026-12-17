@@ -4,6 +4,7 @@
 #include <memory>
 class CameraComponent;
 class Texture;
+class EditorHistory;
 
 class GameObject;
 class InspectorUI final : public UI, public Subject
@@ -28,7 +29,8 @@ class InspectorUI final : public UI, public Subject
         void Select(GameObject* object,bool extend);
         bool Selected(GameObject* object) const;
         std::vector<GameObject*> Selection() const;
-        bool CanRestore(bool redo) const { return !m_life.expired() && !(redo ? m_redo : m_undo).empty(); }
+        bool CanRestore(bool redo) const;
+        EditorHistory& History() const { return *m_history; }
         void Restore(bool redo);
         void SetHighlightedGameObject(GameObject* pGameObject);
 		GameObject* GetHighlightedCameraGameobject() const { return m_life.expired()?nullptr:m_pGameObject; }
@@ -42,11 +44,7 @@ class InspectorUI final : public UI, public Subject
         bool m_reveal=false;
         struct Ref { GameObject* object; std::weak_ptr<int> life; };
         std::vector<Ref> m_others;
-        struct Extra { Ref target; DirectX::XMFLOAT3 position; DirectX::XMFLOAT4 angles; DirectX::XMFLOAT3 scale; };
-        struct Pose { Ref parent; DirectX::XMFLOAT3 position; DirectX::XMFLOAT4 angles; DirectX::XMFLOAT3 scale; std::vector<Extra> others; };
-        std::vector<Pose> m_undo, m_redo;
-        ImGuiID m_editID = 0;
-        Pose CurrentPose() const;
+        std::unique_ptr<EditorHistory> m_history;
         
 		
 		bool CanRemove(void*) const { return false; }

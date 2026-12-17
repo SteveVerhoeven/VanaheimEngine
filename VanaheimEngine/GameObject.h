@@ -62,6 +62,7 @@ class GameObject final
 
 	private:
         friend class SceneSerializer;
+        friend class EditorHistory;
         inline static std::atomic<Id> serial{1};
         Id m_id=serial.fetch_add(1);
         GameObject* m_parent=nullptr;

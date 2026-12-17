@@ -1,5 +1,6 @@
 #include "VanirPCH.h"
 #include "Vanir.h"
+#include "EditorHistory.h"
 #include "AssetShelf.h"
 #include "Landscape.h"
 
@@ -133,8 +134,29 @@ void Vanir::Prerender()
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
 
-    OpenDockSpace();
     auto* inspector=GetUI<InspectorUI>();
+    auto& history=inspector->History();
+    auto activeScene=[](){return Locator::GetSceneManagerService()->GetActiveGameScene();};
+    history.Bind(activeScene());
+    OpenDockSpace();
+    history.Bind(activeScene());
+    if(!ImGui::GetIO().WantTextInput && !ImGui::IsMouseDown(0)){
+        auto* current=inspector->GetHighlightedCameraGameobject();
+        if(current && ImGui::IsKeyPressed(ImGuiKey_Delete,false) && history.Erase(inspector->Selection()))
+            inspector->SetHighlightedGameObject(nullptr);
+        else if(ImGui::GetIO().KeyCtrl){
+            if(current && ImGui::IsKeyPressed(ImGuiKey_C,false)){
+                history.clipboard=SceneSerializer{}.CopyBranch(*activeScene(),current);
+                if(history.clipboard.empty()){history.message="Branch could not be copied.";history.show=true;}
+            }
+            if(!history.clipboard.empty() && ImGui::IsKeyPressed(ImGuiKey_V,false)){
+                if(auto* obj=SceneSerializer{}.PasteBranch(*activeScene(),history.clipboard)){
+                    history.Label("Paste branch");inspector->SetHighlightedGameObject(obj);
+                }else{history.message="Paste failed. Check source textures.";history.show=true;}
+            }
+        }
+    }
+    history.Draw();
     if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)){
         const auto frame=ImGui::GetFrameCount();
         Locator::GetGraphicsService()->editorView=frame==10?2:frame==6?6:0;
@@ -160,32 +182,47 @@ bool Vanir::PreSideCamRender()
 }
 namespace
 {
-    // Use a detached object so the test cannot change the benchmark scene.
+    // Exercise history in an isolated scene, including a clipboard round trip.
     bool CheckTransformHistory(InspectorUI& inspector)
     {
-        GameObject object("History probe");
-        auto* t = object.GetComponent<TransformComponent>();
-        inspector.SetHighlightedGameObject(&object);
-        t->Translate(1.f,2.f,3.f);
-        t->Rotate(15.f,20.f,35.f);
-        const auto rotation = t->GetLocalRotationRadians();
-        inspector.RecordTransform();
-        t->Translate(5.f,6.f,7.f);
-        t->Scale(2.f,3.f,4.f);
-        t->Rotate(0.f,0.f,0.f);
-        inspector.Restore(false);
-        bool valid = t->GetPosition().x==1 && t->GetScale().z==1 &&
-                     t->GetLocalRotationRadians().y==rotation.y && inspector.CanRestore(true);
-        inspector.Restore(true);
-        valid = valid && t->GetPosition().y==6 && t->GetScale().z==4 && !inspector.CanRestore(true);
-        inspector.Restore(false);
-        inspector.RecordTransform();
-        valid = valid && !inspector.CanRestore(true);
+        Scene sample;
+        auto& history=inspector.History();
+        history.Bind(&sample);
+        auto* a=new GameObject("History probe");
+        auto* b=new GameObject("Sibling");
+        sample.AddGameObject(a);sample.AddGameObject(b);
+        history.Commit();
+        auto* t=a->GetComponent<TransformComponent>();
+        inspector.SetHighlightedGameObject(a);
+        t->Translate(1,2,3);history.Commit();
+        inspector.SetHighlightedGameObject(b);
+        b->GetComponent<TransformComponent>()->Scale(2,2,2);
+        history.Commit();history.Restore(false);history.Restore(false);
+        bool valid=t->GetPosition().x==0 && b->GetComponent<TransformComponent>()->GetScale().x==1;
+        history.Restore(true);history.Restore(true);
+        valid=valid && t->GetPosition().x==1 && b->GetComponent<TransformComponent>()->GetScale().x==2;
+        b->AddComponent(new CameraComponent());
+        b->GetComponent<CameraComponent>()->SetNear(.4f);
+        history.Commit();history.Restore(false);
+        valid=valid && !b->HasComponent<CameraComponent>();
+        history.Restore(true);
+        valid=valid && b->HasComponent<CameraComponent>() && b->GetComponent<CameraComponent>()->GetNear()==.4f;
+        valid=valid && b->Reparent(a);
+        history.Commit();
+        auto data=SceneSerializer{}.CopyBranch(sample,a);
+        valid=valid && history.Erase({a}) && sample.GetObjects().empty();
+        history.Restore(false);
+        valid=valid && sample.GetObjects().size()==2 && b->Parent()==a;
+        history.Restore(true);
+        auto* copy=SceneSerializer{}.PasteBranch(sample,data);
+        history.Commit();
+        valid=valid && copy && sample.GetObjects().size()==2 && sample.GetObjects().back()->Parent()==copy;
+        history.Restore(false);
+        valid=valid && sample.GetObjects().empty();
+        history.Restore(true);
+        valid=valid && sample.GetObjects().size()==2;
         inspector.SetHighlightedGameObject(nullptr);
-        object.AddComponent(new CameraComponent());
-        object.RemoveComponent<CameraComponent>();
-        return valid && !inspector.CanRestore(false) && !object.HasComponent<CameraComponent>() &&
-               object.GetComponent<TransformComponent>()==t;
+        return valid;
     }
 }
 
@@ -198,22 +235,28 @@ void Vanir::Render()
         bool passed = CheckTransformHistory(*GetUI<InspectorUI>());
         {
             using namespace DirectX;
-            GameObject root("root"),child("child");
+            Scene sample;
+            auto& root=*new GameObject("root");
+            auto& child=*new GameObject("child");
+            sample.AddGameObject(&root);sample.AddGameObject(&child);
             auto* parent=root.GetComponent<TransformComponent>();
             auto* local=child.GetComponent<TransformComponent>();
             parent->Translate(2,3,4);parent->Scale(2,2,2);parent->Rotate(15,35,20);
             local->Translate(7,8,9);
             auto* panel=GetUI<InspectorUI>();
+            panel->History().Bind(&sample);
             panel->SetHighlightedGameObject(&child);
             passed=passed && panel->Attach(&root) && !root.Reparent(&child) && !child.Reparent(&child);
             auto nearPosition=[&](float x){return XMVector3NearEqual(local->WorldNow().r[3],XMVectorSet(x,8,9,1),XMVectorReplicate(.001f));};
             passed=passed && nearPosition(7);
             parent->Translate(3,3,4);
+            panel->History().Commit();
             passed=passed && nearPosition(8);
-            panel->Restore(false);
+            panel->Restore(false); panel->Restore(false);
             passed=passed && !child.Parent() && nearPosition(7);
-            panel->Restore(true);
+            panel->Restore(true); panel->Restore(true);
             passed=passed && child.Parent()==&root && nearPosition(8) && child.Reparent(nullptr) && nearPosition(8);
+            panel->History().Commit();
             panel->SetHighlightedGameObject(&root);
             panel->Select(&child,true);
             panel->RecordTransform();
@@ -223,11 +266,23 @@ void Vanir::Render()
             passed=passed && nearPosition(8) && parent->GetPosition().x==3;
             panel->SetHighlightedGameObject(nullptr);
             auto* world=Locator::GetSceneManagerService()->GetActiveGameScene();
+            auto& timeline=panel->History();
+            timeline.Bind(world);
+            passed=passed && !timeline.Can(false);
             auto* barrier=world->GetObjectByName("Barrier 1");
             auto* track=world->GetObjectByName("Track");
             passed=passed && barrier && track && barrier->Reparent(track);
             auto* branch=passed?SceneSerializer{}.DuplicateBranch(*world,track):nullptr;
             if(branch){
+                timeline.Commit();
+                auto* mat=dynamic_cast<Material_Basic*>(barrier->GetComponent<ModelComponent>()->GetMaterial());
+                const auto before=mat->GetSurface().opacity;
+                mat->SetOpacity(.45f);timeline.Commit();
+                timeline.Restore(false);
+                passed=passed && mat->GetSurface().opacity==before;
+                timeline.Restore(false);
+                passed=passed && world->GetObjects().size()>1;
+                timeline.Restore(true);
                 branch->hidden=true;
                 branch->folder="Smoke copies";
                 bool linked=false;
@@ -237,7 +292,7 @@ void Vanir::Render()
             std::ofstream(passed?"smoke-parent.txt":"smoke-errors.txt",std::ios::app)<<"Parent, cycle, detach, history, branch copy: "<<passed<<std::endl;
         }
         std::ofstream(passed ? "smoke-history.txt" : "smoke-errors.txt",std::ios::app)
-            << "Transform history and camera removal: " << (passed ? "pass" : "failure") << std::endl;
+            << "Global history, delete/restore, camera, material and clipboard: " << (passed ? "pass" : "failure") << std::endl;
     }
     if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
     {
@@ -366,6 +421,9 @@ void Vanir::Render()
 }
 void Vanir::Postrender()
 {
+    auto& history=GetUI<InspectorUI>()->History();
+    history.Bind(Locator::GetSceneManagerService()->GetActiveGameScene());
+    if(!ImGui::IsMouseDown(0) && !ImGui::IsAnyItemActive())history.Commit();
     CloseDockSpace();
 
     ImGui::Render();

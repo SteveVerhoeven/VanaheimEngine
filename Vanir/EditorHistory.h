@@ -1,0 +1,231 @@
+#pragma once
+#include "Scene.h"
+#include "SceneSerializer.h"
+#include "Material_Basic.h"
+#include <unordered_map>
+#include <unordered_set>
+#include <cstring>
+#include <deque>
+
+// A revision shares unchanged object records with its predecessor. Geometry stays
+// in the resource manager. Only objects outside the live scene belong to parked.
+class EditorHistory final {
+    using Id=GameObject::Id;
+    struct Values {
+        DirectX::XMFLOAT3 position,scale;
+        DirectX::XMFLOAT4 rotation;
+        float znear=0,zfar=0,fov=0,rough=0,metal=0,opacity=1,emission=0,weather=0;
+        bool camera=false,render=false,hidden=false,locked=false;
+    };
+    struct Record {
+        Id id=0,parent=0;
+        Values v{};
+        std::string name,folder,albedo,mr,normal;
+        static Material_Basic* Surface(GameObject* o){
+            auto* model=o->GetComponent<ModelComponent>();
+            return model?dynamic_cast<Material_Basic*>(model->GetMaterial()):nullptr;
+        }
+        explicit Record(GameObject* o){
+            id=o->ObjectId();
+            parent=o->Parent()?o->Parent()->ObjectId():0;
+            name=o->GetComponent<NameComponent>()->GetName();folder=o->folder;
+            v.hidden=o->hidden;v.locked=o->locked;
+            auto* t=o->GetComponent<TransformComponent>();
+            v.position=t->GetPosition();v.scale=t->GetScale();v.rotation=t->GetLocalRotationRadians();
+            v.render=o->GetComponent<RenderComponent>()->GetCanRenderComponent();
+            if(auto* c=o->GetComponent<CameraComponent>()){
+                v.camera=true;v.znear=c->GetNear();v.zfar=c->GetFar();v.fov=c->GetFOV_Radians();
+            }
+            if(auto* mat=Surface(o)){
+                const auto& s=mat->GetSurface();
+                v.rough=s.roughness;v.metal=s.metallic;v.opacity=s.opacity;v.emission=s.emission;v.weather=s.weathering;
+                albedo=s.baseColor;mr=s.metallicRoughness;normal=s.normal;
+            }
+        }
+        bool Same(const Record& r) const {
+            return parent==r.parent && id==r.id && !std::memcmp(&v,&r.v,sizeof(v)) &&
+                name==r.name && folder==r.folder && albedo==r.albedo && mr==r.mr && normal==r.normal;
+        }
+        void Apply(GameObject* o) const {
+            o->GetComponent<NameComponent>()->SetName(name);
+            o->folder=folder;o->hidden=v.hidden;o->locked=v.locked;
+            auto* t=o->GetComponent<TransformComponent>();
+            t->Translate(v.position);t->Scale(v.scale);t->SetLocalRotation(v.rotation);
+            o->GetComponent<RenderComponent>()->SetCanRenderComponent(v.render);
+            auto* c=o->GetComponent<CameraComponent>();
+            if(v.camera){
+                if(!c){c=new CameraComponent();o->AddComponent(c);}
+                c->SetNear(v.znear);c->SetFar(v.zfar);c->SetFOV(v.fov);
+            }else if(c)o->RemoveComponent<CameraComponent>();
+            if(auto* m=Surface(o)){
+                m->SetSurfaceProperties(v.rough,v.metal);m->SetEmission(v.emission);
+                m->SetWeathering(v.weather);m->SetOpacity(v.opacity);
+            }
+        }
+        bool Maps(GameObject* o) const {
+            auto* m=Surface(o);
+            if(!m)return true;
+            const auto& s=m->GetSurface();
+            if(s.baseColor==albedo && s.metallicRoughness==mr && s.normal==normal)return true;
+            return SUCCEEDED(m->LoadPBRTextures(albedo,mr,normal));
+        }
+    };
+    using Entry=std::shared_ptr<const Record>;
+    struct Revision {
+        Id number=0;
+        std::string label;
+        LightingSettings lights;
+        bool shadows=false;
+        std::vector<Entry> rows;
+    };
+    std::deque<Revision> steps;
+    std::unordered_map<Id,std::unique_ptr<GameObject>> parked;
+    std::weak_ptr<int> contents;
+    Scene* scene=nullptr;
+    Id sequence=0,saved=0;
+    size_t cursor=0;
+    std::string hint;
+    void Trim(){
+        bool changed=false;
+        while(steps.size()>size_t(limit)+1){
+            if(cursor){steps.pop_front();--cursor;}else steps.pop_back();
+            changed=true;
+        }
+        if(changed || !parked.empty()){
+            std::unordered_set<Id> needed;
+            for(auto& step:steps)for(auto& row:step.rows)needed.insert(row->id);
+            for(auto i=parked.begin();i!=parked.end();)if(!needed.count(i->first))i=parked.erase(i);else ++i;
+        }
+    }
+    void Park(GameObject* obj){
+        obj->m_lifetime.reset();
+        parked[obj->ObjectId()].reset(obj);
+    }
+public:
+    bool show=false;
+    int limit=64;
+    std::string message,clipboard;
+    Id RevisionId() const {return steps.empty()?0:steps[cursor].number;}
+    bool Dirty() const {return RevisionId()!=saved;}
+    void MarkSaved(){saved=RevisionId();}
+    void MarkRecovered(){saved=0;}
+    void Bind(Scene* next){
+        if(!next)return;
+        if(!contents.expired() && next->Contents().lock()==contents.lock())return;
+        scene=next;contents=scene->Contents();steps.clear();parked.clear();cursor=0;
+        hint.clear();message.clear();Commit();MarkSaved();
+    }
+    void Label(const char* label){hint=label;}
+    bool Can(bool redo) const {return !contents.expired() && (redo?cursor+1<steps.size():cursor>0);}
+    void Commit(){
+        if(contents.expired())return;
+        const Revision* old=steps.empty()?nullptr:&steps[cursor];
+        Revision next;
+        next.lights=scene->GetLighting();next.shadows=scene->AreShadowsEnabled();
+        const auto& objects=scene->GetObjects();
+        next.rows.reserve(objects.size());
+        bool changed=!old || old->rows.size()!=objects.size() || old->shadows!=next.shadows ||
+            std::memcmp(&next.lights,&old->lights,sizeof(next.lights))!=0;
+        std::string action=!old?"Scene opened":old->rows.size()<objects.size()?"Create":
+            old->rows.size()>objects.size()?"Delete":"Lighting";
+        for(auto* obj:objects){
+            const auto index=next.rows.size();
+            auto prev=old && index<old->rows.size()?old->rows[index]:Entry{};
+            Record state(obj);
+            if(prev && state.Same(*prev)){next.rows.push_back(prev);continue;}
+            if(old && action=="Lighting"){
+                action=prev && prev->parent!=state.parent?"Reparent":prev && prev->name!=state.name?"Rename":"Edit";
+                action+="  "+state.name;
+            }
+            changed=true;
+            next.rows.emplace_back(std::make_shared<Record>(std::move(state)));
+        }
+        if(!changed){hint.clear();return;}
+        next.label=hint.empty()?action:hint;hint.clear();
+        next.number=++sequence;
+        while(steps.size()>cursor+1)steps.pop_back();
+        steps.push_back(std::move(next));cursor=steps.size()-1;Trim();
+    }
+    bool Erase(const std::vector<GameObject*>& roots){
+        if(contents.expired() || roots.empty())return false;
+        Commit();
+        std::unordered_set<GameObject*> group;
+        for(auto* obj:scene->GetObjects()){
+            for(auto* p=obj;p;p=p->Parent())if(std::find(roots.begin(),roots.end(),p)!=roots.end()){
+                if(obj->locked){message="Unlock the branch before deleting.";return false;}
+                group.insert(obj);break;
+            }
+        }
+        if(group.empty())return false;
+        auto& live=scene->m_pGameObjects;
+        live.erase(std::remove_if(live.begin(),live.end(),[&](GameObject* obj){
+            if(!group.count(obj))return false;
+            Park(obj);return true;
+        }),live.end());
+        hint="Delete "+std::to_string(group.size())+" object(s)";Commit();return true;
+    }
+    bool Jump(size_t index){
+        if(contents.expired() || index>=steps.size() || index==cursor)return false;
+        auto& target=steps[index];
+        std::unordered_map<Id,GameObject*> all;
+        for(auto* obj:scene->GetObjects())all[obj->ObjectId()]=obj;
+        for(auto& pair:parked)all[pair.first]=pair.second.get();
+        std::unordered_set<Id> keep;
+        std::vector<GameObject*> result;
+        for(auto& row:target.rows){
+            if(!all.count(row->id)){message="Object removed outside history. Reopen the scene to reset.";return false;}
+            keep.insert(row->id);result.push_back(all.at(row->id));
+        }
+        for(auto& row:target.rows)if(row->parent && !keep.count(row->parent))return false;
+        // Restore maps first so a missing file cannot leave half a branch attached.
+        std::vector<Record> rollback;
+        for(auto& row:target.rows){
+            auto* obj=all.at(row->id);
+            auto* m=Record::Surface(obj);
+            if(!m)continue;
+            const auto& s=m->GetSurface();
+            if(s.baseColor==row->albedo && s.metallicRoughness==row->mr && s.normal==row->normal)continue;
+            rollback.emplace_back(obj);
+            if(!row->Maps(obj)){
+                for(auto& prior:rollback)prior.Maps(all.at(prior.id));
+                message="Restore the missing texture before replaying this edit.";return false;
+            }
+        }
+        for(auto* obj:scene->GetObjects())if(!keep.count(obj->ObjectId()))Park(obj);
+        for(auto* obj:result){
+            auto it=parked.find(obj->ObjectId());
+            if(it!=parked.end()){
+                obj->m_lifetime=std::make_shared<int>(0);
+                it->second.release();parked.erase(it);
+            }
+            obj->Reparent(nullptr,false);
+        }
+        scene->m_pGameObjects.swap(result);
+        for(auto& row:target.rows){
+            auto* obj=all.at(row->id);
+            row->Apply(obj);
+            if(row->parent)obj->Reparent(all.at(row->parent),false);
+        }
+        scene->SetLighting(target.lights);scene->EnableShadows(target.shadows);
+        cursor=index;message.clear();hint.clear();return true;
+    }
+    void Restore(bool redo){
+        Commit();
+        if(Can(redo))Jump(redo?cursor+1:cursor-1);
+    }
+    void Draw(){
+        if(!show || contents.expired())return;
+        ImGui::SetNextWindowSize({355,340},ImGuiCond_FirstUseEver);
+        if(ImGui::Begin("History",&show)){
+            if(ImGui::SliderInt("Edit limit",&limit,4,256))Trim();
+            if(!message.empty())ImGui::TextWrapped("%s",message.c_str());
+            for(size_t i=0;i<steps.size();++i){
+                ImGui::PushID(int(i));
+                auto label=std::to_string(steps[i].number)+"   "+steps[i].label+(steps[i].number==saved?"   [saved]":"");
+                if(ImGui::Selectable(label.c_str(),i==cursor))Jump(i);
+                ImGui::PopID();
+            }
+        }
+        ImGui::End();
+    }
+};

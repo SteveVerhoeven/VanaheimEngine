@@ -1,5 +1,6 @@
 #include "VanirPCH.h"
 #include "HierarchyUI.h"
+#include "EditorHistory.h"
 #include "Scene.h"
 #include "Vanir.h"
 #include "Glyph.h"
@@ -52,6 +53,7 @@ void HierarchyUI::Draw()
     if(!m_pScene) return;
     const auto& objects=m_pScene->GetObjects();
     GameObject* duplicate=nullptr;
+    GameObject* erase=nullptr;
     static int expand=0;
     ImGui::SetNextItemWidth(-82.f);
     if(ImGui::InputTextWithHint("##Filter","Search objects",filter.InputBuf,sizeof(filter.InputBuf)))filter.Build();
@@ -159,10 +161,7 @@ void HierarchyUI::Draw()
                     m_pInspectorUI->SetHighlightedGameObject(obj);
                     if(!m_pInspectorUI->Attach(nullptr))status="Cannot detach this transform.";
                 }
-                if(ImGui::MenuItem("Delete",nullptr,false,!obj->locked && children.count(obj)==0)){
-                    obj->SetRemoveFlag();m_pScene->SetCleanSeneFlag();
-                    m_pInspectorUI->SetHighlightedGameObject(nullptr);
-                }
+                if(ImGui::MenuItem("Delete branch","Del",false,!obj->locked))erase=obj;
                 ImGui::EndPopup();
             }
         }
@@ -207,7 +206,8 @@ void HierarchyUI::Draw()
         }
     }
     expand=0;
-    if(!ImGui::GetIO().WantTextInput && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D,false))duplicate=current;
+    if(erase && m_pInspectorUI->History().Erase({erase}))m_pInspectorUI->SetHighlightedGameObject(nullptr);
+    if(!ImGui::GetIO().WantTextInput && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D,false))duplicate=m_pInspectorUI->GetHighlightedCameraGameobject();
     if(duplicate){
         auto* copy=SceneSerializer{}.DuplicateBranch(*m_pScene,duplicate);
         if(copy)m_pInspectorUI->SetHighlightedGameObject(copy);

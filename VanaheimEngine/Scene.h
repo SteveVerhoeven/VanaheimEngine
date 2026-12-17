@@ -63,6 +63,7 @@ class Scene
 
 	private:
 		friend class SceneSerializer;
+        friend class EditorHistory;
         std::shared_ptr<int> m_contents = std::make_shared<int>(0);
         friend class SceneManager;
         std::unique_ptr<GameObject> m_navigationCamera;

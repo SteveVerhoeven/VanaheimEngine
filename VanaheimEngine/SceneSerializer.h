@@ -1,5 +1,6 @@
 #pragma once
 #include <stdexcept>
+#include <string>
 
 namespace YAML
 {
@@ -32,7 +33,9 @@ class SceneSerializer final
 		SceneSerializer& operator=(const SceneSerializer&) = delete;
 		SceneSerializer& operator=(SceneSerializer&&) noexcept = delete;
 
-		GameObject* DuplicateBranch(Scene& scene,GameObject* root);
+		std::string CopyBranch(Scene& scene,GameObject* root);
+        GameObject* PasteBranch(Scene& scene,const std::string& data,GameObject* parent=nullptr);
+        GameObject* DuplicateBranch(Scene& scene,GameObject* root);
         bool Serialize(const std::string& filePath, const Scene* pScene);
 		bool Deserialize(const std::string& filePath, Scene* pScene, Subject* observerSource);
 
