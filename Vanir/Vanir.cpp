@@ -133,6 +133,10 @@ void Vanir::Prerender()
     ImGui::NewFrame();
 
     OpenDockSpace();
+    auto* inspector=GetUI<InspectorUI>();
+    if(ImGui::GetFrameCount()==12 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
+        inspector->SetHighlightedGameObject(nullptr);
+    Locator::GetGraphicsService()->SetSelection(inspector->GetHighlightedCameraGameobject());
 }
 bool Vanir::PreSideCamRender()
 {
@@ -189,10 +193,30 @@ void Vanir::Render()
         std::ofstream(passed ? "smoke-history.txt" : "smoke-errors.txt",std::ios::app)
             << "Transform history and camera removal: " << (passed ? "pass" : "failure") << std::endl;
     }
+    if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
+    {
+        if(ImGui::GetFrameCount()==10)
+        {
+            using namespace DirectX;
+            auto* camera=Locator::GetSceneCameraService();
+            const auto viewProjection=XMLoadFloat4x4(&camera->GetViewProjection());
+            const auto point=XMVector3TransformCoord(XMVectorSet(-2.45f,1.14f,-10,1),viewProjection);
+            auto* graphics=Locator::GetGraphicsService();
+            auto* hit=graphics->Pick(.5f+.5f*XMVectorGetX(point),.5f-.5f*XMVectorGetY(point));
+            const bool valid=hit && hit->GetComponent<NameComponent>()->GetName()=="Barrier 1" &&
+                !graphics->Pick(-.1f,.5f) && !graphics->Pick(1.f,.5f);
+            std::ofstream(valid?"smoke-pick.txt":"smoke-errors.txt",std::ios::app)<<"Projected barrier pick: "<<valid<<std::endl;
+            if(valid) GetUI<InspectorUI>()->SetHighlightedGameObject(hit);
+        }
+        if(ImGui::GetFrameCount()==11 && FAILED(Locator::GetGraphicsService()->CaptureSelection()))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"Selection capture failed"<<std::endl;
+    }
     for (UI* pUI : m_pUIs)
         pUI->ShowWindow();
     if (m_focusViewport && ImGui::FindWindowByName("Viewport"))
     {
+        ImGui::SetWindowFocus("ContentBrowser");
+        ImGui::SetWindowFocus("Inspector");
         ImGui::SetWindowFocus("Viewport");
         m_focusViewport = false;
     }
@@ -409,17 +433,17 @@ void Vanir::InitDockSpace(const bool drawCustomTitleBar)
             const auto room = ImGui::GetContentRegionAvail();
             ImGui::DockBuilderAddNode(dockspace_id, ImGuiDockNodeFlags_DockSpace);
             ImGui::DockBuilderSetNodeSize(dockspace_id, room);
-            ImGuiID canvas=dockspace_id, left=0, right=0, bottom=0;
+            ImGuiID canvas=dockspace_id, right=0, bottom=0, outliner=0;
             const bool compact=room.x<1200;
-            ImGui::DockBuilderSplitNode(canvas, ImGuiDir_Right, compact?.28f:.225f, &right, &canvas);
-            ImGui::DockBuilderSplitNode(canvas, ImGuiDir_Left, compact?.245f:.215f, &left, &canvas);
-            ImGui::DockBuilderSplitNode(canvas, ImGuiDir_Down, compact?.30f:.24f, &bottom, &canvas);
-            ImGui::DockBuilderDockWindow("Hierarchy",left);
-            ImGui::DockBuilderDockWindow("ContentBrowser",left);
+            ImGui::DockBuilderSplitNode(canvas, ImGuiDir_Right, compact?.285f:.235f, &right, &canvas);
+            ImGui::DockBuilderSplitNode(right, ImGuiDir_Up, compact?.36f:.38f, &outliner, &right);
+            ImGui::DockBuilderSplitNode(canvas, ImGuiDir_Down, compact?.22f:.24f, &bottom, &canvas);
+            ImGui::DockBuilderDockWindow("Hierarchy",outliner);
             ImGui::DockBuilderDockWindow("Viewport",canvas);
             ImGui::DockBuilderDockWindow("CameraViewport",canvas);
-            ImGui::DockBuilderDockWindow("Lighting",right);
             ImGui::DockBuilderDockWindow("Inspector",right);
+            ImGui::DockBuilderDockWindow("Lighting",right);
+            ImGui::DockBuilderDockWindow("ContentBrowser",bottom);
             ImGui::DockBuilderDockWindow("Performance",bottom);
             ImGui::DockBuilderDockWindow("Console",bottom);
             ImGui::DockBuilderFinish(dockspace_id);
@@ -438,16 +462,16 @@ void Vanir::SetThemeColors()
 {
     auto& style=ImGui::GetStyle();
     style.FramePadding={6,4};
-    style.ItemSpacing={7,7};
-    style.WindowPadding={10,10};
+    style.ItemSpacing={5,4};
+    style.WindowPadding={8,7};
     style.ScrollbarSize=11;
     style.FrameRounding=3;
     style.GrabRounding=3;
     style.TabRounding=3;
     auto* colors=style.Colors;
-    const ImVec4 ink{.063f,.077f,.094f,1}, panel{.096f,.116f,.14f,1};
-    const ImVec4 field{.145f,.179f,.21f,1}, hover{.19f,.29f,.34f,1};
-    const ImVec4 active{.145f,.335f,.39f,1}, accent{.33f,.79f,.84f,1};
+    const ImVec4 ink{.064f,.069f,.079f,1}, panel{.109f,.119f,.134f,1};
+    const ImVec4 field{.16f,.176f,.197f,1}, hover{.19f,.29f,.42f,1};
+    const ImVec4 active{.105f,.325f,.575f,1}, accent{.24f,.61f,.99f,1};
     colors[ImGuiCol_WindowBg]=panel;
     colors[ImGuiCol_Text]={.86f,.90f,.93f,1};
     colors[ImGuiCol_TextDisabled]={.57f,.65f,.73f,1};

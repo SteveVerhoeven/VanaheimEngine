@@ -13,7 +13,13 @@ InspectorUI::~InspectorUI()
 
 void InspectorUI::SetHighlightedGameObject(GameObject* pGameObject)
 {
-	if (m_pGameObject == pGameObject) return;
+	if (m_pGameObject == pGameObject && !m_life.expired()) return;
+    m_life=pGameObject?pGameObject->Lifetime():std::weak_ptr<int>{};
+    m_reveal=true;
+    if(pGameObject && ImGui::GetCurrentContext() && ImGui::FindWindowByName("Inspector")){
+        ActivateUI();
+        ImGui::SetWindowFocus("Inspector");
+    }
     m_undo.clear();
     m_redo.clear();
     m_editID = 0;
@@ -45,7 +51,7 @@ void InspectorUI::Restore(bool redo)
 {
     auto& from = redo ? m_redo : m_undo;
     auto& to = redo ? m_undo : m_redo;
-    if (from.empty()) return;
+    if (from.empty() || m_life.expired()) return;
     to.push_back(CurrentPose());
     auto* t = m_pGameObject->GetComponent<TransformComponent>();
     t->Translate(from.back().position);
@@ -75,21 +81,58 @@ void InspectorUI::ShowWindow()
 
 void InspectorUI::Draw()
 {
-	if (!m_pGameObject)
-		return;
-
-	if (m_editID != ImGui::GetActiveID() || ImGui::IsMouseReleased(0)) m_editID = 0;
-    if (m_pGameObject->HasComponent<TransformComponent>())
-    {
-        if (ImGui::SmallButton("Undo transform")) Restore(false);
-        ImGui::SameLine();
-        if (ImGui::SmallButton("Redo")) Restore(true);
+	if(m_reveal){ImGui::SetScrollY(0.f);m_reveal=false;}
+    if(m_life.expired()){
+        ImGui::TextDisabled("NO SELECTION");
+        ImGui::TextWrapped("Click an object in the viewport or choose a row in the hierarchy.");
+        return;
     }
+    if (m_editID != ImGui::GetActiveID() || ImGui::IsMouseReleased(0)) m_editID = 0;
     DrawComponents();
 }
 
 void InspectorUI::DrawComponents()
 {
+    if(auto* name=m_pGameObject->GetComponent<NameComponent>()){
+        char buffer[256]{};
+        strncpy_s(buffer,sizeof(buffer),name->GetName().c_str(),_TRUNCATE);
+        ImGui::SetNextItemWidth(-1);
+        if(ImGui::InputText("##Name",buffer,sizeof(buffer))) name->SetName(std::string(buffer));
+    }
+    if(auto* pComponent=m_pGameObject->GetComponent<TransformComponent>()){
+        bool hasChanged=false;
+        ImGui::TextDisabled("TRANSFORM"); ImGui::SameLine();
+        if(ImGui::SmallButton("Undo")) Restore(false);
+        ImGui::SameLine();
+        if(ImGui::SmallButton("Redo")) Restore(true);
+        auto fields=[this](const char* title,auto v,float step,auto apply){
+            float values[]={v.x,v.y,v.z};
+            ImGui::PushID(title);
+            ImGui::TextUnformatted(title);
+            ImGui::SetNextItemWidth(-1);
+            const bool edit=ImGui::DragFloat3("##XYZ",values,step,0.f,0.f,"%.2f");
+            if(edit){ RecordTransform();apply(values[0],values[1],values[2]); }
+            ImGui::PopID();
+            return edit;
+        };
+        hasChanged|=fields("Location   X / Y / Z",pComponent->GetPosition(),.05f,[&](float x,float y,float z){pComponent->Translate(x,y,z);});
+        hasChanged|=fields("Rotation   (degrees)",pComponent->GetRotation(false),.5f,[&](float x,float y,float z){pComponent->Rotate(x,y,z);});
+        hasChanged|=fields("Scale",pComponent->GetScale(),.01f,[&](float x,float y,float z){pComponent->Scale({x,y,z});});
+        if (hasChanged)
+		{
+			if (m_pGameObject->HasComponent<CameraComponent>()) {
+
+			Update_Flags flags{};
+			flags |= Update_Flags::VIEW;
+			flags |= Update_Flags::PROJECTION;
+			flags |= Update_Flags::VIEWINVERSE;
+			flags |= Update_Flags::VIEWPROJECTION;
+			flags |= Update_Flags::VIEWPROJECTIONINVERSE;
+			m_pGameObject->GetComponent<CameraComponent>()->SetUpdateFlags(flags);
+		    }
+        }
+    }
+    AddComponent();
     auto* model = m_pGameObject->GetComponent<ModelComponent>();
     auto* surface = model ? dynamic_cast<Material_Basic*>(model->GetMaterial()) : nullptr;
     if (surface && ImGui::CollapsingHeader("Surface", ImGuiTreeNodeFlags_DefaultOpen))
@@ -97,7 +140,7 @@ void InspectorUI::DrawComponents()
         const auto& s = surface->GetSurface();
         float roughness = s.roughness, metallic = s.metallic;
         float opacity = s.opacity;
-        if (ImGui::SliderFloat("Opacity (dithered)", &opacity, 0.f, 1.f)) surface->SetOpacity(opacity);
+        if (ImGui::SliderFloat("Opacity", &opacity, 0.f, 1.f)) surface->SetOpacity(opacity);
         float emission = s.emission, weathering = s.weathering;
         bool edit = ImGui::SliderFloat("Roughness", &roughness, .045f, 1.f);
         edit = ImGui::SliderFloat("Metallic", &metallic, 0.f, 1.f) || edit;
@@ -139,72 +182,6 @@ void InspectorUI::DrawComponents()
         if (!s.metallicRoughness.empty()) ImGui::TextWrapped("Roughness / metal  %s", s.metallicRoughness.c_str());
         if (!s.normal.empty()) ImGui::TextWrapped("Normal  %s", s.normal.c_str());
     }
-	if (m_pGameObject->HasComponent<NameComponent>())
-	{
-		NameComponent* pNameComponent{ m_pGameObject->GetComponent<NameComponent>() };
-		const std::string& name{ pNameComponent->GetName() };
-
-		char buffer[256];
-		memset(buffer, 0, sizeof(buffer));
-		strncpy_s(buffer, sizeof(buffer), name.c_str(), _TRUNCATE);
-		if (ImGui::InputText("##Name", buffer, sizeof(buffer)))
-			pNameComponent->SetName(std::string(buffer));
-	}
-
-	AddComponent();
-
-	DrawSingleComponent<TransformComponent>("Transform", [this](auto* pComponent)
-	{
-		bool hasChanged{};
-
-		/** Position */
-		const DirectX::XMFLOAT3& posF3{ pComponent->GetPosition() };
-		float pos[] = { posF3.x, posF3.y, posF3.z };
-
-		if (DrawXMFlOAT3Controlls("Position", pos))
-		{
-			RecordTransform();
-			pComponent->Translate(pos[0], pos[1], pos[2]);
-			hasChanged = true;
-		}
-
-		/** Rotation */
-		const DirectX::XMFLOAT4& rotF4{ pComponent->GetRotation(false) };
-		float rotation[] = { rotF4.x,
-							 rotF4.y,
-							 rotF4.z };
-		if (DrawXMFlOAT3Controlls("Rotation", rotation))
-		{
-			RecordTransform();
-			pComponent->Rotate(rotation[0], rotation[1], rotation[2]);
-			hasChanged = true;
-		}
-
-		/** Scale */
-		const DirectX::XMFLOAT3& scaleF3{ pComponent->GetScale() };
-		float scale[] = { scaleF3.x, scaleF3.y, scaleF3.z };
-
-		if (DrawXMFlOAT3Controlls("Scale", scale, 100.f, 1.f))
-		{
-			RecordTransform();
-			pComponent->Scale({ scale[0], scale[1], scale[2] });
-			hasChanged = true;
-		}
-
-		if (hasChanged)
-		{
-			if (!m_pGameObject->HasComponent<CameraComponent>())
-				return;
-
-			Update_Flags flags{};
-			flags |= Update_Flags::VIEW;
-			flags |= Update_Flags::PROJECTION;
-			flags |= Update_Flags::VIEWINVERSE;
-			flags |= Update_Flags::VIEWPROJECTION;
-			flags |= Update_Flags::VIEWPROJECTIONINVERSE;
-			m_pGameObject->GetComponent<CameraComponent>()->SetUpdateFlags(flags);
-		}
-	});
 	DrawSingleComponent<CameraComponent>("Camera", [](auto* pComponent)
 	{
 		bool isMainCamera{ pComponent->GetIsMainCamera() };
@@ -306,7 +283,6 @@ void InspectorUI::DrawComponents()
 }
 void InspectorUI::AddComponent()
 {
-	ImGui::SameLine();
 	ImGui::PushItemWidth(-1);
 
 	if (ImGui::Button("Add component"))

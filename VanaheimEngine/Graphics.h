@@ -1,5 +1,8 @@
 #pragma once
 #include "LightingSettings.h"
+#include <vector>
+#include <memory>
+class GameObject;
 
 #include "FrameBackend.h"
 
@@ -136,6 +139,10 @@ class Graphics final : public FrameBackend
 		
 		void SetMainRenderTarget() override;
 		void SetGameRenderTarget() override;
+        void SetSelection(GameObject* object) { m_selection=object; }
+        unsigned RegisterVisible(GameObject* object);
+        GameObject* Pick(float u,float v);
+        HRESULT CaptureSelection() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-selection.bmp"); }
 		void SetCameraRenderTarget() override;
 
 		void SetFullscreen(const bool isFullscreen)
@@ -198,9 +205,16 @@ class Graphics final : public FrameBackend
 			ID3D11RenderTargetView* render = nullptr;
 			ID3D11ShaderResourceView* sample = nullptr;
 		};
-		HdrTarget m_hdrGame{}, m_hdrCamera{};
+		HdrTarget m_hdrGame{}, m_hdrCamera{}, m_idTarget{};
+        ID3D11Texture2D* m_idPixel=nullptr;
+        struct VisibleObject { GameObject* object; std::weak_ptr<int> life; };
+        std::vector<VisibleObject> m_visible;
+        GameObject* m_selection=nullptr;
+        unsigned m_selectedId=0;
+        bool m_collectIds=false;
+        UINT m_idWidth=0,m_idHeight=0;
 		ID3DX11Effect* m_composite = nullptr;
-		HRESULT CreateHdrTarget(UINT width, UINT height, HdrTarget& target);
+		HRESULT CreateHdrTarget(UINT width, UINT height, HdrTarget& target, DXGI_FORMAT format=DXGI_FORMAT_R16G16B16A16_FLOAT);
 		HRESULT ResolveHdr(const HdrTarget& target, ID3D11RenderTargetView* output, const LightingSettings& lighting);
 		HRESULT InitializeDirectX(const int width, const int height);
 		HRESULT CreateDevice_Context();

@@ -1,4 +1,6 @@
-Texture2D<float4> gScene;
+Texture2D<float4> gScene : register(t0);
+Texture2D<uint> gObjectIds : register(t1);
+uint gSelected=0;
 float gExposure = 1.0f;
 float3 gSkyHorizon = float3(0.35f, 0.40f, 0.45f);
 float3 gSkyZenith = float3(0.13f, 0.20f, 0.28f);
@@ -130,6 +132,20 @@ float4 PS(float4 position : SV_POSITION) : SV_TARGET
     filmic=saturate((lerp(Luma(filmic).xxx,filmic,gGrade.x)-.18)*gGrade.y+.18);
     // The editor samples an ordinary UNORM target, so encode display sRGB here.
     float3 srgb = lerp(12.92f * filmic, 1.055f * pow(filmic, 1.0f/2.4f) - 0.055f, step(0.0031308f, filmic));
+    [branch] if(gSelected!=0)
+    {
+        int2 p=int2(position.xy);
+        bool inside=gObjectIds.Load(int3(p,0))==gSelected;
+        bool edge=false;
+        [unroll] for(int i=1;i<=3;++i)
+        {
+            edge=edge || (gObjectIds.Load(int3(p+int2(i,0),0))==gSelected)!=inside;
+            edge=edge || (gObjectIds.Load(int3(p-int2(i,0),0))==gSelected)!=inside;
+            edge=edge || (gObjectIds.Load(int3(p+int2(0,i),0))==gSelected)!=inside;
+            edge=edge || (gObjectIds.Load(int3(p-int2(0,i),0))==gSelected)!=inside;
+        }
+        srgb=lerp(srgb,float3(1,.63,.08),edge?.97:(inside?.13:0));
+    }
     return float4(srgb, 1.0f);
 }
 

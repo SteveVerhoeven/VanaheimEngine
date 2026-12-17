@@ -218,6 +218,11 @@ void SceneRenderer::Render(const std::vector<GameObject*>& objects, const Lighti
                 float seconds=smoke?0.f:static_cast<float>(GetTickCount64()%3600000ULL)*.001f;
                 material->GetEffect()->GetVariableByName("gWaveTime")->AsScalar()->SetFloat(seconds);
             }
+            auto* graphics=Locator::GetGraphicsService();
+            auto* effect=material->GetEffect();
+            if(!effect) continue;
+            const auto id=graphics->RegisterVisible(object);
+            effect->GetVariableByName("gObjectId")->AsScalar()->SetInt(static_cast<int>(id));
             HRESULT hr = material->SetLighting({l.direction[0], l.direction[1], l.direction[2]},
                 {l.color[0], l.color[1], l.color[2]}, l.intensity,
                 {l.ambient[0], l.ambient[1], l.ambient[2]});

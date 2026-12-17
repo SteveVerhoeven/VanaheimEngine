@@ -25,6 +25,9 @@ class ViewportUI final : public UI
 		bool m_MouseInWindow;
         GameObject* m_dragTarget = nullptr;
         int m_axis = -1;
-        ImVec2 m_unitsPerPixel{};
+        ImVec2 m_unitsPerPixel{}, m_start{};
+        DirectX::XMFLOAT3 m_initial{};
+        int m_mode=0;
+        bool m_snap=false, m_frame=false, m_recorded=false;
         void DrawHandles(ImVec2 origin, ImVec2 size);
 };

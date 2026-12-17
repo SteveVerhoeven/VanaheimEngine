@@ -1,6 +1,7 @@
 #pragma once
 #include "UI.h"
 #include <string>
+#include <memory>
 class CameraComponent;
 
 class GameObject;
@@ -21,15 +22,17 @@ class InspectorUI final : public UI, public Subject
 		void ShowWindow() override;
 		
 		void RecordTransform();
-        bool CanRestore(bool redo) const { return !(redo ? m_redo : m_undo).empty(); }
+        bool CanRestore(bool redo) const { return !m_life.expired() && !(redo ? m_redo : m_undo).empty(); }
         void Restore(bool redo);
         void SetHighlightedGameObject(GameObject* pGameObject);
-		GameObject* GetHighlightedCameraGameobject() const { return m_pGameObject; }
+		GameObject* GetHighlightedCameraGameobject() const { return m_life.expired()?nullptr:m_pGameObject; }
 
 	protected:
 	
 	private:
 		GameObject* m_pGameObject;
+        std::weak_ptr<int> m_life;
+        bool m_reveal=false;
         struct Pose { DirectX::XMFLOAT3 position; DirectX::XMFLOAT4 angles; DirectX::XMFLOAT3 scale; };
         std::vector<Pose> m_undo, m_redo;
         ImGuiID m_editID = 0;

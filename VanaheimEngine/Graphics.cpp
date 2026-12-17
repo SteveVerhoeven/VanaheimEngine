@@ -46,6 +46,9 @@ Graphics::~Graphics()
 		DELETE_RESOURCE(slot.end);
 	}
 	DELETE_RESOURCE(m_composite);
+    DELETE_RESOURCE(m_idPixel);
+    DELETE_RESOURCE(m_idTarget.render);
+    DELETE_RESOURCE(m_idTarget.sample);
 	DELETE_RESOURCE(m_hdrGame.render);
 	DELETE_RESOURCE(m_hdrGame.sample);
 	DELETE_RESOURCE(m_hdrCamera.render);
@@ -153,7 +156,18 @@ HRESULT Graphics::InitializeDirectX(const int width, const int height)
 	if (FAILED(hr)) return hr;
 	hr = CreateHdrTarget(static_cast<UINT>(width), static_cast<UINT>(height), m_hdrCamera);
 	if (FAILED(hr)) return hr;
-	m_composite = Material::LoadEffect(m_pDevice, "../VanaheimEngine/Resources/Shaders/ToneMap.fx");
+	m_idWidth=static_cast<UINT>(width);
+    m_idHeight=static_cast<UINT>(height);
+    hr=CreateHdrTarget(m_idWidth,m_idHeight,m_idTarget,DXGI_FORMAT_R32_UINT);
+    if(FAILED(hr)) return hr;
+    D3D11_TEXTURE2D_DESC pixel{};
+    pixel.Width=pixel.Height=pixel.MipLevels=pixel.ArraySize=pixel.SampleDesc.Count=1;
+    pixel.Format=DXGI_FORMAT_R32_UINT;
+    pixel.Usage=D3D11_USAGE_STAGING;
+    pixel.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+    hr=m_pDevice->CreateTexture2D(&pixel,nullptr,&m_idPixel);
+    if(FAILED(hr)) return hr;
+    m_composite = Material::LoadEffect(m_pDevice, "../VanaheimEngine/Resources/Shaders/ToneMap.fx");
 	if (!m_composite || !m_composite->IsValid()) return E_FAIL;
 
 	// *************************************************************
@@ -486,7 +500,7 @@ void Graphics::ClearBackbuffer()
 void Graphics::PresentBackbuffer()
 {
 	EndGpuTimer();
-    if (m_smokeCapture && ++m_smokeFrame==12)
+    if (m_smokeCapture && ++m_smokeFrame==11)
     {
         const HRESULT captured=CaptureTarget(m_pRenderTargetBuffer_Main,"smoke-editor.bmp");
         if (FAILED(captured)) { m_presentStatus=captured; return; }
@@ -494,11 +508,46 @@ void Graphics::PresentBackbuffer()
     m_presentStatus = m_pSwapChain->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
 }
 
+unsigned Graphics::RegisterVisible(GameObject* object)
+{
+    if(!m_collectIds || !object) return 0;
+    m_visible.push_back({object,object->Lifetime()});
+    const auto id=static_cast<unsigned>(m_visible.size());
+    if(object==m_selection) m_selectedId=id;
+    return id;
+}
+
+// Only read one texel on a click. IDs are local to the last main-camera pass.
+GameObject* Graphics::Pick(float u,float v)
+{
+    if(!(u>=0 && v>=0 && u<1 && v<1) || !m_idPixel || m_collectIds) return nullptr;
+    const UINT x=(std::min)(UINT(u*m_idWidth),m_idWidth-1);
+    const UINT y=(std::min)(UINT(v*m_idHeight),m_idHeight-1);
+    const D3D11_BOX box{x,y,0,x+1,y+1,1};
+    ID3D11Resource* image=nullptr;
+    m_idTarget.sample->GetResource(&image);
+    m_pDeviceContext->CopySubresourceRegion(m_idPixel,0,0,0,0,image,0,&box);
+    image->Release();
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if(FAILED(m_pDeviceContext->Map(m_idPixel,0,D3D11_MAP_READ,0,&mapped))) return nullptr;
+    const UINT id=*static_cast<const UINT*>(mapped.pData);
+    m_pDeviceContext->Unmap(m_idPixel,0);
+    if(!id || id>m_visible.size()) return nullptr;
+    const auto& hit=m_visible[id-1];
+    return hit.life.expired() || hit.object->GetToBeRemoved()?nullptr:hit.object;
+}
+
 void Graphics::SetGameRenderTarget()
 {
 	ID3D11ShaderResourceView* pShaderRSV{ NULL };
 	m_pDeviceContext->PSSetShaderResources(0, 1, &pShaderRSV);
-	m_pDeviceContext->OMSetRenderTargets(1, &m_hdrGame.render, m_pDepthStencilViewGame);
+	m_collectIds=true;
+    m_visible.clear();
+    m_selectedId=0;
+    const float clear[4]{};
+    m_pDeviceContext->ClearRenderTargetView(m_idTarget.render,clear);
+    ID3D11RenderTargetView* outputs[]={m_hdrGame.render,m_idTarget.render};
+    m_pDeviceContext->OMSetRenderTargets(2,outputs,m_pDepthStencilViewGame);
 }
 void Graphics::SetCameraRenderTarget()
 {
@@ -608,13 +657,13 @@ HRESULT Graphics::ValidateGameTarget() const
 	return FAILED(hr) ? hr : m_pDevice->GetDeviceRemovedReason();
 }
 
-HRESULT Graphics::CreateHdrTarget(UINT width, UINT height, HdrTarget& target)
+HRESULT Graphics::CreateHdrTarget(UINT width, UINT height, HdrTarget& target, DXGI_FORMAT format)
 {
     D3D11_TEXTURE2D_DESC desc{};
     desc.Width = width;
     desc.Height = height;
     desc.MipLevels = desc.ArraySize = 1;
-    desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    desc.Format = format;
     desc.SampleDesc.Count = 1;
     desc.Usage = D3D11_USAGE_DEFAULT;
     desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
@@ -664,7 +713,11 @@ HRESULT Graphics::ResolveHdr(const HdrTarget& target, ID3D11RenderTargetView* ou
     ID3D11ShaderResourceView* empty = nullptr;
     m_pDeviceContext->PSSetShaderResources(0, 1, &empty);
     m_pDeviceContext->OMSetRenderTargets(1, &output, nullptr);
-    HRESULT hr = source->SetResource(target.sample);
+    auto* ids=m_composite->GetVariableByName("gObjectIds")->AsShaderResource();
+    const unsigned selected=(&target==&m_hdrGame)?m_selectedId:0;
+    HRESULT hr=ids->SetResource(selected?m_idTarget.sample:nullptr);
+    if(SUCCEEDED(hr)) hr=m_composite->GetVariableByName("gSelected")->AsScalar()->SetInt(static_cast<int>(selected));
+    if(SUCCEEDED(hr)) hr=source->SetResource(target.sample);
     if (SUCCEEDED(hr)) hr = scale->SetFloat(exposure);
     float horizonColor[4] = {lighting.fogColor[0], lighting.fogColor[1], lighting.fogColor[2], 0};
     float zenithColor[4] = {lighting.skyZenith[0], lighting.skyZenith[1], lighting.skyZenith[2], 0};
@@ -678,7 +731,9 @@ HRESULT Graphics::ResolveHdr(const HdrTarget& target, ID3D11RenderTargetView* ou
         m_pDeviceContext->Draw(3, 0);
     }
     source->SetResource(nullptr);
-    m_pDeviceContext->PSSetShaderResources(0, 1, &empty);
+    ids->SetResource(nullptr);
+    ID3D11ShaderResourceView* cleared[2]{};
+    m_pDeviceContext->PSSetShaderResources(0,2,cleared);
     m_pDeviceContext->OMSetDepthStencilState(depth, stencilRef);
     m_pDeviceContext->OMSetBlendState(blend, blendFactor, sampleMask);
     m_pDeviceContext->RSSetState(raster);
@@ -689,6 +744,7 @@ HRESULT Graphics::ResolveHdr(const HdrTarget& target, ID3D11RenderTargetView* ou
 }
 bool Graphics::ResolveGame(const LightingSettings& lighting)
 {
+    m_collectIds=false;
     const HRESULT hr = ResolveHdr(m_hdrGame, m_pRenderTargetView_Game, lighting);
     LOG_HRESULT(hr, "Graphics::ResolveHdr", __FILE__, std::to_string(__LINE__));
     return SUCCEEDED(hr);

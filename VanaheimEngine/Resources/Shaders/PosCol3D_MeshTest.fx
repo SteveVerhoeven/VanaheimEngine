@@ -165,8 +165,10 @@ float3 BRDF(float3 n,float3 v,float3 light,float3 base,float rough,float metal)
 	float3 diffuse = (1.0f-fresnel)*(1.0f-metal)*base/3.14159265f;
 	return (diffuse+specular)*nl;
 }
-float4 PS(VS_OUTPUT input) : SV_TARGET
+uint gObjectId=0;
+float4 PS(VS_OUTPUT input,out uint objectId : SV_Target1) : SV_Target0
 {
+    objectId=gObjectId;
 	float3 n = normalize(input.Normal + float3(0, 0.00001f, 0));
 	// Derivative-based tangent frame, including mirrored UV handedness.
 	float3 dpdx = ddx(input.WorldPosition);

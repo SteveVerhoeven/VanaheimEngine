@@ -2,6 +2,7 @@
 #include "ViewportUI.h"
 
 #include <Graphics.h>
+#include <Mesh.h>
 #include <Window.h>
 #include <Scene.h>
 #include <SceneCameraMovement.h>
@@ -43,6 +44,31 @@ void ViewportUI::ShowWindow()
 	window_flags |= ImGuiWindowFlags_NoScrollbar;
 	window_flags |= ImGuiWindowFlags_NoScrollWithMouse;
     BeginWindowBase(window_flags);
+    if(ImGui::GetCurrentWindow()->SkipItems){
+        m_MouseInWindow=false;
+        m_axis=-1;
+        auto* eye=Locator::GetSceneManagerService()->GetActiveGameScene()->GetSceneCamera();
+        if(auto* move=eye->GetComponent<SceneCameraMovement>()) move->SetMouseInViewport(false);
+        EndWindowBase(); ImGui::PopStyleVar();return;
+    }
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX()+5.f);
+    const char* modes[]={"W  Move","E  Rotate","R  Scale"};
+    for(int i=0;i<3;i++){
+        if(i) ImGui::SameLine();
+        if(i==m_mode) ImGui::PushStyleColor(ImGuiCol_Button,IM_COL32(29,102,178,255));
+        const bool pressed=ImGui::Button(modes[i]);
+        if(i==m_mode) ImGui::PopStyleColor();
+        if(pressed){m_mode=i;m_axis=-1;}
+    }
+    ImGui::SameLine();
+    ImGui::Checkbox("Snap",&m_snap);
+    if(ImGui::IsItemHovered()) ImGui::SetTooltip("Move 0.5 units  /  Rotate 15 degrees  /  Scale 0.1");
+    ImGui::SameLine();
+    m_frame=ImGui::Button("F  Frame");
+    if(ImGui::GetWindowWidth()>540.f){
+        ImGui::SameLine();
+        ImGui::TextDisabled("RMB + WASD  Fly");
+    }
 
     // Docked and floating viewports use the same letterboxed display.
     const auto available=ImGui::GetContentRegionAvail();
@@ -104,54 +130,120 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size)
     if (!ImGui::IsMouseDown(0) || selected != m_dragTarget) m_axis = -1;
     auto* transform = selected ? selected->GetComponent<TransformComponent>() : nullptr;
     auto* camera = Locator::GetSceneCameraService();
-    if (!transform || !camera) return;
-
-    auto pos = transform->GetPosition();
-    const auto vp = XMLoadFloat4x4(&camera->GetViewProjection());
-    auto project = [&](XMFLOAT3 point, ImVec2& result)
-    {
+    const auto& io=ImGui::GetIO();
+    const bool keys=(m_MouseInWindow || ImGui::IsWindowFocused()) && !io.WantTextInput &&
+        !ImGui::IsMouseDown(1) && m_axis<0 && !io.KeyCtrl && !io.KeyAlt;
+    if(keys){
+        if(ImGui::IsKeyPressed(ImGuiKey_W,false)) m_mode=0;
+        if(ImGui::IsKeyPressed(ImGuiKey_E,false)) m_mode=1;
+        if(ImGui::IsKeyPressed(ImGuiKey_R,false)) m_mode=2;
+        if(ImGui::IsKeyPressed(ImGuiKey_F,false)) m_frame=true;
+        if(ImGui::IsKeyPressed(ImGuiKey_Escape,false)){ inspector->SetHighlightedGameObject(nullptr);return; }
+    }
+    const auto mouse=ImGui::GetMousePos();
+    const bool click=m_MouseInWindow && ImGui::IsMouseClicked(0) && !ImGui::IsMouseDown(1);
+    auto pick=[&](){
+        inspector->SetHighlightedGameObject(Locator::GetGraphicsService()->Pick(
+            (mouse.x-origin.x)/size.x,(mouse.y-origin.y)/size.y));
+    };
+    if(!transform || !camera){ if(click) pick();return; }
+    auto pos=transform->GetPosition();
+    float radius=1.f;
+    if(auto* model=selected->GetComponent<ModelComponent>()){
+        if(auto* mesh=model->GetMesh()){
+            BoundingBox world;
+            mesh->Bounds().Transform(world,XMLoadFloat4x4(&transform->GetWorld()));
+            pos=world.Center;
+            radius=(std::max)(.25f,XMVectorGetX(XMVector3Length(XMLoadFloat3(&world.Extents))));
+        }
+    }
+    auto* eye=Locator::GetSceneManagerService()->GetActiveGameScene()->GetSceneCamera()->GetComponent<TransformComponent>();
+    if(m_frame && eye!=transform){
+        const float distance=1.2f*radius/(std::max)(.01f,std::sin(camera->GetFOV_Radians()*.5f));
+        eye->Translate(XMVectorSubtract(XMLoadFloat3(&pos),XMVectorScale(XMLoadFloat3(&eye->GetForward()),distance)));
+        camera->SetUpdateFlags(VIEW|VIEWINVERSE|VIEWPROJECTION|VIEWPROJECTIONINVERSE);
+    }
+    const auto vp=XMLoadFloat4x4(&camera->GetViewProjection());
+    auto project=[&](XMFLOAT3 point,ImVec2& result){
         XMFLOAT4 clip;
-        XMStoreFloat4(&clip, XMVector3Transform(XMLoadFloat3(&point), vp));
-        if (clip.w <= .001f || clip.z < 0 || clip.z > clip.w) return false;
-        result = {origin.x + size.x*.5f*(1+clip.x/clip.w), origin.y + size.y*.5f*(1-clip.y/clip.w)};
+        XMStoreFloat4(&clip,XMVector3Transform(XMLoadFloat3(&point),vp));
+        if(clip.w<=.001f || clip.z<0 || clip.z>clip.w) return false;
+        result={origin.x+size.x*.5f*(1+clip.x/clip.w),origin.y+size.y*.5f*(1-clip.y/clip.w)};
         return true;
     };
     ImVec2 center;
-    if (!project(pos, center)) return;
-    const auto mouse = ImGui::GetMousePos();
-    auto* draw = ImGui::GetWindowDrawList();
-    draw->PushClipRect(origin, {origin.x+size.x, origin.y+size.y}, true);
-    const ImU32 colors[] = {IM_COL32(241,86,69,255), IM_COL32(108,225,123,255), IM_COL32(79,167,255,255)};
-    for (int i=0; i<3; ++i)
-    {
-        XMFLOAT3 end = pos;
-        if (i==0) end.x+=1; else if (i==1) end.y+=1; else end.z+=1;
+    if(!project(pos,center)){ if(click) pick();return; }
+    auto* draw=ImGui::GetWindowDrawList();
+    draw->PushClipRect(origin,{origin.x+size.x,origin.y+size.y},true);
+    const ImU32 colors[]={IM_COL32(255,87,72,255),IM_COL32(96,232,133,255),IM_COL32(72,163,255,255)};
+    const char* labels[]={"X","Y","Z"};
+    const float dx=mouse.x-center.x,dy=mouse.y-center.y;
+    const float length=(std::min)(60.f,(std::max)(34.f,size.y*.125f));
+    float best=49.f;
+    int hover=-1;
+    ImVec2 axis[3]{},units[3]{};
+    for(int i=0;i<3;++i){
+        XMFLOAT3 end=pos;
+        (i==0?end.x:i==1?end.y:end.z)+=.1f;
         ImVec2 tip;
-        if (!project(end,tip)) continue;
-        const float x=tip.x-center.x, y=tip.y-center.y;
-        const float len=std::sqrt(x*x+y*y);
-        if (len < .2f) continue;
-        tip = {center.x+54*x/len,center.y+54*y/len};
-        const float dx=mouse.x-tip.x, dy=mouse.y-tip.y;
-        const bool hot=m_MouseInWindow && dx*dx+dy*dy<81;
-        if (hot && m_axis<0 && ImGui::IsMouseClicked(0))
-        {
-            m_axis=i;
-            m_dragTarget=selected;
-            m_unitsPerPixel={x/(len*len),y/(len*len)};
-            inspector->RecordTransform();
-        }
-        draw->AddLine(center,tip,colors[i],2.f);
-        draw->AddCircleFilled(tip,(hot || i==m_axis)?7.f:5.f,colors[i]);
-        const char* labels[] = {"X","Y","Z"};
-        draw->AddText({tip.x+7,tip.y-8},colors[i],labels[i]);
+        if(!project(end,tip)) continue;
+        const float x=tip.x-center.x,y=tip.y-center.y,len=std::sqrt(x*x+y*y);
+        if(len<.002f) continue;
+        axis[i]={x/len,y/len};
+        units[i]={.1f*x/(len*len),.1f*y/(len*len)};
+        const float along=(dx*x+dy*y)/len;
+        const float off=(dx*y-dy*x)/len;
+        if(m_MouseInWindow && along>6 && along<length+7 && off*off<best){best=off*off;hover=i;}
     }
+    if(m_MouseInWindow && dx*dx+dy*dy<49 && m_mode!=1) hover=3;
+    if(click){
+        if(hover<0){draw->PopClipRect();pick();return;}
+        m_axis=hover;m_dragTarget=selected;m_start=mouse;m_recorded=false;
+        m_initial=transform->GetPosition();
+        if(m_mode==1){const auto r=transform->GetRotation(false);m_initial={r.x,r.y,r.z};}
+        if(m_mode==2) m_initial=transform->GetScale();
+        if(hover<3) m_unitsPerPixel=m_mode==0?units[hover]:axis[hover];
+        else {
+            const float depth=XMVectorGetW(XMVector3Transform(XMLoadFloat3(&pos),vp));
+            m_unitsPerPixel={2*depth*std::tan(camera->GetFOV_Radians()*.5f)/size.y,0.f};
+        }
+    }
+    const int active=m_axis>=0?m_axis:hover;
+    if(active>=0) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+    for(int i=0;i<3;++i){
+        const float x=axis[i].x,y=axis[i].y;
+        if(x==0 && y==0) continue;
+        const ImVec2 tip{center.x+x*length,center.y+y*length};
+        const auto color=i==active?IM_COL32(255,220,72,255):colors[i];
+        draw->AddLine(center,tip,IM_COL32(10,15,20,190),5.f);
+        draw->AddLine(center,tip,color,2.5f);
+        if(m_mode==0) draw->AddTriangleFilled({tip.x+x*5,tip.y+y*5},{tip.x-x*7+y*5,tip.y-y*7-x*5},{tip.x-x*7-y*5,tip.y-y*7+x*5},color);
+        else if(m_mode==1) draw->AddCircle(tip,6,color,16,3);
+        else draw->AddRectFilled({tip.x-5,tip.y-5},{tip.x+5,tip.y+5},color);
+        draw->AddText({tip.x+13*x-4,tip.y+13*y-7},color,labels[i]);
+    }
+    draw->AddCircleFilled(center,6,active==3?IM_COL32(255,220,72,255):IM_COL32_WHITE);
     draw->PopClipRect();
-    if (m_axis>=0 && !ImGui::IsMouseClicked(0))
-    {
-        const auto d=ImGui::GetIO().MouseDelta;
-        const float move=d.x*m_unitsPerPixel.x+d.y*m_unitsPerPixel.y;
-        if (m_axis==0) pos.x+=move; else if (m_axis==1) pos.y+=move; else pos.z+=move;
-        if (move != 0) transform->Translate(pos);
+    if(m_axis<0 || !ImGui::IsMouseDragging(0,1.f)) return;
+    if(!m_recorded){inspector->RecordTransform();m_recorded=true;}
+    const float mx=mouse.x-m_start.x,my=mouse.y-m_start.y;
+    auto snap=[&](float v,float step){return m_snap?std::round(v/step)*step:v;};
+    const float delta=mx*m_unitsPerPixel.x+my*m_unitsPerPixel.y;
+    auto value=m_initial;
+    float& component=m_axis==0?value.x:m_axis==1?value.y:value.z;
+    if(m_mode==0){
+        if(m_axis==3){
+            const auto offset=XMVectorAdd(XMVectorScale(XMLoadFloat3(&eye->GetRight()),snap(mx*m_unitsPerPixel.x,.5f)),
+                XMVectorScale(XMLoadFloat3(&eye->GetUp()),snap(-my*m_unitsPerPixel.x,.5f)));
+            XMStoreFloat3(&value,XMVectorAdd(XMLoadFloat3(&m_initial),offset));
+        }else component+=snap(delta,.5f);
+        transform->Translate(value);
+    }else if(m_mode==1){
+        component+=snap(delta*.6f,15.f);transform->Rotate(value.x,value.y,value.z);
+    }else{
+        const float factor=(std::max)(.01f,1.f+snap((m_axis==3?mx-my:delta)*.01f,.1f));
+        if(m_axis==3){value.x*=factor;value.y*=factor;value.z*=factor;}
+        else component*=factor;
+        transform->Scale(value);
     }
 }
