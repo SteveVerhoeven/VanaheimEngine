@@ -2,6 +2,7 @@
 #include "Graphics.h"
 #include "Window.h"
 #include "Application.h"
+#include "Material.h"
 
 #include "backends\imgui_impl_dx11.h"
 #include "backends\imgui_impl_win32.h"
@@ -34,6 +35,11 @@ Graphics::Graphics(Window* pWindow)
 {}
 Graphics::~Graphics()
 {
+	DELETE_RESOURCE(m_composite);
+	DELETE_RESOURCE(m_hdrGame.render);
+	DELETE_RESOURCE(m_hdrGame.sample);
+	DELETE_RESOURCE(m_hdrCamera.render);
+	DELETE_RESOURCE(m_hdrCamera.sample);
 	DELETE_RESOURCE(m_pRenderTargetView_Main);
 	DELETE_RESOURCE(m_pRenderTargetView_Game);
 	DELETE_RESOURCE(m_pRenderTargetView_Camera);
@@ -133,6 +139,12 @@ HRESULT Graphics::InitializeDirectX(const int width, const int height)
 	hr = CreateShaderResourceView_Camera();
 	if (FAILED(hr))
 		return hr;
+	hr = CreateHdrTarget(static_cast<UINT>(width), static_cast<UINT>(height), m_hdrGame);
+	if (FAILED(hr)) return hr;
+	hr = CreateHdrTarget(static_cast<UINT>(width), static_cast<UINT>(height), m_hdrCamera);
+	if (FAILED(hr)) return hr;
+	m_composite = Material::LoadEffect(m_pDevice, "../VanaheimEngine/Resources/Shaders/ToneMap.fx");
+	if (!m_composite || !m_composite->IsValid()) return E_FAIL;
 
 	// *************************************************************
 	// Bind the views to the output merger stage
@@ -449,6 +461,8 @@ HRESULT Graphics::CreateShaderResourceView_Camera()
 void Graphics::ClearBackbuffer()
 {
 	m_pDeviceContext->ClearRenderTargetView(m_pRenderTargetView_Main, reinterpret_cast<const float*>(&DirectX::Colors::Black));
+	m_pDeviceContext->ClearRenderTargetView(m_hdrGame.render, reinterpret_cast<const float*>(&DirectX::Colors::Black));
+	m_pDeviceContext->ClearRenderTargetView(m_hdrCamera.render, reinterpret_cast<const float*>(&DirectX::Colors::Black));
 	m_pDeviceContext->ClearRenderTargetView(m_pRenderTargetView_Game, reinterpret_cast<const float*>(&DirectX::Colors::Black));
 	m_pDeviceContext->ClearRenderTargetView(m_pRenderTargetView_Camera, reinterpret_cast<const float*>(&DirectX::Colors::Black));
 	m_pDeviceContext->ClearDepthStencilView(m_pDepthStencilViewGame, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
@@ -463,13 +477,13 @@ void Graphics::SetGameRenderTarget()
 {
 	ID3D11ShaderResourceView* pShaderRSV{ NULL };
 	m_pDeviceContext->PSSetShaderResources(0, 1, &pShaderRSV);
-	m_pDeviceContext->OMSetRenderTargets(1, &m_pRenderTargetView_Game, m_pDepthStencilViewGame);
+	m_pDeviceContext->OMSetRenderTargets(1, &m_hdrGame.render, m_pDepthStencilViewGame);
 }
 void Graphics::SetCameraRenderTarget()
 {
 	ID3D11ShaderResourceView* pShaderRSV{ NULL };
 	m_pDeviceContext->PSSetShaderResources(0, 1, &pShaderRSV);
-	m_pDeviceContext->OMSetRenderTargets(1, &m_pRenderTargetView_Camera, m_pDepthStencilViewCamera);
+	m_pDeviceContext->OMSetRenderTargets(1, &m_hdrCamera.render, m_pDepthStencilViewCamera);
 }
 void Graphics::SetMainRenderTarget()
 {
@@ -506,4 +520,71 @@ HRESULT Graphics::ValidateGameTarget() const
 	}
 	staging->Release();
 	return FAILED(hr) ? hr : m_pDevice->GetDeviceRemovedReason();
+}
+
+HRESULT Graphics::CreateHdrTarget(UINT width, UINT height, HdrTarget& target)
+{
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = width;
+    desc.Height = height;
+    desc.MipLevels = desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+    desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_DEFAULT;
+    desc.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
+    ID3D11Texture2D* texture = nullptr;
+    HRESULT hr = m_pDevice->CreateTexture2D(&desc, nullptr, &texture);
+    if (FAILED(hr)) return hr;
+    hr = m_pDevice->CreateRenderTargetView(texture, nullptr, &target.render);
+    if (SUCCEEDED(hr)) hr = m_pDevice->CreateShaderResourceView(texture, nullptr, &target.sample);
+    texture->Release();
+    return hr;
+}
+
+HRESULT Graphics::ResolveHdr(const HdrTarget& target, ID3D11RenderTargetView* output, float exposure)
+{
+    if (!m_composite || !target.sample || !output || !(exposure >= 0.0f && exposure <= 100.0f)) return E_INVALIDARG;
+    auto* source = m_composite->GetVariableByName("gScene")->AsShaderResource();
+    auto* scale = m_composite->GetVariableByName("gExposure")->AsScalar();
+    auto* pass = m_composite->GetTechniqueByName("Composite")->GetPassByIndex(0);
+    if (!source->IsValid() || !scale->IsValid() || !pass->IsValid()) return E_FAIL;
+
+    // Preserve fixed-function state for the next camera's mesh pass.
+    ID3D11DepthStencilState* depth = nullptr;
+    ID3D11RasterizerState* raster = nullptr;
+    ID3D11BlendState* blend = nullptr;
+    UINT stencilRef = 0, sampleMask = 0;
+    float blendFactor[4]{};
+    m_pDeviceContext->OMGetDepthStencilState(&depth, &stencilRef);
+    m_pDeviceContext->OMGetBlendState(&blend, blendFactor, &sampleMask);
+    m_pDeviceContext->RSGetState(&raster);
+    ID3D11ShaderResourceView* empty = nullptr;
+    m_pDeviceContext->PSSetShaderResources(0, 1, &empty);
+    m_pDeviceContext->OMSetRenderTargets(1, &output, nullptr);
+    HRESULT hr = source->SetResource(target.sample);
+    if (SUCCEEDED(hr)) hr = scale->SetFloat(exposure);
+    if (SUCCEEDED(hr)) hr = pass->Apply(0, m_pDeviceContext);
+    if (SUCCEEDED(hr))
+    {
+        m_pDeviceContext->IASetInputLayout(nullptr);
+        m_pDeviceContext->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        m_pDeviceContext->Draw(3, 0);
+    }
+    source->SetResource(nullptr);
+    m_pDeviceContext->PSSetShaderResources(0, 1, &empty);
+    m_pDeviceContext->OMSetDepthStencilState(depth, stencilRef);
+    m_pDeviceContext->OMSetBlendState(blend, blendFactor, sampleMask);
+    m_pDeviceContext->RSSetState(raster);
+    DELETE_RESOURCE(depth);
+    DELETE_RESOURCE(blend);
+    DELETE_RESOURCE(raster);
+    return hr;
+}
+HRESULT Graphics::ResolveGame(float exposure)
+{
+    return ResolveHdr(m_hdrGame, m_pRenderTargetView_Game, exposure);
+}
+HRESULT Graphics::ResolveCamera(float exposure)
+{
+    return ResolveHdr(m_hdrCamera, m_pRenderTargetView_Camera, exposure);
 }

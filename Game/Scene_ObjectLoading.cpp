@@ -24,6 +24,23 @@ void Scene_ObjectLoading::Initialize()
 	pGameObject->AddComponent(pModelComponent);
 	AddGameObject(pGameObject);
 
+	// A separate material instance exercises the complete PBR asset path.
+	auto* steelObject = new GameObject("Weathered steel loading bay");
+	auto* steelModel = new ModelComponent("../Game/Assets/Meshes/BenchmarkSteel.obj");
+	auto* steel = new Material_Basic();
+	steel->SetName("Benchmark weathered steel");
+	steelModel->AddMaterial(steel);
+	steel = dynamic_cast<Material_Basic*>(steelModel->GetMaterial());
+	if (steel)
+	{
+		HRESULT hr = steel->LoadPBRTextures("../Game/Assets/Textures/BenchmarkSteelBase.bmp",
+			"../Game/Assets/Textures/BenchmarkSteelMR.bmp", "../Game/Assets/Textures/BenchmarkSteelNormal.bmp");
+		LOG_HRESULT(hr, "Benchmark steel textures", __FILE__, std::to_string(__LINE__));
+		steel->SetSurfaceProperties(1.0f, 1.0f);
+	}
+	steelObject->AddComponent(steelModel);
+	AddGameObject(steelObject);
+
 	// Exercise the integrated shadow pipeline in the existing object-loading demo.
 	LightingSettings lighting;
 	lighting.exposure = 0.95f;

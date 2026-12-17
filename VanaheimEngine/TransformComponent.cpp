@@ -40,6 +40,11 @@ void TransformComponent::FixedUpdate(const float /*timeEachUpdate*/)
 		UpdateVectors(DirectX::XMLoadFloat4(&m_Rotation));
 	
 		m_UpdateWorldMatrix = false;
+		if (m_pParentObject)
+		{
+			auto* camera = m_pParentObject->GetComponent<CameraComponent>();
+			if (camera) camera->SetUpdateFlags(VIEW | VIEWINVERSE | VIEWPROJECTION | VIEWPROJECTIONINVERSE);
+		}
 	}
 }
 

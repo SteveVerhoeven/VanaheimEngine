@@ -6,16 +6,14 @@
 
 MoveCameraCommand::MoveCameraCommand(const MoveDirection_Flags & moveDirs)
 				  : m_MoveDirection(moveDirs)
-				  , m_MoveSpeed(2500.f) //2500
+				  , m_MoveSpeed(12.f) // world units per second
 				  , m_pCameraObject(nullptr)
 {}
 
 void MoveCameraCommand::Execute()
 {
-	if (m_pCameraObject == nullptr)
-		SetCameraObject();
-
-	Move();
+	SetCameraObject();
+	if (m_pCameraObject) Move();
 }
 
 void MoveCameraCommand::Move()
@@ -24,7 +22,7 @@ void MoveCameraCommand::Move()
 	using namespace DirectX;
 
 	TransformComponent* pTransformComponent{ m_pCameraObject->GetComponent<TransformComponent>() };
-	const DirectX::XMFLOAT3 currentPosition{ pTransformComponent->GetWorldPosition() };
+	const DirectX::XMFLOAT3 currentPosition{ pTransformComponent->GetPosition() };
 	const DirectX::XMVECTOR currentPositionVector{ DirectX::XMLoadFloat3(&currentPosition) };
 
 	const float elapsedSec{ Locator::GetTimerService()->GetElapsedTime() };

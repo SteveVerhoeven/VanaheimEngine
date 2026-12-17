@@ -1,0 +1,34 @@
+Texture2D<float4> gScene;
+float gExposure = 1.0f;
+
+float4 VS(uint id : SV_VertexID) : SV_POSITION
+{
+    // One oversized triangle: no vertex buffer, no diagonal seam.
+    float2 uv = float2((id << 1) & 2, id & 2);
+    return float4(uv * float2(2.0f, -2.0f) + float2(-1.0f, 1.0f), 0.0f, 1.0f);
+}
+
+float4 PS(float4 position : SV_POSITION) : SV_TARGET
+{
+    float3 x = min(max(gScene.Load(int3(position.xy, 0)).rgb * gExposure, 0.0f), 10000.0f);
+    float3 filmic = saturate((x * (2.51f*x + 0.03f)) / (x * (2.43f*x + 0.59f) + 0.14f));
+    // The editor samples an ordinary UNORM target, so encode display sRGB here.
+    float3 srgb = lerp(12.92f * filmic, 1.055f * pow(filmic, 1.0f/2.4f) - 0.055f, step(0.0031308f, filmic));
+    return float4(srgb, 1.0f);
+}
+
+DepthStencilState NoDepth { DepthEnable = FALSE; StencilEnable = FALSE; };
+RasterizerState FullscreenRaster { CullMode = NONE; FillMode = SOLID; ScissorEnable = FALSE; };
+BlendState Opaque { BlendEnable[0] = FALSE; RenderTargetWriteMask[0] = 0x0F; };
+technique11 Composite
+{
+    pass P0
+    {
+        SetDepthStencilState(NoDepth, 0);
+        SetRasterizerState(FullscreenRaster);
+        SetBlendState(Opaque, float4(0,0,0,0), 0xffffffff);
+        SetVertexShader(CompileShader(vs_5_0, VS()));
+        SetGeometryShader(NULL);
+        SetPixelShader(CompileShader(ps_5_0, PS()));
+    }
+}

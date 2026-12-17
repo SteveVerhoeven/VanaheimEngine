@@ -110,7 +110,7 @@ void Scene::Render() const
 			const auto& l = m_lighting;
 			material->SetLighting({l.direction[0],l.direction[1],l.direction[2]},
 				{l.color[0],l.color[1],l.color[2]}, l.intensity, {l.ambient[0],l.ambient[1],l.ambient[2]});
-			material->SetAtmosphere(l.exposure, l.fogDensity, {l.fogColor[0],l.fogColor[1],l.fogColor[2]});
+			material->SetAtmosphere(1.0f, l.fogDensity, {l.fogColor[0],l.fogColor[1],l.fogColor[2]});
 			material->SetShadowMap(m_shadowStatus == S_OK ? m_shadowView : nullptr, lightMatrix, resolution);
 		}
 		object->Render();

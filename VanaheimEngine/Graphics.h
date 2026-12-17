@@ -115,6 +115,8 @@ class Graphics final
 
 		bool IsReady() const { return SUCCEEDED(m_initializeStatus); }
 		HRESULT ValidateGameTarget() const;
+		HRESULT ResolveGame(float exposure);
+		HRESULT ResolveCamera(float exposure);
 		void ClearBackbuffer();
 		void PresentBackbuffer();
 
@@ -164,6 +166,15 @@ class Graphics final
 		ID3D11RenderTargetView* m_pRenderTargetView_Camera;
 		ID3D11ShaderResourceView* m_pShaderResourceView_Camera;
 
+		struct HdrTarget
+		{
+			ID3D11RenderTargetView* render = nullptr;
+			ID3D11ShaderResourceView* sample = nullptr;
+		};
+		HdrTarget m_hdrGame{}, m_hdrCamera{};
+		ID3DX11Effect* m_composite = nullptr;
+		HRESULT CreateHdrTarget(UINT width, UINT height, HdrTarget& target);
+		HRESULT ResolveHdr(const HdrTarget& target, ID3D11RenderTargetView* output, float exposure);
 		HRESULT InitializeDirectX(const int width, const int height);
 		HRESULT CreateDevice_Context();
 		HRESULT CreateFactory();

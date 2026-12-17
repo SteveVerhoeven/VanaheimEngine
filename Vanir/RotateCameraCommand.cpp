@@ -12,10 +12,8 @@ RotateCameraCommand::RotateCameraCommand()
 
 void RotateCameraCommand::Execute()
 {
-	if (m_pCameraObject == nullptr)
-		SetCameraObject();
-
-	Rotate();
+	SetCameraObject();
+	if (m_pCameraObject) Rotate();
 }
 
 void RotateCameraCommand::Rotate()
@@ -32,6 +30,8 @@ void RotateCameraCommand::Rotate()
 	DirectX::XMFLOAT4 currentRotation{ pTransformComponent->GetRotation(false) };
 	DirectX::XMFLOAT3 newRotation{};
 	newRotation.x = currentRotation.x + (mouseMovement.y * m_RotatingSpeed * elapsedSec);
+	if (newRotation.x > 89.0f) newRotation.x = 89.0f;
+	if (newRotation.x < -89.0f) newRotation.x = -89.0f;
 	newRotation.y = currentRotation.y + (mouseMovement.x * m_RotatingSpeed * elapsedSec);
 	newRotation.z = currentRotation.z;
 

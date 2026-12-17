@@ -10,10 +10,11 @@
 Texture::Texture(const std::string& filePath)
 		: Texture(filePath, false)
 {}
-Texture::Texture(const std::string& filePath, const bool isEditorResource)
+Texture::Texture(const std::string& filePath, const bool isEditorResource, ColorSpace colorSpace)
 		: m_pShaderResourceView(nullptr)
 		, m_Path(filePath)
 		, m_EditorResource(isEditorResource)
+		, m_colorSpace(colorSpace)
 {
 	Initialize(filePath);
 }
@@ -42,6 +43,15 @@ void Texture::Initialize(const std::string& filePath)
 	// *****************************
 	/* CreateShaderResourceView - parameters */
 	ID3D11Device* pD3DDevice{ pDevice };
+	if (m_colorSpace == ColorSpace::Linear && DirectX::IsSRGB(info.format))
+	{
+		if (!pImage->OverrideFormat(DirectX::MakeTypelessUNORM(info.format)))
+		{
+			DELETE_POINTER(pImage);
+			return;
+		}
+		info = pImage->GetMetadata();
+	}
 	const DirectX::Image* srcImages{ pImage->GetImages() };
 	size_t nimages{ pImage->GetImageCount() };
 	const DirectX::TexMetadata& metadata{ info };
@@ -50,7 +60,8 @@ void Texture::Initialize(const std::string& filePath)
 
 	// Explanation for all parameters in link below
 	// Reference: https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-createshaderresourceview
-	HRESULT hr = DirectX::CreateShaderResourceView(pD3DDevice, srcImages, nimages, metadata, ppSRV);
+	HRESULT hr = DirectX::CreateShaderResourceViewEx(pD3DDevice, srcImages, nimages, metadata,
+		D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0, m_colorSpace == ColorSpace::SRGB, ppSRV);
 	if (SUCCEEDED(hr)) { DELETE_RESOURCE(m_pShaderResourceView); m_pShaderResourceView = newView; m_Path = filePath; }
 	else if (newView) newView->Release();
 	LOG_HRESULT(hr, "Texture::Initialize", __FILE__, std::to_string(__LINE__));

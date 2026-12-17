@@ -166,7 +166,7 @@ void Vanir::Render()
             bool shadows = scene->AreShadowsEnabled();
             if (ImGui::Checkbox("Directional shadows", &shadows)) scene->EnableShadows(shadows);
             ImGui::Text("Shadow pass: %s", scene->GetShadowStatus() == S_OK ? "OK" : (shadows ? "Not ready / failed" : "Disabled"));
-            ImGui::TextUnformatted("DX11 | local tone mapping (not global HDR)");
+            ImGui::TextUnformatted("DX11 | HDR scene + filmic composite");
         }
     }
     ImGui::End();

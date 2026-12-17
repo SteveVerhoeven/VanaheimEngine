@@ -37,9 +37,9 @@ class CameraComponent final : public Component
 		float GetFOV_Radians() const { return m_FOV; }
 		float GetFOV_Degrees() const { return DirectX::XMConvertToDegrees(m_FOV); }
 
-		void SetNear(const float nearValue) { m_Near = nearValue; }
-		void SetFar(const float farValue) { m_Far = farValue; }
-		void SetFOV(const float fovValue) { m_FOV = fovValue; }
+		void SetNear(const float nearValue) { m_Near = nearValue; SetUpdateFlags(PROJECTION | VIEWPROJECTION | VIEWPROJECTIONINVERSE); }
+		void SetFar(const float farValue) { m_Far = farValue; SetUpdateFlags(PROJECTION | VIEWPROJECTION | VIEWPROJECTIONINVERSE); }
+		void SetFOV(const float fovValue) { m_FOV = fovValue; SetUpdateFlags(PROJECTION | VIEWPROJECTION | VIEWPROJECTIONINVERSE); }
 
 		bool GetIsMainCamera() const { return m_IsSceneCamera; }
 		void SetIsMainCamera(const bool isMainCamera);

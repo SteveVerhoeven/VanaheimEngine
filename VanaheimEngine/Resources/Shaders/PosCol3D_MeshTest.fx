@@ -156,10 +156,8 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
 	float distanceToCamera = length(gCameraPosition - input.WorldPosition);
 	float transmittance = exp(-max(gFogDensity, 0.0f) * distanceToCamera);
 	radiance = lerp(max(gFogColor, 0.0f), radiance, transmittance);
-	float3 x = min(radiance * max(gExposure, 0.0f), 10000.0f);
-	// ACES-inspired filmic curve; applied locally until an HDR render target exists.
-	float3 mappedColor = saturate((x*(2.51f*x+0.03f))/(x*(2.43f*x+0.59f)+0.14f));
-	return float4(mappedColor,1.0f);
+	// Linear scene radiance; exposure and filmic curve belong to the HDR composite.
+	return float4(min(radiance * max(gExposure, 0.0f), 10000.0f),1.0f);
 }
 
 // ------------------------

@@ -6,7 +6,8 @@ class Texture final : public Observer
 {
 	public:
 		Texture(const std::string& filePath);
-		Texture(const std::string& filePath, const bool isEditorResource);
+		enum class ColorSpace { AssetDefault, SRGB, Linear };
+		Texture(const std::string& filePath, const bool isEditorResource, ColorSpace colorSpace = ColorSpace::AssetDefault);
 		~Texture();
 
 		Texture(const Texture&) = delete;
@@ -27,6 +28,7 @@ class Texture final : public Observer
 		friend class SceneSerializer;
 
 		bool m_EditorResource;
+		ColorSpace m_colorSpace;
 		std::string m_Path;
 		ID3D11ShaderResourceView* m_pShaderResourceView;
 

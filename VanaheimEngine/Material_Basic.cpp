@@ -3,7 +3,7 @@
 
 Material_Basic::Material_Basic()
 			   : Material("../VanaheimEngine/Resources/Shaders/PosCol3D_MeshTest.fx", "BASIC")
-{}
+{ m_SamplingState = SamplingType::ANISOTROPIC; }
 Material_Basic::~Material_Basic()
 {}
 
