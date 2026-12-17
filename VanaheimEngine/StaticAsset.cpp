@@ -279,7 +279,7 @@ Package Decode(const fs::path& input)
 static bool Bind(Material_Basic& surface,const Part& p)
 {
     if (!surface.GetEffect() || FAILED(surface.LoadPBRTextures(p.base,p.mr,p.normal))) return false;
-    if (FAILED(surface.SetLandscape(p.scatter,p.coarseIndices,p.water))) return false;
+    if (FAILED(surface.SetLandscape(p.scatter,p.coarseIndices,p.water,p.grid))) return false;
     surface.SetEmission(p.emission);
     surface.SetWeathering(p.weathering);
     return SUCCEEDED(surface.SetSurfaceProperties(p.roughness,p.metal)) && SUCCEEDED(surface.SetOpacity(p.opacity));
@@ -318,7 +318,8 @@ bool Replace(GameObject& object,const Part& p)
     Mesh staged;
     staged.Initialize(p.vertices,p.indices);
     if(p.grid) staged.terrainGrid=p.vertices;
-    if(!staged.GetVBuffer() || !staged.GetIBuffer() || !Bind(*surface,p)) return false;
+    if(!staged.GetVBuffer() || !staged.GetIBuffer()) return false;
+    if(!(p.grid && !model->GetMesh()->terrainGrid.empty()) && !Bind(*surface,p)) return false;
     model->GetMesh()->SwapGeometry(staged);
     return true;
 }

@@ -80,6 +80,7 @@ struct VS_OUTPUT
 bool gScatterEnabled = false;
 float4 gScatter[64];
 bool gWater = false;
+bool gTerrain = false;
 float gWaveTime = 0;
 float3 InstancePosition(float3 p,uint id)
 {
@@ -192,7 +193,21 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
 	float rough = clamp(gRoughness * mr.x, 0.045f, 1.0f);
 	float metal = saturate(gMetallic * mr.y);
 	float3 base = gUseBaseColorMap ? gBaseColorMap.Sample(gSamplerState, input.UV).rgb : saturate(input.Color);
-	if (gUseConcrete)
+	if(gTerrain)
+    {
+        float3 w=saturate(input.Color);
+        float4 layers=float4(w,saturate(1-w.x-w.y-w.z));
+        float grit=ConcreteNoise(input.WorldPosition*8);
+        float rock=ConcreteNoise(input.WorldPosition*float3(1.3,4,1.3));
+        float3 snow=float3(.64,.74,.85)*(.94+.12*grit);
+        float3 soil=float3(.16,.14,.12)*(.6+.65*grit);
+        float3 needles=float3(.035,.09,.055)*(.72+.55*rock);
+        float3 stone=float3(.22,.24,.27)*(.6+.6*rock+.15*grit);
+        float3 painted=snow*layers.x+soil*layers.y+needles*layers.z+stone*layers.w;
+        base=painted*(gUseBaseColorMap ? 2*base : 1);
+        rough=clamp(rough*dot(layers,float4(.79,1.04,.98,.69))+.06*(grit-.5),.045,1);
+    }
+    if (gUseConcrete)
 	{
 		float coarse = ConcreteNoise(input.WorldPosition*0.7f);
 		float grain = ConcreteNoise(input.WorldPosition*18.0f);

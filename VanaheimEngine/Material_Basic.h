@@ -55,11 +55,13 @@ class Material_Basic final : public Material
             return size->SetInt(static_cast<int>(count));
         }
 
-        HRESULT SetLandscape(const std::vector<DirectX::XMFLOAT4>& scatter,unsigned coarse,bool water)
+        HRESULT SetLandscape(const std::vector<DirectX::XMFLOAT4>& scatter,unsigned coarse,bool water,bool terrain)
         {
             if (!m_pDirectXEffect || scatter.size()>64) return E_INVALIDARG;
             auto* offsets=m_pDirectXEffect->GetVariableByName("gScatter")->AsVector();
             auto* enabled=m_pDirectXEffect->GetVariableByName("gScatterEnabled")->AsScalar();
+            auto* ground=m_pDirectXEffect->GetVariableByName("gTerrain")->AsScalar();
+            if(!ground->IsValid() || FAILED(ground->SetBool(terrain))) return E_FAIL;
             auto* wet=m_pDirectXEffect->GetVariableByName("gWater")->AsScalar();
             if (!offsets->IsValid() || !enabled->IsValid() || !wet->IsValid()) return E_FAIL;
             auto values=scatter;

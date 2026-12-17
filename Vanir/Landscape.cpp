@@ -17,6 +17,8 @@ using namespace DirectX;
 using Assets::Part;
 constexpr int Side=33;
 static const XMFLOAT3 palette[]={{.64f,.74f,.85f},{.16f,.14f,.12f},{.035f,.09f,.055f},{.22f,.24f,.27f}};
+// Three explicit blend weights, with rock filling the remainder.
+static const XMFLOAT3 weights[]={{1,0,0},{0,1,0},{0,0,1},{0,0,0}};
 static void Rebuild(Part& p)
 {
     p.grid=true;
@@ -47,7 +49,7 @@ static Part Tile(XMFLOAT3 origin,float amplitude,int seed)
         Vertex_Input v{};
         v.Position={float(x),y,float(z)};
         v.UV={a*.25f,b*.25f};
-        v.Color=palette[y<.37f*amplitude?3:0];
+        v.Color=weights[y<.37f*amplitude?3:0];
         p.vertices.push_back(v);
     }
     Rebuild(p);
@@ -66,7 +68,7 @@ static bool Brush(GameObject& obj,float x,float z,float radius,float height,int 
         float w=std::clamp(1-(a*a+b*b)/(radius*radius),0.f,1.f);
         w=w*w*(3-2*w);
         v.Position.y+=w*height;
-        if(paint>=0) XMStoreFloat3(&v.Color,XMVectorLerp(XMLoadFloat3(&v.Color),XMLoadFloat3(&palette[paint]),w));
+        if(paint>=0) XMStoreFloat3(&v.Color,XMVectorLerp(XMLoadFloat3(&v.Color),XMLoadFloat3(&weights[paint]),w));
     }
     Rebuild(p);
     return Assets::Replace(obj,p);
@@ -216,7 +218,7 @@ void Draw(Scene& scene)
         place(std::move(patch),center);
         place(std::move(trees),center);
     }
-    if(!stream.running && ImGui::Button("Stream 3 x 3 around camera"))
+    if(!stream.running && ImGui::Button("Stream 3 x 3"))
     {
         stream=WindowState{};
         stream.scene=scene.Contents();
@@ -279,7 +281,7 @@ void Smoke(Scene& scene)
     if(ok)
     {
         auto* mesh=ground->GetComponent<ModelComponent>()->GetMesh();
-        ok=mesh->terrainGrid.at(544).Position.y==tile.vertices.at(544).Position.y+.5f &&
+        ok=mesh->terrainGrid.at(544).Color.y==1.f && mesh->terrainGrid.at(544).Position.y==tile.vertices.at(544).Position.y+.5f &&
             Assets::Place(scene,Grove(17,32,&mesh->terrainGrid),origin) &&
             Assets::Place(scene,Plane(true,3,2,0),{3,.02f,-9}) &&
             Assets::Place(scene,Plane(false,1,1,1),{0,.03f,-50});

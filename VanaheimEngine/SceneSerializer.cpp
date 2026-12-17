@@ -860,7 +860,7 @@ void SceneSerializer::DeserializeModelComponent(const YAML::detail::iterator_val
         }
         const unsigned coarse=spec["Coarse"].as<unsigned>(0);
         if(coarse%3 || (coarse && (!component->GetMesh() || coarse>component->GetMesh()->GetAmountIndices())) ||
-           FAILED(surface->SetLandscape(scatter,coarse,spec["Water"].as<bool>(false))))
+           FAILED(surface->SetLandscape(scatter,coarse,spec["Water"].as<bool>(false),geo["Grid33"].as<bool>(false))))
             throw std::runtime_error("Invalid landscape");
         const auto base=spec["BaseMap"].as<std::string>();
         const auto mr=spec["MRMap"].as<std::string>();

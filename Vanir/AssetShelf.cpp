@@ -171,14 +171,19 @@ void Smoke(Scene& scene)
         if(FAILED(Texture::BakeDDS(L"../Game/Assets/Textures/BenchmarkSteelBase.bmp",target)))
             throw std::runtime_error("BC3 mip chain");
         DeleteFileW(target.c_str());
+        auto binary=std::async(std::launch::async,[]{return Assets::Decode("../Game/Assets/Workshop/Barrier.glb");});
         auto gltf=Assets::Decode("../Game/Assets/Workshop/Marker.prefab");
         auto obj=Assets::Decode("../Game/Assets/Workshop/Wedge.obj");
         if(gltf.parts.size()!=1 || obj.parts.size()!=1 || obj.parts.front().indices.size()!=24)
             throw std::runtime_error("Asset counts");
+        auto barrier=binary.get();
+        if(barrier.parts.size()!=1 || barrier.parts[0].indices.size()!=936 ||
+           !Assets::Place(scene,barrier.parts[0],{-2.45f,0,-10.f}))
+            throw std::runtime_error("GLB worker import");
         auto* placed=Assets::Place(scene,gltf.parts.front(),{1.95f,0,-13.f});
         if(!placed || !Assets::Replace(*placed,obj.parts.front()) || !Assets::Replace(*placed,gltf.parts.front()))
             throw std::runtime_error("GPU upload");
-        std::ofstream("smoke-import.txt")<<"PBR cache, BC3 mip chain, glTF prefab, OBJ, GPU replace: pass"<<std::endl;
+        std::ofstream("smoke-import.txt")<<"PBR cache, BC3 mip chain, async GLB, glTF prefab, OBJ, GPU replace: pass"<<std::endl;
     }
     catch(const std::exception& e){std::ofstream("smoke-errors.txt",std::ios::app)<<e.what()<<std::endl;}
 }

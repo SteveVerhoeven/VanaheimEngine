@@ -70,6 +70,8 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
 
 	const bool smoke = GetEnvironmentVariableA("VANAHEIM_SMOKE", nullptr, 0) != 0;
 	unsigned int frames = 0;
+    DirectX::XMFLOAT3 originalEye{};
+    DirectX::XMFLOAT4 originalAngles{};
     float originalEnvironment = 0;
     std::vector<std::pair<Material_Basic*,float>> opacityBackup;
 	MSG msg{};
@@ -174,6 +176,25 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
                 active->GetLighting().environment!=lighting.environment ||
                 active->GetLighting().lights[0].intensity!=lighting.lights[0].intensity) return 10;
             trace << "reloaded=1" << std::endl;
+        }
+        if(smoke && (frames==7 || frames==9))
+        {
+            auto* active=m_pSceneManager->GetActiveGameScene();
+            auto* camera=active->GetSceneCamera()->GetComponent<TransformComponent>();
+            if(frames==7)
+            {
+                originalEye=camera->GetPosition();
+                originalAngles=camera->GetLocalRotationRadians();
+                camera->Translate(0,14,44);
+                camera->Rotate(27,0,0);
+            }
+            else
+            {
+                if(FAILED(m_pGraphics->ValidateGameTarget()) ||
+                   !MoveFileExA("smoke-scene.bmp","smoke-landscape.bmp",MOVEFILE_REPLACE_EXISTING)) return 17;
+                camera->Translate(originalEye);
+                camera->SetLocalRotation(originalAngles);
+            }
         }
         if (smoke && frames == 12)
 		{
