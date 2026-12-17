@@ -113,6 +113,7 @@ void Vanir::PostInitialize()
 
 void Vanir::Update()
 {
+    Landscape::Tick(*Locator::GetSceneManagerService()->GetActiveGameScene());
     Shelf::Tick(*Locator::GetSceneManagerService()->GetActiveGameScene());
     const size_t windowAmount{ m_pUIs.size() };
     for (size_t i{}; i < windowAmount; ++i)

@@ -1,6 +1,7 @@
 #pragma once
 #include "Observer.h"
 #include <string>
+#include <memory>
 
 class Texture final : public Observer
 {
@@ -16,6 +17,8 @@ class Texture final : public Observer
 		Texture& operator=(Texture&&) = delete;
 
 		void Initialize(const std::string& filePath);
+        static std::shared_ptr<Texture> Acquire(const std::string& path,ColorSpace space);
+        static HRESULT BakeDDS(const std::wstring& input,const std::wstring& output);
 
 		virtual void onNotify(ObserverEvent event) override;
 

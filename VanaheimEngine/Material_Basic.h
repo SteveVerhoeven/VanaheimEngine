@@ -101,18 +101,16 @@ class Material_Basic final : public Material
 		HRESULT LoadPBRTextures(const std::string& baseColor, const std::string& metallicRoughness, const std::string& normal)
 		{
 			if (!m_pDirectXEffect || !m_pDirectXEffect->IsValid()) return E_UNEXPECTED;
-			Texture base(baseColor, false, Texture::ColorSpace::SRGB);
-			Texture mr(metallicRoughness, false, Texture::ColorSpace::Linear);
-			Texture normals(normal, false, Texture::ColorSpace::Linear);
-			if ((!baseColor.empty() && !base.GetShaderResourceView()) ||
-				(!metallicRoughness.empty() && !mr.GetShaderResourceView()) ||
-				(!normal.empty() && !normals.GetShaderResourceView())) return E_FAIL;
-			HRESULT hr = SetBaseColorMap(base.GetShaderResourceView());
-			if (FAILED(hr)) return hr;
-			hr = SetMetallicRoughnessMap(mr.GetShaderResourceView());
-			if (FAILED(hr)) return hr;
-			hr = SetNormalMap(normals.GetShaderResourceView());
+			auto base=Texture::Acquire(baseColor,Texture::ColorSpace::SRGB);
+            auto mr=Texture::Acquire(metallicRoughness,Texture::ColorSpace::Linear);
+            auto normals=Texture::Acquire(normal,Texture::ColorSpace::Linear);
+            if ((!baseColor.empty() && !base) || (!metallicRoughness.empty() && !mr) ||
+                (!normal.empty() && !normals)) return E_FAIL;
+            HRESULT hr=SetBaseColorMap(base?base->GetShaderResourceView():nullptr);
+            if (SUCCEEDED(hr)) hr=SetMetallicRoughnessMap(mr?mr->GetShaderResourceView():nullptr);
+            if (SUCCEEDED(hr)) hr=SetNormalMap(normals?normals->GetShaderResourceView():nullptr);
             if (FAILED(hr)) return hr;
+            m_base=base; m_mr=mr; m_normals=normals;
             m_surface.baseColor = baseColor;
             m_surface.metallicRoughness = metallicRoughness;
             m_surface.normal = normal;
@@ -220,5 +218,6 @@ class Material_Basic final : public Material
 
 	private:
         Surface m_surface{};
+        std::shared_ptr<Texture> m_base,m_mr,m_normals;
 
 };

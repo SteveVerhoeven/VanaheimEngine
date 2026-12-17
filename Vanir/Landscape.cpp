@@ -9,6 +9,7 @@
 #include <cmath>
 #include <fstream>
 #include <random>
+#include <array>
 
 namespace Landscape
 {
@@ -129,6 +130,58 @@ static Part Plane(bool water,float width,float depth,int paint)
     p.indices={0,1,2,0,2,3};
     return p;
 }
+// A 3x3 rolling window. Positive modulo maps each world cell to one
+// reusable slot and only the incoming strip changes when crossing an edge.
+struct Cell
+{
+    GameObject* object=nullptr;
+    std::weak_ptr<int> life;
+    int x=0,z=0;
+};
+struct WindowState
+{
+    std::array<Cell,9> cells{};
+    std::weak_ptr<int> scene;
+    int seed=0;
+    float level=0, amplitude=0;
+    bool running=false;
+
+    bool Fill(Scene& target,int cx,int cz)
+    {
+        for(int z=cz-1;z<=cz+1;++z)
+        for(int x=cx-1;x<=cx+1;++x)
+        {
+            auto& cell=cells[(x%3+3)%3+3*((z%3+3)%3)];
+            if(!cell.life.expired() && cell.x==x && cell.z==z) continue;
+            XMFLOAT3 origin{float(x)*32,level,float(z)*32};
+            auto part=Tile(origin,amplitude,seed);
+            if(cell.life.expired())
+            {
+                cell.object=Assets::Place(target,part,origin);
+                if(!cell.object) return false;
+                cell.life=cell.object->Lifetime();
+            }
+            else
+            {
+                if(!Assets::Replace(*cell.object,part)) return false;
+                cell.object->GetComponent<TransformComponent>()->Translate(origin);
+                cell.object->GetComponent<NameComponent>()->SetName(part.name);
+            }
+            cell.x=x; cell.z=z;
+            break; // At most one upload per row per frame.
+        }
+        return true;
+    }
+};
+static WindowState stream;
+void Tick(Scene& scene)
+{
+    if(!stream.running) return;
+    if(stream.scene.lock()!=scene.Contents().lock()) { stream=WindowState{}; return; }
+    const auto eye=scene.GetSceneCamera()->GetComponent<TransformComponent>()->GetPosition();
+    if(std::abs(eye.x)>1.e6f || std::abs(eye.z)>1.e6f) return;
+    stream.running=stream.Fill(scene,int(std::round(eye.x/32)),int(std::round(eye.z/32)));
+}
 void Draw(Scene& scene)
 {
     static int cell[2]={0,1},seed=23,count=28,paint=1;
@@ -150,16 +203,41 @@ void Draw(Scene& scene)
         if(added) inspector->SetHighlightedGameObject(added);
         status=added?p.name+" added":"Could not upload mesh";
     };
+    if(ImGui::Button("Frame cell"))
+    {
+        auto* camera=scene.GetSceneCamera()->GetComponent<TransformComponent>();
+        camera->Translate(center.x,center.y+amplitude+9,center.z-24);
+        camera->Rotate(23,0,0);
+    }
+    if(ImGui::Button("Add winter bank"))
+    {
+        auto patch=Tile(center,amplitude,seed);
+        auto trees=Grove(seed,std::clamp(count,1,64),&patch.vertices);
+        place(std::move(patch),center);
+        place(std::move(trees),center);
+    }
+    if(!stream.running && ImGui::Button("Stream 3 x 3 around camera"))
+    {
+        stream=WindowState{};
+        stream.scene=scene.Contents();
+        stream.amplitude=amplitude; stream.level=level; stream.seed=seed;
+        stream.running=true;
+    }
+    if(stream.running)
+    {
+        ImGui::TextWrapped("Moving cells regenerate. Freeze before editing. Saving stores the current tiles.");
+        if(ImGui::Button("Freeze tiles")) stream.running=false;
+    }
     if(ImGui::Button("Add 32 m tile")) place(Tile(center,amplitude,seed),center);
     ImGui::Combo("Paint",&paint,"Snow\0Soil\0Needles\0Stone\0");
-    if(grid)
+    if(grid && !stream.running)
     {
         ImGui::SliderFloat2("Brush X / Z",xz,-16,16);
         ImGui::SliderFloat("Radius",&radius,1,16);
         ImGui::SliderFloat("Step",&step,.05f,3);
         auto apply=[&](float delta,int color)
         {
-            status=Brush(*selected,xz[0],xz[1],radius,delta,color)?"Tile updated":"Brush failed";
+            status = Brush(*selected,xz[0],xz[1],radius,delta,color)?"Tile updated":"Brush failed";
         };
         if(ImGui::Button("Raise")) apply(step,-1);
         ImGui::SameLine();
@@ -169,7 +247,7 @@ void Draw(Scene& scene)
     }
     else ImGui::TextWrapped("Select a terrain tile to sculpt and paint.");
     ImGui::SliderInt("Pines",&count,1,64);
-    if(ImGui::Button("Plant grove"))
+    if(!stream.running && ImGui::Button("Plant grove"))
     {
         auto at=grid?selected->GetComponent<TransformComponent>()->GetPosition():center;
         place(Grove(seed,std::clamp(count,1,64),grid?&mesh->terrainGrid:nullptr),at);
@@ -182,10 +260,22 @@ void Draw(Scene& scene)
 }
 void Smoke(Scene& scene)
 {
+    // Exercise slot reuse away from the render camera, with no extra scene draws afterwards.
+    WindowState test;
+    test.amplitude=1;
+    const size_t initial=scene.GetObjects().size();
+    bool recycled=true;
+    for(int i=0;i<3;++i) recycled=test.Fill(scene,-2,-6) && recycled;
+    recycled=test.Fill(scene,-1,-6) && recycled && scene.GetObjects().size()==initial+9;
+    for(auto& cell:test.cells)
+    {
+        if(cell.life.expired() || cell.x < -2 || cell.x > 0) recycled=false;
+        if(!cell.life.expired()) scene.RemoveGameObject(cell.object);
+    }
     XMFLOAT3 origin{0,-.3f,64};
     auto tile=Tile(origin,6,23);
     auto* ground=Assets::Place(scene,tile,origin);
-    bool ok=ground && Brush(*ground,0,0,5,.5f,1);
+    bool ok=recycled && ground && Brush(*ground,0,0,5,.5f,1);
     if(ok)
     {
         auto* mesh=ground->GetComponent<ModelComponent>()->GetMesh();
@@ -194,6 +284,6 @@ void Smoke(Scene& scene)
             Assets::Place(scene,Plane(true,3,2,0),{3,.02f,-9}) &&
             Assets::Place(scene,Plane(false,1,1,1),{0,.03f,-50});
     }
-    std::ofstream(ok?"smoke-world.txt":"smoke-errors.txt",std::ios::app)<<"Terrain, brush, grove, water: "<<ok<<std::endl;
+    std::ofstream(ok?"smoke-world.txt":"smoke-errors.txt",std::ios::app)<<"Rolling cells, terrain, brush, grove, water: "<<ok<<std::endl;
 }
 }

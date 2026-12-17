@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.3 / v0.4 DX11 candidate)
+# VanaheimEngine Windows test instructions (v0.5 / v0.6 DX11 candidate)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,22 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 12 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## v0.5 asset workshop
+
+1. Open ContentBrowser > Workshop and drag Marker.prefab, Marker.gltf or Wedge.obj onto Viewport. Objects appear six metres along the camera direction. The inspector selects the first part. Use the coloured handles to position it.
+2. Open Lighting > Asset sources. Expand the source for dependencies. Editing a source or an external dependency triggers a reload about once per second while watching. The CPU importer runs asynchronously, with texture decode and GPU creation on the main thread. The queue accepts one job. Reload replaces source material values and geometry but retains object transforms. Drop the source again if the number of primitives changes. A failed multi-part GPU reload can update earlier parts.
+3. For a single-part source, edit the surface and click Save surface prefab under Asset sources. This creates a sibling .prefab with the model filename and numeric surface properties, without replacing an existing file. Refresh the browser. The prefab does not store texture overrides or transforms. Saving a scene bakes the meshes and surfaces, ending live source tracking when reopened. Texture references remain external.
+4. In Textures, drag an image onto a Surface > Texture slots button. Albedo uses sRGB. Roughness is green and metallic blue. Right-click a PNG, BMP or JPG and choose Bake BC3 DDS to generate a separate mipmapped texture. Use multiples of four up to 4096 pixels per side. The browser caches image previews for small files among its first 48 entries. Meshes use icons.
+5. The static importer uses cgltf 1.15 (MIT, licence in Libs/cgltf/cgltf.h). Use trusted local assets inside Game/Assets. Supported inputs include triangle glTF/GLB with ordinary, non-sparse accessors, external UV0 images and uncompressed geometry. Use external textures even for GLB. No animations, skins, morph playback, Draco or material extensions. OBJ supports polygon fans, relative references and UVs, without MTL. Use lowercase file extensions. Each source file is limited to 32 MiB.
+
+## v0.6 landscape
+
+- Use File > New for an empty scene. In Lighting > Landscape, choose a 32 m cell, elevation, relief and seed. Frame cell positions the camera above the chosen cell. Add winter bank creates a tile and instanced pines. Add 32 m tile creates bare terrain. Match adjacent seeds and relief for continuous heights.
+- Select a tile and set the local X/Z brush centre, radius and step. Raise or lower the ground, or paint snow, soil, needles and stone vertex colours. Tile borders are independently editable. Geometry edits have no undo. Save a copy first. Plant grove samples the grid at placement time, before rotating or scaling the tile. Plant after sculpting. Groves use a simplified silhouette past 65 m.
+- Stream 3 x 3 recycles nine camera-centred tile slots, generating at most one incoming tile per row per frame. Use Freeze tiles before editing. This is procedural streaming, with no disk paging. Saving stores the currently loaded cells.
+- Water creates an animated reflective plane. Mark adds a flat patch for surface detail. Use the Inspector to adjust their height and transform. Marks do not project onto slopes. Lighting > Weather sets cloud, sun and fog values. Performance counts culled groups in the last camera view.
+- The smoke job adds test geometry on frame 2, checks terrain edits, slot reuse, asset import, texture baking and mesh replacement, and requires at least one culled group. Water animation is frozen for repeatability. The normal startup scene excludes test objects.
 
 ## Vanir v0.3
 

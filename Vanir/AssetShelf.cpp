@@ -1,6 +1,9 @@
 #include "VanirPCH.h"
 #include "AssetShelf.h"
 #include "StaticAsset.h"
+#include "Texture.h"
+#include "Material_Basic.h"
+#include <iomanip>
 #include "Scene.h"
 #include "Vanir.h"
 #include <future>
@@ -110,18 +113,44 @@ void Tick(Scene& scene)
         }
 }
 
+static void WritePrefab(const Instance& entry)
+{
+    if(!entry.Valid() || entry.objects.size()!=1 || entry.path.extension()==".prefab") return;
+    auto* model=entry.objects[0]->GetComponent<ModelComponent>();
+    auto* surface=model?dynamic_cast<Material_Basic*>(model->GetMaterial()):nullptr;
+    if(!surface) return;
+    const auto& s=surface->GetSurface();
+    std::ostringstream data;
+    data<<"source: "<<std::quoted(entry.path.filename().string())<<"\nroughness: "<<s.roughness
+        <<"\nmetallic: "<<s.metallic<<"\nweathering: "<<s.weathering<<"\nemission: "<<s.emission
+        <<"\nopacity: "<<s.opacity<<"\n";
+    auto out=entry.path;
+    out.replace_extension(".prefab");
+    HANDLE file=CreateFileW(out.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(file==INVALID_HANDLE_VALUE){status="Cannot create prefab. Check name and permissions.";return;}
+    std::string bytes=data.str();
+    DWORD written=0;
+    bool ok=WriteFile(file,bytes.data(),static_cast<DWORD>(bytes.size()),&written,nullptr) && written==bytes.size();
+    CloseHandle(file);
+    if(!ok) DeleteFileW(out.c_str());
+    status=ok?"Prefab saved. Refresh Content Browser.":"Could not save prefab";
+}
+
 void Draw()
 {
     ImGui::TextWrapped("%s",status.c_str());
     ImGui::Checkbox("Watch source files",&watch);
+    if(ImGui::Button("Place sample marker")) Drop("../Game/Assets/Workshop/Marker.prefab");
     int id=0;
     for(auto& entry:instances)
     {
         ImGui::PushID(++id);
         if(ImGui::SmallButton("Reload")) Start(entry);
         ImGui::SameLine();
-        if(ImGui::TreeNode(entry.path.filename().string().c_str()))
+        if(ImGui::TreeNode("##source","%s",entry.path.filename().string().c_str()))
         {
+            if(entry.objects.size()==1 && entry.path.extension()!=".prefab" && ImGui::Button("Save surface prefab"))
+                WritePrefab(entry);
             for(auto& file:entry.files) ImGui::TextWrapped("%s",file.generic_string().c_str());
             ImGui::TreePop();
         }
@@ -133,6 +162,15 @@ void Smoke(Scene& scene)
 {
     try
     {
+        const std::string sample="../Game/Assets/Textures/BenchmarkSteelBase.bmp";
+        auto srgb=Texture::Acquire(sample,Texture::ColorSpace::SRGB);
+        auto linear=Texture::Acquire(sample,Texture::ColorSpace::Linear);
+        if(!srgb || !linear || srgb==linear || srgb!=Texture::Acquire(sample,Texture::ColorSpace::SRGB))
+            throw std::runtime_error("PBR cache identity");
+        const auto target=L"smoke-bake-"+std::to_wstring(GetTickCount64())+L".dds";
+        if(FAILED(Texture::BakeDDS(L"../Game/Assets/Textures/BenchmarkSteelBase.bmp",target)))
+            throw std::runtime_error("BC3 mip chain");
+        DeleteFileW(target.c_str());
         auto gltf=Assets::Decode("../Game/Assets/Workshop/Marker.prefab");
         auto obj=Assets::Decode("../Game/Assets/Workshop/Wedge.obj");
         if(gltf.parts.size()!=1 || obj.parts.size()!=1 || obj.parts.front().indices.size()!=24)
@@ -140,7 +178,7 @@ void Smoke(Scene& scene)
         auto* placed=Assets::Place(scene,gltf.parts.front(),{1.95f,0,-13.f});
         if(!placed || !Assets::Replace(*placed,obj.parts.front()) || !Assets::Replace(*placed,gltf.parts.front()))
             throw std::runtime_error("GPU upload");
-        std::ofstream("smoke-import.txt")<<"glTF prefab, OBJ, GPU replace: pass"<<std::endl;
+        std::ofstream("smoke-import.txt")<<"PBR cache, BC3 mip chain, glTF prefab, OBJ, GPU replace: pass"<<std::endl;
     }
     catch(const std::exception& e){std::ofstream("smoke-errors.txt",std::ios::app)<<e.what()<<std::endl;}
 }

@@ -119,7 +119,7 @@ void InspectorUI::DrawComponents()
                     {
                         auto path=std::filesystem::path("../Game/Assets")/static_cast<const wchar_t*>(payload->Data);
                         auto ext=path.extension();
-                        if(ext==".png" || ext==".jpg" || ext==".tga" || ext==".dds") source=path.generic_string();
+                        if(ext==".bmp" || ext==".png" || ext==".jpg" || ext==".tga" || ext==".dds") source=path.generic_string();
                     }
                     ImGui::EndDragDropTarget();
                 }

@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <filesystem>
+#include <map>
 
 Texture::Texture(const std::string& filePath)
 		: Texture(filePath, false)
@@ -67,6 +69,59 @@ void Texture::Initialize(const std::string& filePath)
 	LOG_HRESULT(hr, "Texture::Initialize", __FILE__, std::to_string(__LINE__));
 
 	DELETE_POINTER(pImage);
+}
+
+// Only called from the graphics thread. Weak entries cannot outlive scene ownership.
+std::shared_ptr<Texture> Texture::Acquire(const std::string& path,ColorSpace space)
+{
+    if(path.empty()) return {};
+    namespace fs=std::filesystem;
+    struct Entry { fs::file_time_type stamp{}; std::weak_ptr<Texture> image; };
+    static std::map<std::pair<std::string,ColorSpace>,Entry> cache;
+    std::error_code ec;
+    auto file=fs::canonical(path,ec);
+    if(ec) return {};
+    auto stamp=fs::last_write_time(file,ec);
+    if(ec) return {};
+    if(cache.size()>256)
+    {
+        for(auto it=cache.begin();it!=cache.end();)
+        {
+            if(it->second.image.expired()) it=cache.erase(it);
+            else ++it;
+        }
+    }
+    auto& entry=cache[std::make_pair(file.generic_string(),space)];
+    if(entry.stamp==stamp)
+    {
+        if(auto image=entry.image.lock()) return image;
+    }
+    auto texture=std::make_shared<Texture>(path,false,space);
+    if(!texture->GetShaderResourceView()) return {};
+    entry={stamp,texture};
+    return texture;
+}
+
+// Authored images remain untouched. Publish a complete mip chain only after
+// compression succeeds, and never replace an existing user file.
+HRESULT Texture::BakeDDS(const std::wstring& input,const std::wstring& output)
+{
+    using namespace DirectX;
+    ScratchImage source,mips,packed;
+    TexMetadata metadata{};
+    HRESULT hr=LoadFromWICFile(input.c_str(),WIC_FLAGS_NONE,&metadata,source);
+    if(FAILED(hr)) return hr;
+    if(metadata.width%4 || metadata.height%4 || metadata.width>4096 || metadata.height>4096) return E_INVALIDARG;
+    hr=GenerateMipMaps(*source.GetImage(0,0,0),TEX_FILTER_DEFAULT,0,mips);
+    if(FAILED(hr)) return hr;
+    hr=Compress(mips.GetImages(),mips.GetImageCount(),mips.GetMetadata(),
+                DXGI_FORMAT_BC3_UNORM,TEX_COMPRESS_DEFAULT,.5f,packed);
+    if(FAILED(hr)) return hr;
+    const auto temp=output+L".tmp-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64());
+    hr=SaveToDDSFile(packed.GetImages(),packed.GetImageCount(),packed.GetMetadata(),DDS_FLAGS_NONE,temp.c_str());
+    if(SUCCEEDED(hr) && !MoveFileW(temp.c_str(),output.c_str())) hr=HRESULT_FROM_WIN32(GetLastError());
+    if(FAILED(hr)) DeleteFileW(temp.c_str());
+    return hr;
 }
 
 void Texture::onNotify(ObserverEvent event)

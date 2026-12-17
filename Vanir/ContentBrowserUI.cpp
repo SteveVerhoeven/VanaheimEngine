@@ -1,5 +1,6 @@
 #include "VanirPCH.h"
 #include "ContentBrowserUI.h"
+#include <Texture.h>
 
 static const std::filesystem::path s_GameAssetPath{ "../Game/Assets" };
 
@@ -55,6 +56,7 @@ void ContentBrowserUI::ShowWindow()
 	ImGuiWindowFlags window_flags = ImGuiWindowFlags_None;
 	BeginWindowBase(window_flags);
 	if (ImGui::SmallButton("Refresh")) m_UIChanged=true;
+    if(m_CurrentDirectory!=s_GameAssetPath) { ImGui::SameLine(); DrawBackButton(); }
     Draw();
 	EndWindowBase();
 }
@@ -67,7 +69,11 @@ void ContentBrowserUI::Draw()
 	const ImVec2 windowSize = pWindow->Size;
 
 	ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV;
-	if (ImGui::BeginTable("Main", 2, flags))
+	if(windowSize.x<390)
+    {
+        DrawFoldersAndFiles(0);
+    }
+    else if (ImGui::BeginTable("Main", 2, flags))
 	{
 		ImGui::TableSetupColumn("Folder tree", ImGuiTableColumnFlags_NoClip, windowSize.x * 0.2f);
 		ImGui::TableSetupColumn("Folder and files", ImGuiTableColumnFlags_NoClip, windowSize.x * 0.8f);
@@ -133,7 +139,7 @@ void ContentBrowserUI::RefreshCache()
 		file.IsDirectory = entry.is_directory();
 		file.Icon = ChooseWhichIcon(entry);
         auto ext=file.Path.extension();
-        if (!file.IsDirectory && (ext==".png" || ext==".jpg" || ext==".dds" || ext==".tga") &&
+        if (!file.IsDirectory && (ext==".bmp" || ext==".png" || ext==".jpg" || ext==".dds" || ext==".tga") &&
             entry.file_size()<=4*1024*1024 && m_DirectoryCache.size()<48)
         {
             auto* image=Locator::GetResourceManagerService()->LoadTexture(file.Path.string(),true);
@@ -163,7 +169,7 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
 
 	float cellSize = thumbnailSize + padding;
 	float panelWidth = ImGui::GetContentRegionAvail().x;
-	int columnCount = (int)(panelWidth / cellSize);
+	int columnCount = (int)(panelWidth / (cellSize+6.f));
 	if (columnCount < 1) columnCount = 1;
 
 	if (ImGui::BeginTable("FoldersAndFiles", columnCount, ImGuiTableFlags_NoBordersInBody))
@@ -176,6 +182,7 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{ 0,0,0,0 });
 			ImGui::ImageButton((ImTextureID)file.Icon->GetShaderResourceView(), { thumbnailSize, thumbnailSize });
 			ImGui::PopStyleColor();
+            const bool navigate=ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
 
 			// Drag & Drop
 			if (ImGui::BeginDragDropSource())
@@ -189,7 +196,15 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
 			// Context Menu
 			if (ImGui::BeginPopupContextItem())
 			{
-				if (ImGui::MenuItem("Delete"))
+				auto extension=file.Path.extension();
+                if(!file.IsDirectory && (extension==".png" || extension==".bmp" || extension==".jpg") &&
+                   ImGui::MenuItem("Bake BC3 DDS"))
+                {
+                    if(FAILED(Texture::BakeDDS(file.Path.wstring(),file.Path.wstring()+L".dds")))
+                        MessageBoxA(nullptr,"DDS already exists or dimensions must be multiples of four up to 4096.","Texture bake",MB_OK);
+                    else m_UIChanged=true;
+                }
+                if (ImGui::MenuItem("Delete"))
 				{
 					std::filesystem::remove_all(file.Path);
 					m_UIChanged = true;
@@ -198,7 +213,7 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
 			}
 
 			// Navigation
-			if (ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+			if (navigate)
 			{
 				if (file.IsDirectory)
 				{
@@ -260,7 +275,8 @@ void ContentBrowserUI::RecursivelyDisplayDirectoryNode(DirectoryNode& parentNode
 
 void ContentBrowserUI::DrawSliders(float& padding, float& thumbnailSize, const float rowHeight)
 {
-	ImGui::SetCursorPosY(rowHeight);
+	(void)rowHeight;
+    if (!ImGui::CollapsingHeader("Icon size")) return;
 	ImGui::SliderFloat("Thumbnail Size", &thumbnailSize, 48, 70);
 	ImGui::SliderFloat("Padding", &padding, 16, 32);
 }
