@@ -28,8 +28,7 @@ bool InspectorUI::CanRemove(CameraComponent* camera) const
 InspectorUI::Pose InspectorUI::CurrentPose() const
 {
     auto* t = m_pGameObject->GetComponent<TransformComponent>();
-    const auto r = t->GetRotation(false);
-    return { t->GetPosition(), { r.x, r.y, r.z }, t->GetScale() };
+    return { t->GetPosition(), t->GetLocalRotationRadians(), t->GetScale() };
 }
 
 void InspectorUI::RecordTransform()
@@ -50,7 +49,7 @@ void InspectorUI::Restore(bool redo)
     to.push_back(CurrentPose());
     auto* t = m_pGameObject->GetComponent<TransformComponent>();
     t->Translate(from.back().position);
-    t->Rotate(from.back().angles);
+    t->SetLocalRotation(from.back().angles);
     t->Scale(from.back().scale);
     from.pop_back();
 }

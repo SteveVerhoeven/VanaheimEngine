@@ -21,6 +21,8 @@ class InspectorUI final : public UI, public Subject
 		void ShowWindow() override;
 		
 		void RecordTransform();
+        bool CanRestore(bool redo) const { return !(redo ? m_redo : m_undo).empty(); }
+        void Restore(bool redo);
         void SetHighlightedGameObject(GameObject* pGameObject);
 		GameObject* GetHighlightedCameraGameobject() const { return m_pGameObject; }
 
@@ -28,11 +30,11 @@ class InspectorUI final : public UI, public Subject
 	
 	private:
 		GameObject* m_pGameObject;
-        struct Pose { DirectX::XMFLOAT3 position, angles, scale; };
+        struct Pose { DirectX::XMFLOAT3 position; DirectX::XMFLOAT4 angles; DirectX::XMFLOAT3 scale; };
         std::vector<Pose> m_undo, m_redo;
         ImGuiID m_editID = 0;
         Pose CurrentPose() const;
-        void Restore(bool redo);
+        
 		
 		bool CanRemove(void*) const { return false; }
         bool CanRemove(CameraComponent*) const;

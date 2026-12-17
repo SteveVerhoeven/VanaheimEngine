@@ -4,6 +4,7 @@
 #include "SceneSerializer.h"
 #include "Graphics.h"
 #include "Scene.h"
+#include "Vanir.h"
 #include "CreateNewSceneCommand.h"
 #include "SaveSceneCommand.h"
 #include "OpenSceneCommand.h"
@@ -133,23 +134,10 @@ void MenubarUI::EditMenu()
 {
     if (ImGui::BeginMenu("Edit"))
     {
-        if (ImGui::BeginMenu("Window size"))
-        {
-            //Graphics* pGraphics{ Locator::GetGraphicsService() };
-            if (ImGui::MenuItem("1920x1080"))
-            {
-                //pGraphics->SetWindowDimensions(1920, 1080);
-                //pGraphics->ResizeWindow({ 1920, 1080 });
-                ImGui::CloseCurrentPopup();
-            }
-            if (ImGui::MenuItem("2560x1080"))
-            {
-                //pGraphics->SetWindowDimensions(2560, 1080);
-                //pGraphics->ResizeWindow({ 2560, 1080 });
-                ImGui::CloseCurrentPopup();
-            }
-            ImGui::EndMenu();
-        }
+        auto* inspector = Locator::GetEditorService()->GetUI<InspectorUI>();
+        if (ImGui::MenuItem("Undo transform", nullptr, false, inspector->CanRestore(false))) inspector->Restore(false);
+        if (ImGui::MenuItem("Redo transform", nullptr, false, inspector->CanRestore(true))) inspector->Restore(true);
+        ImGui::Separator();
         if (ImGui::MenuItem("Fullscreen"))
         {
             Graphics* pGraphics{ Locator::GetGraphicsService() };
@@ -168,31 +156,13 @@ void MenubarUI::WindowMenu()
 {
     if (ImGui::BeginMenu("Window"))
     {
-        //// Open or Close UI windows
-        //// Viewport
-        //ViewportUI* pViewport{ GetUI<ViewportUI>() };
-        //ImGui::Checkbox("Viewport", pViewport->CanRenderUI());
-
-        //// Inspector
-        //InspectorUI* pInspector{ GetUI<InspectorUI>() };
-        //ImGui::Checkbox("Inspector", pInspector->CanRenderUI());
-
-        //// Console
-        //ConsoleUI* pConsole{ GetUI<ConsoleUI>() };
-        //ImGui::Checkbox("Console", pConsole->CanRenderUI());
-
-        //// Scene hierarchy
-        //HierarchyUI* pHierarchy{ GetUI<HierarchyUI>() };
-        //ImGui::Checkbox("Hierarchy", pHierarchy->CanRenderUI());
-
-        //// Camera Viewport
-        //CameraViewportUI* pCameraViewportUI{ GetUI<CameraViewportUI>() };
-        //ImGui::Checkbox("Camera viewport", pCameraViewportUI->CanRenderUI());
-
-        //// Content Browser
-        //ContentBrowserUI* pContentBrowserUI{ GetUI<ContentBrowserUI>() };
-        //ImGui::Checkbox("Content browser", pContentBrowserUI->CanRenderUI());
-
+        auto* editor = Locator::GetEditorService();
+        ImGui::MenuItem("Viewport", nullptr, editor->GetUI<ViewportUI>()->CanRenderUI());
+        ImGui::MenuItem("Inspector", nullptr, editor->GetUI<InspectorUI>()->CanRenderUI());
+        ImGui::MenuItem("Console", nullptr, editor->GetUI<ConsoleUI>()->CanRenderUI());
+        ImGui::MenuItem("Hierarchy", nullptr, editor->GetUI<HierarchyUI>()->CanRenderUI());
+        ImGui::MenuItem("Camera preview", nullptr, editor->GetUI<CameraViewportUI>()->CanRenderUI());
+        ImGui::MenuItem("Content browser", nullptr, editor->GetUI<ContentBrowserUI>()->CanRenderUI());
         ImGui::EndMenu();
     }
 }
@@ -202,13 +172,7 @@ void MenubarUI::ToolMenu()
     {
         if (ImGui::MenuItem("Close scene"))
         {
-            Scene* pScene = Locator::GetSceneManagerService()->GetActiveGameScene();
-
-            std::vector<GameObject*> pGameObjects{ pScene->GetObjects() };
-
-            const size_t objectCount{ pGameObjects.size() };
-            for (size_t i{}; i < objectCount; ++i)
-                pGameObjects[i]->SetRemoveFlag();
+            m_pCreateNewSceneCommand->Execute();
 
             ImGui::CloseCurrentPopup();
         }

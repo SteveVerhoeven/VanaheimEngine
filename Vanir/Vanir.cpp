@@ -6,6 +6,7 @@
 #include <NoiseGenerator.h>
 
 #include <Timer.h>
+#include <fstream>
 
 // ImGui
 #include "backends\imgui_impl_dx11.h"
@@ -99,7 +100,7 @@ void Vanir::PostInitialize()
     CreateNewSceneCommand* pCreateNewSceneCommand = new CreateNewSceneCommand(pHierarchyUI, pInspectorUI);
     SaveSceneCommand* pSaveSceneCommand = new SaveSceneCommand();
     OpenSceneCommand* pOpenSceneCommand = new OpenSceneCommand();
-    m_pMenubarUI->SetCNSC(pCreateNewSceneCommand);
+    m_pMenubarUI->SetSceneCommands(pCreateNewSceneCommand, pSaveSceneCommand, pOpenSceneCommand);
 
     // Create editor shortcuts
     InputManager* pInputManager{ Locator::GetInputManagerService() };
@@ -143,10 +144,52 @@ bool Vanir::PreSideCamRender()
 
     return true;
 }
+namespace
+{
+    // Use a detached object so the test cannot change the benchmark scene.
+    bool CheckTransformHistory(InspectorUI& inspector)
+    {
+        GameObject object("History probe");
+        auto* t = object.GetComponent<TransformComponent>();
+        inspector.SetHighlightedGameObject(&object);
+        t->Translate(1.f,2.f,3.f);
+        t->Rotate(15.f,20.f,35.f);
+        const auto rotation = t->GetLocalRotationRadians();
+        inspector.RecordTransform();
+        t->Translate(5.f,6.f,7.f);
+        t->Scale(2.f,3.f,4.f);
+        t->Rotate(0.f,0.f,0.f);
+        inspector.Restore(false);
+        bool valid = t->GetPosition().x==1 && t->GetScale().z==1 &&
+                     t->GetLocalRotationRadians().y==rotation.y && inspector.CanRestore(true);
+        inspector.Restore(true);
+        valid = valid && t->GetPosition().y==6 && t->GetScale().z==4 && !inspector.CanRestore(true);
+        inspector.Restore(false);
+        inspector.RecordTransform();
+        valid = valid && !inspector.CanRestore(true);
+        inspector.SetHighlightedGameObject(nullptr);
+        object.AddComponent(new CameraComponent());
+        object.RemoveComponent<CameraComponent>();
+        return valid && !inspector.CanRestore(false) && !object.HasComponent<CameraComponent>() &&
+               object.GetComponent<TransformComponent>()==t;
+    }
+}
+
 void Vanir::Render()
 {
+    if (ImGui::GetFrameCount()==2 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
+    {
+        const bool passed = CheckTransformHistory(*GetUI<InspectorUI>());
+        std::ofstream(passed ? "smoke-history.txt" : "smoke-errors.txt",std::ios::app)
+            << "Transform history and camera removal: " << (passed ? "pass" : "failure") << std::endl;
+    }
     for (UI* pUI : m_pUIs)
         pUI->ShowWindow();
+    if (m_focusViewport && ImGui::FindWindowByName("Viewport"))
+    {
+        ImGui::SetWindowFocus("Viewport");
+        m_focusViewport = false;
+    }
 
     auto* scene = Locator::GetSceneManagerService()->GetActiveGameScene();
     if (ImGui::Begin("Lighting") && scene)
@@ -363,6 +406,7 @@ void Vanir::InitDockSpace(const bool drawCustomTitleBar)
             ImGui::DockBuilderDockWindow("Performance",bottom);
             ImGui::DockBuilderDockWindow("Console",bottom);
             ImGui::DockBuilderFinish(dockspace_id);
+            m_focusViewport = true;
         }
         ImGui::DockSpace(dockspace_id, ImVec2(0.0f, 0.0f));
     }

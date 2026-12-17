@@ -25,7 +25,8 @@ class TransformComponent final : public Component
 
 		const DirectX::XMFLOAT3& GetPosition() const { return m_Position; }
 		const DirectX::XMFLOAT3& GetWorldPosition() const { return m_WorldPosition; }
-		const DirectX::XMFLOAT4 GetRotation(const bool getWorldRotation) const;
+		const DirectX::XMFLOAT4& GetLocalRotationRadians() const { return m_Rotation; }
+        const DirectX::XMFLOAT4 GetRotation(const bool getWorldRotation) const;
 		const DirectX::XMFLOAT4& GetWorldRotation() const { return m_WorldRotation; }
 		const DirectX::XMFLOAT3& GetScale() const { return m_Scale; }
 		const DirectX::XMFLOAT3& GetWorldScale() const { return m_WorldScale; }		 					   

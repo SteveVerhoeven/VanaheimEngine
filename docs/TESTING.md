@@ -13,6 +13,8 @@ Do not enable that environment variable for normal play.
 
 ## Vanir v0.3
 
+- New layouts focus the scene viewport. The camera tab falls back to the scene when no preview camera is selected. Window reopens closed panels. File shares New, Open and Save As commands with keyboard shortcuts.
+- Smoke checks undo, redo, branching, selection reset and camera component removal on a temporary object. See smoke-history.txt. This exercises the underlying commands without simulating mouse input.
 - Filter the hierarchy, select an object and drag a colored axis endpoint in the viewport. A click on empty hierarchy space deselects. Rotation and scale use Inspector fields.
 - Undo transform and Redo store up to 64 poses for the current selection. One continuous mouse drag is one edit. Selecting another object clears history. Material edits, component changes and deletion are outside this stack.
 - Select a camera for preview. Check that a 60-degree FOV remains 60 after save and reload. The editor keeps its own navigation camera when switching scenes. Check diagonal WASD movement and mouse rotation while holding RMB.

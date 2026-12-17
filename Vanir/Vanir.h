@@ -34,7 +34,8 @@ class Vanir final : public Application
 	protected:
 
 	private:
-		bool m_EngineFullScreen;
+		bool m_focusViewport = false;
+        bool m_EngineFullScreen;
 		TitlebarUI* m_pTitlebarUI;
 		MenubarUI* m_pMenubarUI;
 		Window* m_pWindow;

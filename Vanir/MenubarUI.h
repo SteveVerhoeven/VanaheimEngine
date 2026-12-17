@@ -26,7 +26,12 @@ class MenubarUI final : public UI
 		void MenuButtons();
 		void EndMenuBar();
 
-		void SetCNSC(CreateNewSceneCommand* pCreateNewSceneCommand) { m_pCreateNewSceneCommand = pCreateNewSceneCommand; }
+		void SetSceneCommands(CreateNewSceneCommand* create, SaveSceneCommand* save, OpenSceneCommand* open)
+        {
+            m_pCreateNewSceneCommand = create;
+            m_pSaveSceneCommand = save;
+            m_pOpenSceneCommand = open;
+        }
 
 	protected:
 
