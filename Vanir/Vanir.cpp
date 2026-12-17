@@ -344,11 +344,12 @@ void Vanir::InitializeImGui(Window* pWindow, Graphics* pGraphics)
     if (!ImGui_ImplDX11_Init(pGraphics->GetDevice(), pGraphics->GetDeviceContext()))
         LOG(ErrorLevel::LOG_ERROR, "UIManager::UIManager >> ImGui_ImplDX11_Init << failed");
 
-    // Setup Dear ImGui style
-    io.Fonts->AddFontFromFileTTF("../VanaheimEngine/Resources/Fonts/Roboto/Roboto-Bold.ttf", 15.f);
-    io.FontDefault = io.Fonts->AddFontFromFileTTF("../VanaheimEngine/Resources/Fonts/Roboto/Roboto-Regular.ttf", 15.f);
+    const float dpi=(std::max)(1.f,(std::min)(2.f,ImGui_ImplWin32_GetDpiScaleForHwnd(pWindow->GetWindowHandle())));
+    io.Fonts->AddFontFromFileTTF("../VanaheimEngine/Resources/Fonts/Roboto/Roboto-Bold.ttf", 15.f*dpi);
+    io.FontDefault = io.Fonts->AddFontFromFileTTF("../VanaheimEngine/Resources/Fonts/Roboto/Roboto-Regular.ttf", 15.f*dpi);
     ImGui::StyleColorsDark();
     SetThemeColors();
+    ImGui::GetStyle().ScaleAllSizes(dpi);
 
     // When viewports are enabled we tweak WindowRounding/WindowBg so platform windows can look identical to regular ones.
     ImGuiStyle& style = ImGui::GetStyle();
@@ -430,6 +431,8 @@ void Vanir::InitDockSpace(const bool drawCustomTitleBar)
     if (io.ConfigFlags & ImGuiConfigFlags_DockingEnable)
     {
         ImGuiID dockspace_id = ImGui::GetID("MyDockSpace");
+        if(ImGui::GetIO().KeyCtrl && ImGui::GetIO().KeyShift && ImGui::IsKeyPressed(ImGuiKey_L,false))
+            ImGui::DockBuilderRemoveNode(dockspace_id);
         if (!ImGui::DockBuilderGetNode(dockspace_id))
         {
             const auto room = ImGui::GetContentRegionAvail();

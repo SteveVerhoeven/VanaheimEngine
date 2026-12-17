@@ -1,6 +1,7 @@
 #include "VanirPCH.h"
 #include "ContentBrowserUI.h"
 #include <Texture.h>
+#include "Glyph.h"
 
 static const std::filesystem::path s_GameAssetPath{ "../Game/Assets" };
 
@@ -184,7 +185,13 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
 			ImGui::PushID(file.FileName.c_str());
 
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{ 0,0,0,0 });
-			ImGui::ImageButton((ImTextureID)file.Icon->GetShaderResourceView(), { iconSize, iconSize });
+			if(file.Icon==m_pDirectoryIcon || file.Icon==m_pSceneIcon || file.Icon==m_pFileIcon || file.Icon==m_pMeshIcon){
+                ImGui::InvisibleButton("asset",{iconSize+10,iconSize+6});
+                auto a=ImGui::GetItemRectMin();
+                if(ImGui::IsItemHovered()) ImGui::GetWindowDrawList()->AddRectFilled(a,ImGui::GetItemRectMax(),IM_COL32(50,76,108,255),4);
+                Glyph::Draw(ImGui::GetWindowDrawList(),{a.x+5,a.y+3},iconSize,file.IsDirectory?Glyph::Folder:
+                    file.Icon==m_pMeshIcon?Glyph::Cube:file.Icon==m_pSceneIcon?Glyph::SceneFile:Glyph::Document);
+            }else ImGui::ImageButton((ImTextureID)file.Icon->GetShaderResourceView(),{iconSize,iconSize});
 			ImGui::PopStyleColor();
             const bool navigate=ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
 

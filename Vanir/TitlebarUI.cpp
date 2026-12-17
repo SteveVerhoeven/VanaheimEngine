@@ -1,5 +1,6 @@
 #include "VanirPCH.h"
 #include "TitlebarUI.h"
+#include "Glyph.h"
 
 #include "MenubarUI.h"
 #include "Window.h"
@@ -17,12 +18,7 @@ TitlebarUI::~TitlebarUI()
 
 void TitlebarUI::Initialize(const Vanir& /*vEditor*/)
 {
-    ResourceManager* pResourceManager{ Locator::GetResourceManagerService() };
 
-    m_pLogoIcon = pResourceManager->LoadTexture("Resources/Icon/VanaheimSceneIcon.png", true);
-    m_pMinIcon = pResourceManager->LoadTexture("Resources/Icon/MinimizeIcon.png", true);
-    m_pMaxIcon = pResourceManager->LoadTexture("Resources/Icon/MaximizeIcon.png", true);
-    m_pCloseIcon = pResourceManager->LoadTexture("Resources/Icon/CloseIcon.png", true);
 }
 void TitlebarUI::Update()
 {}
@@ -93,13 +89,7 @@ void TitlebarUI::Render(const bool drawCustomTitleBar, float& outTitlebarHeight,
 
 void TitlebarUI::Logo(const ImVec2& windowPadding, const float& titlebarVerticalOffset)
 {
-    const int logoWidth = 64;// m_LogoTex->GetWidth();
-    const int logoHeight = 64;// m_LogoTex->GetHeight();
-    const ImVec2 logoOffset(7.5f + windowPadding.x, windowPadding.y + titlebarVerticalOffset);
-    const ImVec2 logoRectStart = { ImGui::GetItemRectMin().x + logoOffset.x, ImGui::GetItemRectMin().y + logoOffset.y };
-    const ImVec2 logoRectMax = { logoRectStart.x + logoWidth, logoRectStart.y + logoHeight };
-    auto* fgDrawList = ImGui::GetForegroundDrawList();
-    fgDrawList->AddImage(m_pLogoIcon->GetShaderResourceView(), logoRectStart, logoRectMax);
+    Glyph::Draw(ImGui::GetForegroundDrawList(),{ImGui::GetWindowPos().x+windowPadding.x+9,ImGui::GetWindowPos().y+titlebarVerticalOffset+5},44,Glyph::Brand);
 }
 
 void TitlebarUI::MenuBar(const bool drawCustomTitleBar, const float& titlebarVerticalOffset, const ImVec2& windowPadding, MenubarUI* pMenuBarUI)
@@ -128,11 +118,8 @@ void TitlebarUI::Title(const ImVec2& windowPadding)
     ImVec2 currentCursorPos = ImGui::GetCursorPos();
     ImVec2 textSize = ImGui::CalcTextSize("Vanaheim");
     ImGui::SetCursorPos(ImVec2(ImGui::GetWindowWidth() * 0.5f - textSize.x * 0.5f, 2.0f + windowPadding.y + 6.0f));
-    float oldScale = ImGui::GetFont()->Scale;
-    ImGui::GetFont()->Scale *= 2;
-    ImGui::PushFont(ImGui::GetFont());
-    ImGui::Text("%s", "Vanaheim"); // Draw title
-    ImGui::GetFont()->Scale = oldScale;
+    ImGui::PushFont(ImGui::GetIO().Fonts->Fonts[0]);
+    ImGui::TextUnformatted("Vanaheim");
     ImGui::PopFont();
     ImGui::SetCursorPos(currentCursorPos);
 }
@@ -148,7 +135,7 @@ void TitlebarUI::MinimizeButton(const ImVec2& size, const ImVec2& posOffset, con
         }
 
         ImDrawList* pDrawList = ImGui::GetForegroundDrawList();
-        pDrawList->AddImage(m_pMinIcon->GetShaderResourceView(), ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ImVec2(0, 0), ImVec2(1, 1), buttonColorNormal);
+        Glyph::Draw(pDrawList,ImGui::GetItemRectMin(),size.x,Glyph::Minimize,buttonColorNormal);
     }
 }
 void TitlebarUI::MaximizeButton(const ImVec2& size, const ImVec2& posOffset, const ImU32& buttonColorNormal, const bool isMaximized) const
@@ -166,7 +153,7 @@ void TitlebarUI::MaximizeButton(const ImVec2& size, const ImVec2& posOffset, con
         }
 
         ImDrawList* pDrawList = ImGui::GetForegroundDrawList();
-        pDrawList->AddImage(m_pMaxIcon->GetShaderResourceView(), ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ImVec2(0, 0), ImVec2(1, 1), buttonColorNormal);
+        Glyph::Draw(pDrawList,ImGui::GetItemRectMin(),size.x,Glyph::Maximize,buttonColorNormal);
 
     }
 }
@@ -186,6 +173,6 @@ void TitlebarUI::CloseButton(const ImVec2& size, const ImVec2& posOffset, const 
         }
 
         auto* drawList = ImGui::GetForegroundDrawList();
-        drawList->AddImage(m_pCloseIcon->GetShaderResourceView(), ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), ImVec2(0, 0), ImVec2(1, 1), buttonColorNormal);
+        Glyph::Draw(drawList,ImGui::GetItemRectMin(),size.x,Glyph::Close,buttonColorNormal);
     }
 }
