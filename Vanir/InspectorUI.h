@@ -44,6 +44,8 @@ class InspectorUI final : public UI, public Subject
         bool m_reveal=false;
         struct Ref { GameObject* object; std::weak_ptr<int> life; };
         std::vector<Ref> m_others;
+        Ref m_pin{};
+        std::shared_ptr<Texture> m_sphere;
         std::unique_ptr<EditorHistory> m_history;
         
 		

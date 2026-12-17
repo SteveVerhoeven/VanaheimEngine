@@ -1,5 +1,6 @@
 #include "VanaheimPCH.h"
 #include "Texture.h"
+#include "AssetLinks.h"
 
 #include "Window.h"
 #include "Graphics.h"
@@ -72,8 +73,9 @@ void Texture::Initialize(const std::string& filePath)
 }
 
 // Only called from the graphics thread. Weak entries cannot outlive scene ownership.
-std::shared_ptr<Texture> Texture::Acquire(const std::string& path,ColorSpace space)
+std::shared_ptr<Texture> Texture::Acquire(const std::string& requested,ColorSpace space)
 {
+    const auto path=AssetLinks::Resolve(requested);
     if(path.empty()) return {};
     namespace fs=std::filesystem;
     struct Entry { fs::file_time_type stamp{}; std::weak_ptr<Texture> image; };

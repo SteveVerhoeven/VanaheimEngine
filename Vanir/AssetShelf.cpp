@@ -1,5 +1,8 @@
 #include "VanirPCH.h"
 #include "AssetShelf.h"
+#include <AssetLinks.h>
+#include "EditorHistory.h"
+#include <filesystem>
 #include "StaticAsset.h"
 #include "MeshPreview.h"
 #include <Mesh.h>
@@ -78,6 +81,33 @@ static fs::file_time_type Stamp(const fs::path& file)
 {
     std::error_code ec;
     return fs::last_write_time(file,ec);
+}
+
+bool MoveAsset(const fs::path& path,const fs::path& destination)
+{
+    if(pending.valid() || !AssetLinks::Move(path,destination))return false;
+    auto old=AssetLinks::Key(path);
+    auto update=[&](fs::path& value){if(AssetLinks::Key(value)==old)value=destination;};
+    for(auto& entry:instances){
+        update(entry.path);
+        for(size_t i=0;i<entry.files.size();i++){
+            update(entry.files[i]);entry.times[i]=Stamp(entry.files[i]);
+        }
+    }
+    auto* scene=Locator::GetSceneManagerService()->GetActiveGameScene();
+    for(auto* obj:scene->GetObjects()){
+        auto* model=obj->GetComponent<ModelComponent>();
+        auto* surface=model?dynamic_cast<Material_Basic*>(model->GetMaterial()):nullptr;
+        if(!surface)continue;
+        auto s=surface->GetSurface();
+        bool changed=false;
+        for(auto* slot:{&s.baseColor,&s.metallicRoughness,&s.normal})if(!slot->empty() && AssetLinks::Key(*slot)==old){
+            *slot=destination.generic_string();changed=true;
+        }
+        if(changed)surface->LoadPBRTextures(s.baseColor,s.metallicRoughness,s.normal);
+    }
+    Locator::GetEditorService()->GetUI<InspectorUI>()->History().Label("Relink asset");
+    return true;
 }
 
 void Tick(Scene& scene)
@@ -192,6 +222,14 @@ void Smoke(Scene& scene)
         if(FAILED(Texture::BakeDDS(L"../Game/Assets/Textures/BenchmarkSteelBase.bmp",target)))
             throw std::runtime_error("BC3 mip chain");
         DeleteFileW(target.c_str());
+        if(GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0)){
+            fs::create_directories("Recovery");
+            auto tmp=fs::path("../Game/Assets")/("preview-"+std::to_string(GetCurrentProcessId())+".bmp");
+            auto dst=tmp.parent_path()/("moved-"+tmp.filename().string());
+            if(!fs::copy_file(sample,tmp) || !AssetLinks::Move(tmp,dst) || !fs::equivalent(AssetLinks::Resolve(tmp.string()),dst) ||
+               AssetLinks::Move(dst,sample) || !fs::remove(dst))throw std::runtime_error("Asset move and redirect");
+            std::ofstream("smoke-asset-move.txt")<<"Asset move, reference lookup and overwrite guard: pass"<<std::endl;
+        }
         auto binary=std::async(std::launch::async,[]{return Assets::Decode("../Game/Assets/Workshop/Barrier.glb");});
         auto gltf=Assets::Decode("../Game/Assets/Workshop/Marker.prefab");
         auto obj=Assets::Decode("../Game/Assets/Workshop/Wedge.obj");

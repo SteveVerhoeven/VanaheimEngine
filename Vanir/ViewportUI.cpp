@@ -180,7 +180,8 @@ void ViewportUI::ShowWindow()
 	}
 
     if(!ImGui::IsMouseDown(0))m_axis=-1;
-    Navigate(imageOrigin,imageSize);
+    const bool overCube=!graphics->gameView && Orientation(imageOrigin,imageSize);
+    if(!overCube)Navigate(imageOrigin,imageSize);
     if(m_MouseInWindow && ImGui::GetIO().KeyShift && ImGui::IsMouseClicked(0) && !graphics->gameView){
         m_box=true;m_corner=ImGui::GetMousePos();
     }
@@ -200,7 +201,7 @@ void ViewportUI::ShowWindow()
             if(!ImGui::GetIO().KeyCtrl)panel->SetHighlightedGameObject(nullptr);
             for(auto* obj:hits)if(!panel->Selected(obj))panel->Select(obj,true);
         }
-    }else if(!graphics->gameView && !ImGui::GetIO().KeyAlt) DrawHandles(imageOrigin,imageSize,ImGui::GetMousePos(),
+    }else if(!graphics->gameView && !overCube) DrawHandles(imageOrigin,imageSize,ImGui::GetMousePos(),
         m_MouseInWindow && ImGui::IsMouseClicked(0) && !ImGui::IsMouseDown(1),
         ImGui::IsMouseDragging(0,1.f),ImGui::IsMouseDown(0));
     if(ImGui::GetFrameCount()==11 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
@@ -259,6 +260,60 @@ void ViewportUI::ShowWindow()
 	ImGui::PopStyleVar();
 }
  
+bool ViewportUI::Orientation(ImVec2 origin,ImVec2 size)
+{
+    using namespace DirectX;
+    if(size.x<300 || size.y<170 || m_axis>=0 || m_box)return false;
+    auto* eye=Locator::GetSceneManagerService()->GetActiveGameScene()->GetSceneCamera()->GetComponent<TransformComponent>();
+    const float unit=(std::min)(17.f,ImGui::GetFontSize()*.96f);
+    const ImVec2 center{origin.x+size.x-unit*3.3f,origin.y+unit*3.3f};
+    const auto mouse=ImGui::GetMousePos();
+    auto* d=ImGui::GetWindowDrawList();
+    const float x=mouse.x-center.x,y=mouse.y-center.y;
+    bool hover=m_MouseInWindow && x*x+y*y<unit*unit*9;
+    d->AddCircleFilled(center,unit*2.85f,IM_COL32(13,20,30,176),48);
+    auto r=eye->GetRotation(false);
+    // Offset the view slightly so adjacent faces remain selectable on an axis.
+    auto view=XMMatrixTranspose(XMMatrixRotationRollPitchYaw(XMConvertToRadians(r.x+24.f),XMConvertToRadians(r.y+32.f),0));
+    XMFLOAT3 basis[3];
+    for(int i=0;i<3;i++)XMStoreFloat3(&basis[i],view.r[i]);
+    const char* labels[]={"Left","Right","Base","Top","Front","Back"};
+    const ImU32 colors[]={IM_COL32(141,65,68,255),IM_COL32(42,112,86,255),IM_COL32(48,94,153,255)};
+    int target=-1;
+    for(int i=0;i<3;i++){
+        float sign=basis[i].z>0?-1.f:1.f;
+        auto& u=basis[(i+1)%3];auto& v=basis[(i+2)%3];
+        auto project=[&](float a,float b){
+            return ImVec2(center.x+unit*(basis[i].x*sign+u.x*a+v.x*b),center.y-unit*(basis[i].y*sign+u.y*a+v.y*b));
+        };
+        auto mid=project(0,0);
+        float det=u.x*v.y-u.y*v.x;
+        if(std::abs(det)<.01f)continue;
+        float dx=(mouse.x-mid.x)/unit,dy=(mid.y-mouse.y)/unit;
+        bool hot=hover && std::abs((dx*v.y-dy*v.x)/det)<=1 && std::abs((dy*u.x-dx*u.y)/det)<=1;
+        const int face=i*2+(sign>0?1:0);
+        if(hot)target=face;
+        auto a=project(-1,-1),b=project(-1,1),c=project(1,1),e=project(1,-1);
+        d->AddQuadFilled(a,b,c,e,hot?IM_COL32(46,156,244,255):colors[i]);
+        d->AddQuad(a,b,c,e,IM_COL32(211,228,255,190));
+        if(std::abs(det)>.37f)d->AddText({mid.x-4,mid.y-ImGui::GetFontSize()*.5f},IM_COL32_WHITE,i==0?"X":i==1?"Y":"Z");
+    }
+    if(target>=0){
+        ImGui::SetTooltip("%s   Click to align, right-click for opposite",labels[target]);
+        if(ImGui::IsMouseClicked(0)||ImGui::IsMouseClicked(1)){
+            if(ImGui::IsMouseClicked(1))target^=1;
+            const float pitch[]={0,0,-90,90,0,0},yaw[]={90,-90,0,0,0,180};
+            const auto facing=XMMatrixRotationRollPitchYaw(XMConvertToRadians(pitch[target]),XMConvertToRadians(yaw[target]),0);
+            auto focus=XMVectorAdd(XMLoadFloat3(&eye->GetPosition()),XMVectorScale(XMLoadFloat3(&eye->GetForward()),15.f));
+            auto* obj=Locator::GetEditorService()->GetUI<InspectorUI>()->GetHighlightedCameraGameobject();
+            if(obj)focus=obj->GetComponent<TransformComponent>()->WorldNow().r[3];
+            eye->Rotate(pitch[target],yaw[target],0);
+            eye->Translate(XMVectorSubtract(focus,XMVectorScale(facing.r[2],15.f)));
+        }
+    }
+    return hover;
+}
+
 void ViewportUI::Navigate(ImVec2 origin,ImVec2 size)
 {
     using namespace DirectX;
@@ -282,7 +337,7 @@ void ViewportUI::Navigate(ImVec2 origin,ImVec2 size)
                                    XMVectorScale(XMLoadFloat3(&eye->GetUp()),io.MouseDelta.y));
             eye->Translate(XMVectorAdd(position,XMVectorScale(delta,.014f*speed)));
         }
-        if(selected && io.KeyAlt && ImGui::IsMouseDragging(0)){
+        if(selected && io.KeyAlt && ImGui::IsMouseDragging(0) && m_axis<0){
             auto* t=selected->GetComponent<TransformComponent>();
             auto center=XMLoadFloat3(&t->GetWorldPosition());
             if(auto* model=selected->GetComponent<ModelComponent>())if(auto* mesh=model->GetMesh())
@@ -341,6 +396,7 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
         if(ImGui::IsKeyPressed(ImGuiKey_Escape,false)){ inspector->SetHighlightedGameObject(nullptr);return; }
     }
     auto pick=[&](){
+        if(io.KeyAlt)return;
         inspector->Select(Locator::GetGraphicsService()->Pick(
             (mouse.x-origin.x)/size.x,(mouse.y-origin.y)/size.y),io.KeyCtrl);
     };
@@ -363,6 +419,7 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
         camera->SetUpdateFlags(VIEW|VIEWINVERSE|VIEWPROJECTION|VIEWPROJECTIONINVERSE);
     }
     if(m_origin)pos=transform->GetWorldPosition();
+    if(selected->customPivot)XMStoreFloat3(&pos,XMVector3TransformCoord(XMLoadFloat3(&selected->editorPivot),transform->WorldNow()));
     const auto vp=XMLoadFloat4x4(&camera->GetViewProjection());
     auto project=[&](XMFLOAT3 point,ImVec2& result){
         XMFLOAT4 clip;
@@ -423,7 +480,9 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
     if(click){
         if(hover<0){draw->PopClipRect();pick();return;}
         m_axis=hover;m_dragTarget=selected;m_start=mouse;m_recorded=false;
+        m_copyDrag=io.KeyAlt && m_mode==0;
         m_initial=transform->GetPosition();
+        m_anchor=pos;
         if(m_mode==1){const auto r=transform->GetRotation(false);m_initial={r.x,r.y,r.z};}
         if(m_mode==2) m_initial=transform->GetScale();
         m_pivot=center;
@@ -462,7 +521,17 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
     draw->AddCircleFilled(center,6,active==3?IM_COL32(255,220,72,255):IM_COL32_WHITE);
     draw->PopClipRect();
     if(m_axis<0 || !dragging) return;
-    if(!m_recorded){inspector->RecordTransform();m_recorded=true;}
+    if(!m_recorded){
+        if(m_copyDrag){
+            auto* scene=Locator::GetSceneManagerService()->GetActiveGameScene();
+            auto* copy=SceneSerializer{}.DuplicateBranch(*scene,selected);
+            if(!copy){m_axis=-1;return;}
+            inspector->SetHighlightedGameObject(copy);
+            selected=copy;transform=copy->GetComponent<TransformComponent>();m_dragTarget=copy;
+            inspector->History().Label("Duplicate and move");
+        }else inspector->RecordTransform();
+        m_recorded=true;
+    }
     const float precision=io.KeyShift?.1f:1.f;
     const float mx=(mouse.x-m_start.x)*precision,my=(mouse.y-m_start.y)*precision;
     auto snap=[&](float v,float step){return m_snap || io.KeyCtrl?std::round(v/step)*step:v;};
@@ -498,4 +567,15 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
         else component*=factor;
         transform->Scale(value);
     }
+    if(m_mode!=0 && selected->customPivot){
+        auto deltaWorld=XMVectorSubtract(XMLoadFloat3(&m_anchor),
+            XMVector3TransformCoord(XMLoadFloat3(&selected->editorPivot),transform->WorldNow()));
+        if(auto* parent=selected->Parent()){
+            const auto basis=parent->GetComponent<TransformComponent>()->WorldNow();
+            if(std::abs(XMVectorGetX(XMMatrixDeterminant(basis)))<1.e-8f)return;
+            deltaWorld=XMVector3TransformNormal(deltaWorld,XMMatrixInverse(nullptr,basis));
+        }
+        transform->Translate(XMVectorAdd(XMLoadFloat3(&transform->GetPosition()),deltaWorld));
+    }
+    if(!GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))ImGui::SetTooltip("%s   %.2f   %.2f   %.2f",m_mode==0?"Move":m_mode==1?"Rotate":"Scale",value.x,value.y,value.z);
 }

@@ -116,7 +116,7 @@ void HierarchyUI::Draw()
             ImGui::SameLine();
         }else {ImGui::Dummy({ImGui::GetFontSize(),1});ImGui::SameLine();}
         const auto a=ImGui::GetCursorScreenPos();
-        const auto width=(std::max)(26.f,ImGui::GetContentRegionAvail().x-52.f);
+        const auto width=(std::max)(26.f,ImGui::GetContentRegionAvail().x-52.f*ImGui::GetFontSize()/15.f);
         if(edit==obj->ObjectId()){
             if(focus){ImGui::SetKeyboardFocusHere();focus=false;}
             ImGui::SetNextItemWidth(width);
@@ -168,8 +168,10 @@ void HierarchyUI::Draw()
         ImGui::SameLine();
         auto toggle=[](const char* id,bool& flag,bool lock){
             auto pos=ImGui::GetCursorScreenPos();
-            if(ImGui::InvisibleButton(id,{19,18}))flag=!flag;
+            const float s=ImGui::GetFontSize()/15.f;
+            if(ImGui::InvisibleButton(id,{19*s,18*s}))flag=!flag;
             auto* painter=ImGui::GetWindowDrawList();
+            pos.x+=9*(s-1);pos.y+=9*(s-1);
             const auto ink=ImGui::IsItemHovered()?IM_COL32_WHITE:flag?IM_COL32(255,185,77,255):IM_COL32(149,166,187,255);
             if(lock){
                 painter->AddRect({pos.x+5,pos.y+8},{pos.x+14,pos.y+15},ink,1,0,1.4f);

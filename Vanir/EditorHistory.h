@@ -12,7 +12,8 @@
 class EditorHistory final {
     using Id=GameObject::Id;
     struct Values {
-        DirectX::XMFLOAT3 position,scale;
+        DirectX::XMFLOAT3 position,scale,pivot;
+        int custom=0;
         DirectX::XMFLOAT4 rotation;
         float znear=0,zfar=0,fov=0,rough=0,metal=0,opacity=1,emission=0,weather=0;
         bool camera=false,render=false,hidden=false,locked=false;
@@ -29,6 +30,7 @@ class EditorHistory final {
             id=o->ObjectId();
             parent=o->Parent()?o->Parent()->ObjectId():0;
             name=o->GetComponent<NameComponent>()->GetName();folder=o->folder;
+            v.custom=o->customPivot?1:0;v.pivot=o->editorPivot;
             v.hidden=o->hidden;v.locked=o->locked;
             auto* t=o->GetComponent<TransformComponent>();
             v.position=t->GetPosition();v.scale=t->GetScale();v.rotation=t->GetLocalRotationRadians();
@@ -48,6 +50,7 @@ class EditorHistory final {
         }
         void Apply(GameObject* o) const {
             o->GetComponent<NameComponent>()->SetName(name);
+            o->customPivot=v.custom!=0;o->editorPivot=v.pivot;
             o->folder=folder;o->hidden=v.hidden;o->locked=v.locked;
             auto* t=o->GetComponent<TransformComponent>();
             t->Translate(v.position);t->Scale(v.scale);t->SetLocalRotation(v.rotation);

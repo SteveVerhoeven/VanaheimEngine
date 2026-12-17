@@ -4,6 +4,7 @@
 #include <Material_Basic.h>
 
 #include "Window.h"
+#include "Mesh.h"
 
 InspectorUI::InspectorUI()
 		   : UI("Inspector")
@@ -114,14 +115,28 @@ void InspectorUI::ShowWindow()
 void InspectorUI::Draw()
 {
 	if(m_reveal){for(auto& preview:m_previews)preview.reset();ImGui::SetScrollY(0.f);m_reveal=false;}
+    const Ref selection{m_pGameObject,m_life};
+    std::vector<Ref> extra;
+    const bool pinned=!m_pin.life.expired();
+    if(pinned){
+        m_pGameObject=m_pin.object;m_life=m_pin.life;
+        m_others.swap(extra);
+    }
     if(m_life.expired()){
         ImGui::TextDisabled("NO SELECTION");
         ImGui::TextWrapped("Click an object in the viewport or choose a row in the hierarchy.");
         return;
     }
+    if(ImGui::SmallButton(pinned?"Unpin":"Pin")){
+        m_pin=pinned?Ref{}:Ref{m_pGameObject,m_life};
+        m_reveal=true;
+    }
+    if(ImGui::IsItemHovered())ImGui::SetTooltip("Keep this object in the Inspector while selecting other objects");
+    ImGui::SameLine();
     ImGui::BeginDisabled(m_pGameObject->locked);
     DrawComponents();
     ImGui::EndDisabled();
+    if(pinned){m_pGameObject=selection.object;m_life=selection.life;m_others.swap(extra);}
 }
 
 void InspectorUI::DrawComponents()
@@ -135,9 +150,9 @@ void InspectorUI::DrawComponents()
     if(auto* pComponent=m_pGameObject->GetComponent<TransformComponent>()){
         bool hasChanged=false;
         ImGui::TextDisabled("TRANSFORM"); ImGui::SameLine();
-        if(ImGui::SmallButton("Undo")) Restore(false);
+        if(ImGui::SmallButton("Undo")){Restore(false);return;}
         ImGui::SameLine();
-        if(ImGui::SmallButton("Redo")) Restore(true);
+        if(ImGui::SmallButton("Redo")){Restore(true);return;}
         static bool linked=false,copied=false;
         static DirectX::XMFLOAT3 translation{},scale{};
         static DirectX::XMFLOAT4 rotation{};
@@ -158,6 +173,18 @@ void InspectorUI::DrawComponents()
                 }
             }
             ImGui::Checkbox("Link scale axes",&linked);
+            ImGui::Separator();
+            ImGui::Checkbox("Custom gizmo pivot",&m_pGameObject->customPivot);
+            if(m_pGameObject->customPivot){
+                auto& v=m_pGameObject->editorPivot;
+                float xyz[]={v.x,v.y,v.z};
+                if(ImGui::DragFloat3("Local offset",xyz,.01f))v={xyz[0],xyz[1],xyz[2]};
+                if(ImGui::SmallButton("Origin"))v={};
+                if(auto* part=m_pGameObject->GetComponent<ModelComponent>())if(auto* mesh=part->GetMesh()){
+                    ImGui::SameLine();if(ImGui::SmallButton("Bounds centre"))v=mesh->Bounds().Center;
+                    ImGui::SameLine();if(ImGui::SmallButton("Base")){v=mesh->Bounds().Center;v.y-=mesh->Bounds().Extents.y;}
+                }
+            }
             if(Selection().size()>1){
                 const char* labels[]={"Align world X","Align world Y","Align world Z"};
                 for(int i=0;i<3;i++)if(ImGui::MenuItem(labels[i])){
@@ -255,6 +282,38 @@ void InspectorUI::DrawComponents()
         if (edit) surface->SetSurfaceProperties(roughness, metallic);
         if (ImGui::SliderFloat("Emission", &emission, 0.f, 10.f)) surface->SetEmission(emission);
         if (ImGui::SliderFloat("Weathering", &weathering, 0.f, 1.f)) surface->SetWeathering(weathering);
+        if(ImGui::TreeNodeEx("Material preview",ImGuiTreeNodeFlags_DefaultOpen)){
+            m_sphere=s.baseColor.empty()?nullptr:Texture::Acquire(s.baseColor,Texture::ColorSpace::SRGB);
+            auto* texture=m_sphere?m_sphere->GetShaderResourceView():nullptr;
+            const auto corner=ImGui::GetCursorScreenPos();
+            const float size=(std::min)(ImGui::GetContentRegionAvail().x,ImGui::GetFontSize()*7.f);
+            ImGui::Dummy({size,size});
+            if(ImGui::IsItemVisible()){
+                auto* draw=ImGui::GetWindowDrawList();
+                draw->AddRectFilled(corner,{corner.x+size,corner.y+size},IM_COL32(19,23,29,255),4);
+                if(texture)draw->PushTextureID(texture);
+                constexpr int n=48;
+                for(int y=0;y<n;y++)for(int x=0;x<n;x++){
+                    const float u=(float(x)+.5f)/n,v=(float(y)+.5f)/n;
+                    const float nx=2.1f*(u-.5f),ny=2.1f*(.5f-v);
+                    float zz=1-nx*nx-ny*ny;
+                    if(zz<=0)continue;
+                    float z=std::sqrt(zz);
+                    float lambert=(std::max)(0.f,-.48f*nx+.68f*ny+.55f*z);
+                    float spec=std::pow((std::max)(0.f,-.27f*nx+.39f*ny+.88f*z),2.f+68.f*(1-s.roughness));
+                    float value=.17f+lambert*(.73f-.38f*s.metallic)+spec*(.4f+.55f*s.metallic)+s.emission*.15f;
+                    int c=int(255*(std::min)(1.f,value));
+                    auto color=IM_COL32(c,c,c,int(255*s.opacity));
+                    ImVec2 a{corner.x+size*float(x)/n,corner.y+size*float(y)/n};
+                    ImVec2 b{a.x+size/n+.12f,a.y+size/n+.12f};
+                    if(texture)draw->AddImage(texture,a,b,{u,v},{u,v},color);
+                    else draw->AddRectFilled(a,b,color);
+                }
+                if(texture)draw->PopTextureID();
+            }
+            if(ImGui::IsItemHovered())ImGui::SetTooltip("Approximate base map, roughness, metallic, emission and opacity");
+            ImGui::TreePop();
+        }
         if (ImGui::TreeNode("Texture slots"))
         {
             auto slot=[&](const char* label,int index)
@@ -407,20 +466,19 @@ void InspectorUI::AddComponent()
 
 	if (ImGui::BeginPopup("Add component"))
 	{
-		// TODO: WIP
-		if (!m_pGameObject->HasComponent<CameraComponent>() && ImGui::MenuItem("Camera"))
-		{
-			m_pGameObject->AddComponent(new CameraComponent());
-			ImGui::CloseCurrentPopup();
-		}
-		/*if (ImGui::MenuItem("Terrain generator"))
-		{
-			m_pGameObject->AddComponent(new ModelComponent());
-			m_pGameObject->AddComponent(new TerrainGeneratorComponent());
-			ImGui::CloseCurrentPopup();
-		}*/
-
-		ImGui::EndPopup();
+		static ImGuiTextFilter query;
+        if(ImGui::IsWindowAppearing()){query.Clear();ImGui::SetKeyboardFocusHere();}
+        query.Draw("Find",145.f);
+        if(query.PassFilter("Camera")){
+            if(m_pGameObject->HasComponent<CameraComponent>())ImGui::TextDisabled("Camera already attached");
+            else if(ImGui::MenuItem("Camera")){
+                auto* camera=new CameraComponent();
+                m_pGameObject->AddComponent(camera);
+                camera->SetUpdateFlags(VIEW|VIEWPROJECTION|VIEWINVERSE|VIEWPROJECTIONINVERSE|PROJECTION);
+                ImGui::CloseCurrentPopup();
+            }
+        }else ImGui::TextDisabled("No addable component matches");
+        ImGui::EndPopup();
 	}
 
 	ImGui::PopItemWidth();

@@ -41,6 +41,8 @@ class GameObject final
         GameObject* Parent() const { return m_parentLife.expired()?nullptr:m_parent; }
         bool Reparent(GameObject* target,bool preserve=true);
         std::string folder;
+        DirectX::XMFLOAT3 editorPivot{};
+        bool customPivot=false;
         bool hidden=false,locked=false;
         bool Hidden() const { return hidden || (Parent() && Parent()->Hidden()); }
         void SetRemoveFlag() { m_ToBeRemoved = true; }

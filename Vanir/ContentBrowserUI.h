@@ -111,7 +111,10 @@ private:
     ImGuiTextFilter m_search;
     int m_type=0;
     bool m_project=false;
-    std::filesystem::path m_delete;
+    std::filesystem::path m_delete,m_moving;
+    char m_target[512]{};
+    bool m_treeDirty=true;
+    std::string m_moveError;
 	std::filesystem::path m_CurrentDirectory;
 
 	// Pre-loaded icons

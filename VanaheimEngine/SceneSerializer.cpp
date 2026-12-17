@@ -1,5 +1,6 @@
 #include "VanaheimPCH.h"
 #include "SceneSerializer.h"
+#include "AssetLinks.h"
 #include <unordered_map>
 
 #include "yaml-cpp/yaml.h"
@@ -378,6 +379,8 @@ std::string SceneSerializer::ResolvePath(const std::string& path,bool texture)
     if(it!=replacements.end())return it->second;
     if(path.find('\0')!=std::string::npos)throw std::runtime_error("Invalid asset path");
     if(GetFileAttributesA(path.c_str())!=INVALID_FILE_ATTRIBUTES)return path;
+    auto redirect=AssetLinks::Resolve(path);
+    if(redirect!=path){replacements.emplace(path,redirect);return redirect;}
     if(resolveMissing){
         auto result=resolveMissing(path,texture);
         if(!result.empty() && GetFileAttributesA(result.c_str())!=INVALID_FILE_ATTRIBUTES){
@@ -541,6 +544,7 @@ void SceneSerializer::SerializeGameObject(YAML::Emitter& out, GameObject* pGameO
 	out << YAML::BeginMap;
 	out << YAML::Key << "ObjectId" << YAML::Value << pGameObject->ObjectId();
     if(pGameObject->Parent()) out << YAML::Key << "ParentId" << YAML::Value << pGameObject->Parent()->ObjectId();
+    if(pGameObject->customPivot)out<<YAML::Key<<"EditorPivot"<<YAML::Value<<pGameObject->editorPivot;
     if(!pGameObject->folder.empty())out << YAML::Key << "Folder" << YAML::Value << pGameObject->folder;
     out << YAML::Key << "Hidden" << YAML::Value << pGameObject->hidden;
     out << YAML::Key << "Locked" << YAML::Value << pGameObject->locked;
@@ -840,7 +844,12 @@ void SceneSerializer::DeserializeTransformComponent(const YAML::detail::iterator
 		TransformComponent* pTransformComponent{ pGO->GetComponent<TransformComponent>() };
 
 		/** Add */
-		pTransformComponent->m_Position = position;
+		if(yamlGO["EditorPivot"]){
+            const auto v=yamlGO["EditorPivot"].as<DirectX::XMFLOAT3>();
+            if(!std::isfinite(v.x)||!std::isfinite(v.y)||!std::isfinite(v.z))throw std::runtime_error("Invalid pivot");
+            pGO->editorPivot=v;pGO->customPivot=true;
+        }
+        pTransformComponent->m_Position = position;
 		pTransformComponent->m_WorldPosition = worldPosition;
 		pTransformComponent->m_Scale = scale;
 		pTransformComponent->m_WorldScale = worldScale;

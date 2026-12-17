@@ -279,8 +279,10 @@ void Vanir::Render()
             auto* barrier=world->GetObjectByName("Barrier 1");
             auto* track=world->GetObjectByName("Track");
             passed=passed && barrier && track && barrier->Reparent(track);
+            if(track){track->customPivot=true;track->editorPivot={0,1.25f,0};}
             auto* branch=passed?SceneSerializer{}.DuplicateBranch(*world,track):nullptr;
             if(branch){
+                passed=passed && branch->customPivot && branch->editorPivot.y==1.25f;
                 timeline.Commit();
                 auto* mat=dynamic_cast<Material_Basic*>(barrier->GetComponent<ModelComponent>()->GetMaterial());
                 const auto before=mat->GetSurface().opacity;
