@@ -1,6 +1,7 @@
 #include "VanirPCH.h"
 #include "Vanir.h"
 #include "EditorHistory.h"
+#include "EditorSession.h"
 #include "AssetShelf.h"
 #include "Landscape.h"
 
@@ -99,6 +100,7 @@ void Vanir::PostInitialize()
     AddUI(m_pMenubarUI);
 
     InitializeUIs();
+    EditorSession::Get().Start(pInspectorUI,false);
 
     // Create editor commands
     CreateNewSceneCommand* pCreateNewSceneCommand = new CreateNewSceneCommand(pHierarchyUI, pInspectorUI);
@@ -138,6 +140,8 @@ void Vanir::Prerender()
     auto& history=inspector->History();
     auto activeScene=[](){return Locator::GetSceneManagerService()->GetActiveGameScene();};
     history.Bind(activeScene());
+    EditorSession::Get().Start(inspector);
+    if(!m_pWindow->confirmClose)m_pWindow->confirmClose=[](){return EditorSession::Get().Confirm(true);};
     OpenDockSpace();
     history.Bind(activeScene());
     if(!ImGui::GetIO().WantTextInput && !ImGui::IsMouseDown(0)){
@@ -157,6 +161,7 @@ void Vanir::Prerender()
         }
     }
     history.Draw();
+    EditorSession::Get().Draw();
     if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)){
         const auto frame=ImGui::GetFrameCount();
         Locator::GetGraphicsService()->editorView=frame==10?2:frame==6?6:0;
@@ -230,6 +235,8 @@ void Vanir::Render()
 {
     if (ImGui::GetFrameCount()==2 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
     {
+        const bool recovered=EditorSession::Get().TestRecovery();
+        std::ofstream(recovered?"smoke-recovery.txt":"smoke-errors.txt",std::ios::app)<<"Rotation, recovery and invalid file rejection: "<<recovered<<std::endl;
         Landscape::Smoke(*Locator::GetSceneManagerService()->GetActiveGameScene());
         Shelf::Smoke(*Locator::GetSceneManagerService()->GetActiveGameScene());
         bool passed = CheckTransformHistory(*GetUI<InspectorUI>());
@@ -424,6 +431,7 @@ void Vanir::Postrender()
     auto& history=GetUI<InspectorUI>()->History();
     history.Bind(Locator::GetSceneManagerService()->GetActiveGameScene());
     if(!ImGui::IsMouseDown(0) && !ImGui::IsAnyItemActive())history.Commit();
+    EditorSession::Get().Tick();
     CloseDockSpace();
 
     ImGui::Render();

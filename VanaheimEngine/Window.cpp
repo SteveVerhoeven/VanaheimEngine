@@ -148,8 +148,8 @@ LRESULT Window::WindowProcedure(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
         }
         case WM_CLOSE:
 		{
-			PostQuitMessage(69);
-			break;
+			if(!confirmClose || confirmClose())PostQuitMessage(69);
+            return 0;
 		}
 	}
 	return DefWindowProc(hWnd, msg, wParam, lParam);

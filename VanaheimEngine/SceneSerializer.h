@@ -1,6 +1,8 @@
 #pragma once
 #include <stdexcept>
 #include <string>
+#include <functional>
+#include <unordered_map>
 
 namespace YAML
 {
@@ -37,7 +39,11 @@ class SceneSerializer final
         GameObject* PasteBranch(Scene& scene,const std::string& data,GameObject* parent=nullptr);
         GameObject* DuplicateBranch(Scene& scene,GameObject* root);
         bool Serialize(const std::string& filePath, const Scene* pScene);
-		bool Deserialize(const std::string& filePath, Scene* pScene, Subject* observerSource);
+		std::function<std::string(const std::string&,bool)> resolveMissing;
+        std::unordered_map<std::string,std::string> replacements;
+        std::string error;
+        std::string ResolvePath(const std::string& path,bool texture);
+        bool Deserialize(const std::string& filePath, Scene* pScene, Subject* observerSource);
 
 	protected:
 	private:

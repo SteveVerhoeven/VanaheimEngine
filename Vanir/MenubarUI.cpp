@@ -1,6 +1,7 @@
 #include "VanirPCH.h"
 #include "MenubarUI.h"
 #include "EditorHistory.h"
+#include "EditorSession.h"
 
 #include "SceneSerializer.h"
 #include "Graphics.h"
@@ -100,7 +101,7 @@ bool MenubarUI::Toolbar()
     ImGui::SameLine();
     if(ImGui::SmallButton("Open"))m_pOpenSceneCommand->Execute();
     ImGui::SameLine();
-    if(ImGui::SmallButton("Save as"))m_pSaveSceneCommand->Execute();
+    if(ImGui::SmallButton(inspector->History().Dirty()?"Save *":"Save"))m_pSaveSceneCommand->Execute();
     ImGui::SameLine(0,16);
     if(ImGui::SmallButton("+ Add"))ImGui::OpenPopup("Place");
     if(ImGui::BeginPopup("Place")){
@@ -128,6 +129,8 @@ bool MenubarUI::Toolbar()
     ImGui::SameLine(0,16);
     if(ImGui::SmallButton("History"))inspector->History().show=true;
     ImGui::SameLine();
+    if(ImGui::SmallButton("Recovery"))EditorSession::Get().settings=true;
+    ImGui::SameLine();
     return ImGui::SmallButton("Reset layout");
 }
 void MenubarUI::MenuButtons()
@@ -153,7 +156,8 @@ void MenubarUI::FileMenu()
 
             ImGui::CloseCurrentPopup();
         }
-        if (ImGui::MenuItem("Save As...", "Ctrl+S"))
+        if(ImGui::MenuItem("Save As..."))EditorSession::Get().Save(true);
+        if (ImGui::MenuItem("Save", "Ctrl+S"))
         {
             m_pSaveSceneCommand->Execute();
 
@@ -161,7 +165,7 @@ void MenubarUI::FileMenu()
         }
         if (ImGui::MenuItem("Exit"))
         {
-            Locator::GetInputManagerService()->QuitGame();
+            if(EditorSession::Get().Confirm(true))Locator::GetInputManagerService()->QuitGame();
 
             ImGui::CloseCurrentPopup();
         }

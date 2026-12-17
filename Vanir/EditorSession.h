@@ -1,0 +1,201 @@
+#pragma once
+#include "EditorHistory.h"
+#include "Window.h"
+#include "WindowsUtils.h"
+#include <filesystem>
+#include <algorithm>
+#include <fstream>
+#include <sstream>
+
+// Document state is scoped to the current editor process. The portable build
+// keeps its recovery ring alongside Vanir.exe and never writes autosaves over a scene.
+class EditorSession final {
+    InspectorUI* panel=nullptr;
+    std::string file,dir="Recovery";
+    ULONGLONG due=0;
+    unsigned long long checkpoint=0;
+    int seconds=120,slots=5,nextSlot=0;
+    bool enabled=true,started=false,ownsMarker=false;
+    HANDLE lock=nullptr;
+    static Scene* Active(){return Locator::GetSceneManagerService()->GetActiveGameScene();}
+    EditorHistory& History(){return panel->History();}
+    static bool Smoke(){return GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)!=0;}
+    static bool Write(const std::string& path,const std::string& text){
+        auto temp=path+".writing";
+        std::ofstream out(temp,std::ios::binary|std::ios::trunc);
+        out<<text;out.close();
+        return out.good() && MoveFileExA(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
+    }
+    std::string Slot(int n)const{return dir+"/Auto-"+std::to_string(n)+".Vanaheim";}
+    int Pending() const {
+        int n=-1;
+        if(std::ifstream(dir+"/pending")>>n && n>=0 && n<12)return n;
+        return -1;
+    }
+    void Retire(){
+        if(ownsMarker)DeleteFileA((dir+"/pending").c_str());
+        ownsMarker=false;checkpoint=0;
+    }
+    void Schedule(){due=GetTickCount64()+1000ULL*seconds;}
+    void Configure(SceneSerializer& serializer){
+        if(Smoke())return;
+        serializer.resolveMissing=[](const std::string& missing,bool texture){
+            auto question="Missing asset\n"+missing+"\n\nChoose a replacement?";
+            if(MessageBoxA(nullptr,question.c_str(),"Relink asset",MB_YESNO|MB_ICONWARNING)!=IDYES)return std::string{};
+            return WindowsUtils::FileDialogs::OpenFile(texture?
+                "Texture\0*.png;*.dds;*.bmp;*.jpg;*.tga\0":"Wavefront mesh\0*.obj\0");
+        };
+    }
+public:
+    bool settings=false;
+    std::string notice;
+    ~EditorSession(){if(lock && lock!=INVALID_HANDLE_VALUE)CloseHandle(lock);}
+    static EditorSession& Get(){static EditorSession state;return state;}
+    bool Load(const std::string& path,bool recovery=false){
+        SceneSerializer serializer;
+        Configure(serializer);
+        if(!serializer.Deserialize(path,Active(),panel)){
+            notice="Could not open "+path+"\n"+serializer.error;
+            if(!Smoke())MessageBoxA(nullptr,notice.c_str(),"Vanir kept the current scene",MB_OK|MB_ICONERROR);
+            return false;
+        }
+        panel->SetHighlightedGameObject(nullptr);
+        History().Bind(Active());
+        if(!recovery)Retire();
+        file=recovery?"":path;
+        if(recovery || !serializer.replacements.empty())History().MarkRecovered();
+        notice=recovery?"Recovered a snapshot. Save As to keep this version.":"Opened "+path;
+        Schedule();return true;
+    }
+    bool Save(bool as=false){
+        auto& h=History();h.Bind(Active());h.Commit();
+        auto path=file;
+        if(path.empty() || as)path=WindowsUtils::FileDialogs::SaveFile("Vanaheim Scene (*.Vanaheim)\0*.Vanaheim\0");
+        if(path.empty())return false;
+        if(!SceneSerializer{}.Serialize(path,Active())){
+            MessageBoxA(nullptr,"Save failed. Check free space, write access and scene data.","Vanir",MB_OK|MB_ICONERROR);
+            return false;
+        }
+        file=path;h.MarkSaved();Retire();notice="Saved "+path;Schedule();return true;
+    }
+    bool Confirm(bool closing=false){
+        auto& h=History();h.Bind(Active());h.Commit();
+        if(h.Dirty()){
+            int answer=MessageBoxA(Locator::GetWindowService()->GetWindowHandle(),
+                "Save changes to the current scene?\nChoose Cancel to stay in the editor.",
+                "Unsaved scene",MB_YESNOCANCEL|MB_ICONWARNING|MB_DEFBUTTON1);
+            if(answer!=IDYES && answer!=IDNO)return false;
+            if(answer==IDYES && !Save())return false;
+        }
+        if(closing){Preferences();Retire();}
+        return true;
+    }
+    void NewDocument(){
+        Retire();file.clear();notice.clear();History().Bind(Active());Schedule();
+    }
+    bool Snapshot(){
+        if(!lock || lock==INVALID_HANDLE_VALUE)return false;
+        auto& h=History();h.Bind(Active());h.Commit();
+        const int n=nextSlot%slots;
+        if(!SceneSerializer{}.Serialize(Slot(n),Active()) || !Write(dir+"/pending",std::to_string(n))){
+            notice="Autosave failed. Check the recovery folder.";settings=true;return false;
+        }
+        ownsMarker=true;nextSlot=(n+1)%slots;
+        Write(dir+"/next",std::to_string(nextSlot));
+        checkpoint=h.RevisionId();notice="Autosaved "+Slot(n);Schedule();return true;
+    }
+    void Start(InspectorUI* ui,bool initialize=true){
+        panel=ui;
+        if(!initialize || started || !Active())return;
+        started=true;
+        History().Bind(Active());
+        if(Smoke())dir="SmokeRecovery-"+std::to_string(GetCurrentProcessId());
+        CreateDirectoryA(dir.c_str(),nullptr);
+        lock=CreateFileA((dir+"/session.lock").c_str(),GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(lock==INVALID_HANDLE_VALUE){
+            enabled=false;notice="Recovery disabled. Folder unavailable or in use by another editor.";settings=true;return;
+        }
+        int interval=120,count=5,capacity=64,automatic=1;
+        if(std::ifstream(dir+"/preferences")>>interval>>count>>capacity>>automatic){
+            seconds=std::clamp(interval,15,1800);slots=std::clamp(count,2,12);
+            History().limit=std::clamp(capacity,4,256);enabled=automatic!=0;
+        }
+        int n=0;
+        if(std::ifstream(dir+"/next")>>n && n>=0 && n<slots)nextSlot=n;
+        Schedule();
+        n=Pending();
+        if(n>=0 && !Smoke()){
+            const auto response=MessageBoxA(nullptr,"An unclosed autosave was found. Open it as an unsaved scene?\nBackups are also available under Recovery.",
+                "Vanir recovery",MB_YESNO|MB_ICONQUESTION);
+            if(response==IDYES){
+                ownsMarker=true;
+                if(!Load(Slot(n),true))settings=true;
+            }else DeleteFileA((dir+"/pending").c_str());
+        }
+    }
+    void Tick(){
+        if(Smoke())return;
+        auto& h=History();
+        if(!h.Dirty() && ownsMarker)Retire();
+        if(enabled && GetTickCount64()>=due && !ImGui::IsAnyItemActive() && !ImGui::IsMouseDown(0)){
+            Schedule();
+            if(h.Dirty() && h.RevisionId()!=checkpoint)Snapshot();
+        }
+    }
+    void Preferences(){
+        if(lock && lock!=INVALID_HANDLE_VALUE)
+            Write(dir+"/preferences",std::to_string(seconds)+" "+std::to_string(slots)+" "+
+                std::to_string(History().limit)+" "+std::to_string(int(enabled)));
+    }
+    void Draw(){
+        if(!settings)return;
+        ImGui::SetNextWindowSize({410,370},ImGuiCond_FirstUseEver);
+        if(ImGui::Begin("Recovery and preferences",&settings)){
+            ImGui::TextWrapped("%s",file.empty()?"Untitled scene":file.c_str());
+            ImGui::Separator();
+            ImGui::BeginDisabled(lock==INVALID_HANDLE_VALUE);
+            bool edited=ImGui::Checkbox("Autosave",&enabled);
+            edited|=ImGui::SliderInt("Seconds",&seconds,15,1800,"%d",ImGuiSliderFlags_AlwaysClamp);
+            edited|=ImGui::SliderInt("Backup slots",&slots,2,12,"%d",ImGuiSliderFlags_AlwaysClamp);
+            if(edited){Schedule();Preferences();}
+            if(ImGui::Button("Save snapshot now"))Snapshot();
+            ImGui::EndDisabled();
+            ImGui::TextWrapped("%s",notice.c_str());
+            ImGui::Separator();ImGui::TextDisabled("OPEN AS UNSAVED COPY");
+            for(int i=0;i<12;i++){
+                WIN32_FILE_ATTRIBUTE_DATA attr{};
+                auto path=Slot(i);
+                if(!GetFileAttributesExA(path.c_str(),GetFileExInfoStandard,&attr))continue;
+                FILETIME local{};SYSTEMTIME time{};
+                FileTimeToLocalFileTime(&attr.ftLastWriteTime,&local);
+                FileTimeToSystemTime(&local,&time);
+                char label[96]{};
+                sprintf_s(label,"Backup %02d    %04u-%02u-%02u   %02u:%02u:%02u",i,
+                    unsigned(time.wYear),unsigned(time.wMonth),unsigned(time.wDay),unsigned(time.wHour),unsigned(time.wMinute),unsigned(time.wSecond));
+                if(ImGui::Selectable(label) && Confirm() && Load(path,true))Snapshot();
+            }
+        }
+        ImGui::End();
+    }
+    bool TestRecovery(){
+        // Run only in the packaged WARP probe. Exercise the real writer and reader.
+        slots=2;
+        auto* obj=Active()->GetObjectByName("Track");
+        if(!obj)return false;
+        obj->folder="checkpoint-a";
+        if(!Snapshot())return false;
+        obj->folder="checkpoint-b";
+        if(!Snapshot())return false;
+        obj->folder="checkpoint-c";
+        if(!Snapshot() || Pending()!=0 || !Load(Slot(Pending()),true))return false;
+        auto* restored=Active()->GetObjectByName("Track");
+        bool valid=restored && restored->folder=="checkpoint-c" && History().Dirty();
+        valid=valid && Load(Slot(1),true);
+        restored=Active()->GetObjectByName("Track");
+        valid=valid && restored && restored->folder=="checkpoint-b";
+        Write(dir+"/broken.Vanaheim","Scene: [broken");
+        valid=valid && !Load(dir+"/broken.Vanaheim",true) && Active()->GetObjectByName("Track")==restored;
+        if(restored)restored->folder.clear();
+        Retire();History().Commit();History().MarkSaved();return valid && Pending()==-1;
+    }
+};

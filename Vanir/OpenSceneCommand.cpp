@@ -1,7 +1,7 @@
 #include "VanirPCH.h"
 #include "OpenSceneCommand.h"
 
-#include <SceneSerializer.h>
+#include "EditorSession.h"
 #include "InspectorUI.h"
 #include "Vanir.h"
 
@@ -21,14 +21,5 @@ void OpenSceneCommand::OpenScene()
     const std::string filePath = requested.empty() ?
         WindowsUtils::FileDialogs::OpenFile("Vanaheim Scene (*.Vanaheim)\0*.Vanaheim\0") : requested.string();
 
-    if (!filePath.empty())
-	{
-		Scene* pScene{ Locator::GetSceneManagerService()->GetActiveGameScene() };
-		InspectorUI* pInspectorUI{ Locator::GetEditorService()->GetUI<InspectorUI>() };
-		SceneSerializer serializer{};
-		if (serializer.Deserialize(filePath, pScene, pInspectorUI))
-            pInspectorUI->SetHighlightedGameObject(nullptr);
-        else
-            MessageBoxA(nullptr, "The scene could not be loaded. The current scene is still open.", "Vanir", MB_OK | MB_ICONERROR);
-	}
+    if(!filePath.empty() && EditorSession::Get().Confirm())EditorSession::Get().Load(filePath);
 }

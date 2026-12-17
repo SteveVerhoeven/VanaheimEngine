@@ -169,7 +169,7 @@ void TitlebarUI::CloseButton(const ImVec2& size, const ImVec2& posOffset, const 
         //const int iconHeight = m_IconClose->GetHeight();
         if (ImGui::InvisibleButton("Close", ImVec2(size.x, size.y)))
         {
-            Locator::GetInputManagerService()->QuitGame();
+            PostMessage(Locator::GetWindowService()->GetWindowHandle(),WM_CLOSE,0,0);
         }
 
         auto* drawList = ImGui::GetForegroundDrawList();

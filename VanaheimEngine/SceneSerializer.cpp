@@ -358,7 +358,7 @@ try
     }
     out << YAML::EndSeq << YAML::EndMap;
     if (!out.good() || out.size()>128u*1024u*1024u) return false;
-    const auto temp = filePath + ".tmp";
+    const auto temp=filePath+".tmp-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64());
     HANDLE handle=CreateFileA(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
     if (handle==INVALID_HANDLE_VALUE) return false;
     DWORD written=0;
@@ -371,15 +371,35 @@ try
 }
 catch (const std::exception&) { return false; }
 
+std::string SceneSerializer::ResolvePath(const std::string& path,bool texture)
+{
+    if(path.empty())return path;
+    auto it=replacements.find(path);
+    if(it!=replacements.end())return it->second;
+    if(path.find('\0')!=std::string::npos)throw std::runtime_error("Invalid asset path");
+    if(GetFileAttributesA(path.c_str())!=INVALID_FILE_ATTRIBUTES)return path;
+    if(resolveMissing){
+        auto result=resolveMissing(path,texture);
+        if(!result.empty() && GetFileAttributesA(result.c_str())!=INVALID_FILE_ATTRIBUTES){
+            replacements.emplace(path,result);return result;
+        }
+    }
+    throw std::runtime_error("Missing asset: "+path);
+}
+
 bool SceneSerializer::Deserialize(const std::string& filePath, Scene* pScene, Subject* observerSource)
 try
 {
+    replacements.clear();
+    error="Scene validation failed. Check file size, version and object links.";
     if (!pScene) return false;
     std::ifstream stream(filePath,std::ios::binary | std::ios::ate);
     if (!stream || stream.tellg() <= 0 || stream.tellg() > 128*1024*1024) return false;
     stream.seekg(0);
     const auto data=YAML::Load(stream);
     if (!data["Scene"] || !data["GameObjects"].IsSequence()) return false;
+    if(data["GameObjects"].size()>100000)return false;
+    const bool usesIds=data["GameObjects"].size() && data["GameObjects"][size_t(0)]["ObjectId"].IsDefined();
     if (data["Format"] && data["Format"].as<int>()!=3) return false;
     SceneLoadScope resources;
     Subject observers;
@@ -394,6 +414,7 @@ try
         if (!yamlGO["NameComponent"] || !yamlGO["TransformComponent"]) return false;
         auto owned=std::make_unique<GameObject>("");
         auto* pGO=owned.get();
+        if(usesIds!=yamlGO["ObjectId"].IsDefined() || (!usesIds && yamlGO["ParentId"]))return false;
         if(yamlGO["ObjectId"]){
             auto id=yamlGO["ObjectId"].as<GameObject::Id>();
             if(!id || id>0x7fffffffffffffffULL || !ids.emplace(id,pGO).second) return false;
@@ -411,6 +432,8 @@ try
         DeserializeModelComponent(yamlGO,pGO,&observers);
         DeserializeTerrainGeneratorComponent(yamlGO,pGO);
         candidate.AddGameObject(owned.release());
+        auto matrix=pGO->GetComponent<TransformComponent>()->WorldNow();
+        if(DirectX::XMMatrixIsNaN(matrix)||DirectX::XMMatrixIsInfinite(matrix))return false;
         pGO->Initialize();
         pGO->PostInitialize();
         if (auto* model=pGO->GetComponent<ModelComponent>())
@@ -426,6 +449,8 @@ try
     for(auto* object:candidate.GetObjects()){
         unsigned depth=0;
         for(auto* node=object->Parent();node;node=node->Parent()) if(++depth>128) return false;
+        const auto matrix=object->GetComponent<TransformComponent>()->WorldNow();
+        if(DirectX::XMMatrixIsNaN(matrix)||DirectX::XMMatrixIsInfinite(matrix))return false;
         object->FixedUpdate(0.f);
     }
     Locator::ProvideResourceService(resources.original);
@@ -437,9 +462,10 @@ try
     pScene->SetLighting(candidate.GetLighting());
     pScene->EnableShadows(candidate.AreShadowsEnabled());
     for (auto* object : pScene->m_pGameObjects) object->SetParentScene(pScene);
+    error.clear();
     return true;
 }
-catch (const std::exception&) { return false; }
+catch (const std::exception& ex) {error=ex.what();return false;}
 
 GameObject* SceneSerializer::DuplicateBranch(Scene& scene,GameObject* root)
 {
@@ -927,7 +953,7 @@ void SceneSerializer::DeserializeModelComponent(const YAML::detail::iterator_val
     }
     else
     {
-        const auto path=geo["FilePath"].as<std::string>();
+        const auto path=ResolvePath(geo["FilePath"].as<std::string>(),false);
         if (path.empty()) throw std::runtime_error("Empty asset path");
         component=std::make_unique<ModelComponent>(path);
     }
@@ -957,9 +983,9 @@ void SceneSerializer::DeserializeModelComponent(const YAML::detail::iterator_val
         if(coarse%3 || (coarse && (!component->GetMesh() || coarse>component->GetMesh()->GetAmountIndices())) ||
            FAILED(surface->SetLandscape(scatter,coarse,spec["Water"].as<bool>(false),geo["Grid33"].as<bool>(false))))
             throw std::runtime_error("Invalid landscape");
-        const auto base=spec["BaseMap"].as<std::string>();
-        const auto mr=spec["MRMap"].as<std::string>();
-        const auto normal=spec["NormalMap"].as<std::string>();
+        const auto base=ResolvePath(spec["BaseMap"].as<std::string>(),true);
+        const auto mr=ResolvePath(spec["MRMap"].as<std::string>(),true);
+        const auto normal=ResolvePath(spec["NormalMap"].as<std::string>(),true);
         if ((!base.empty() || !mr.empty() || !normal.empty()) && FAILED(surface->LoadPBRTextures(base,mr,normal)))
             throw std::runtime_error("Material textures");
     }

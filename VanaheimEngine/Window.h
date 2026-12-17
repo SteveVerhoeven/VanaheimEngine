@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <functional>
 #include <vector>
 
 class Window final
@@ -26,6 +27,7 @@ class Window final
             batch.swap(m_drops);
             return batch;
         }
+        std::function<bool()> confirmClose;
         void MinimizeWindow();
 		void MaximizeWindow(const bool restore);
 
