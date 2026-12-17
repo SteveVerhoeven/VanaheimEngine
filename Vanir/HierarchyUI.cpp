@@ -38,7 +38,11 @@ void HierarchyUI::Draw()
     auto* current=m_pInspectorUI->GetHighlightedCameraGameobject();
     const bool reveal=current && current!=previous;
     previous=current;
-    if(reveal && current->HasComponent<NameComponent>() && !filter.PassFilter(current->GetComponent<NameComponent>()->GetName().c_str())) filter.Clear();
+    if (reveal && current->HasComponent<NameComponent>())
+    {
+        const auto& name = current->GetComponent<NameComponent>()->GetName();
+        if (!filter.PassFilter(name.empty() ? "Unnamed" : name.c_str())) filter.Clear();
+    }
     filter.Draw("Search", -56.f);
     ImGui::SameLine();
     if (ImGui::Button("Clear")) filter.Clear();
@@ -70,6 +74,7 @@ void HierarchyUI::Draw()
             m_pInspectorUI->SetHighlightedGameObject(gameObjects[i]);
         if(active) ImGui::PopStyleColor();
         if(active && reveal) ImGui::SetScrollHereY(.5f);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", displayName);
         
 		if (ImGui::BeginPopupContextItem())
 		{
