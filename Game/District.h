@@ -60,7 +60,7 @@ namespace District
     constexpr V glass{.038f,.075f,.096f}, amber{3.4f,1.22f,.32f}, cement{.22f,.232f,.225f};
     struct Yard
     {
-        Batch yard, windows, steel, ground;
+        Batch yard, windows, steel, ground, trees, train;
         void mill(float x,float z,int bays,int floors,V finish)
         {
             const float width=3.25f*static_cast<float>(bays),height=4.f*static_cast<float>(floors)+1;
@@ -99,8 +99,86 @@ namespace District
                 yard.tube(x,z,h*b-.17f,h*b,1.65f-.86f*b,1.65f-.86f*b,iron);
             }
         }
+        void locomotive(float z)
+        {
+            constexpr V paint{.315f,.046f,.024f}, band{.88f,.52f,.09f}, tyre{.015f,.018f,.02f};
+            // Static shunting engine, recessed radiator grille and front coupler.
+            train.box(0,.69f,z+4,2.52f,.47f,8,tyre);
+            train.box(0,1.04f,z+4,3.04f,.31f,8.48f,paint);
+            train.box(0,1.24f,z+4,3.08f,.1f,8.52f,snow);
+            train.box(0,2.14f,z+3.46f,2.21f,1.84f,5.86f,paint);
+            train.box(0,3.12f,z+3.46f,2.23f,.13f,5.88f,snow);
+            train.box(0,2.2f,z+.51f,1.76f,1.25f,.095f,tyre);
+            for (int j=0;j<13;++j) train.box(0,1.66f+.087f*float(j),z+.45f,1.64f,.04f,.08f,iron*1.7f);
+            train.box(0,2.78f,z+6.46f,2.85f,3.17f,2.54f,paint);
+            train.box(0,4.42f,z+6.46f,3.16f,.19f,3.06f,iron);
+            train.box(0,4.55f,z+6.46f,3.11f,.12f,3.04f,snow);
+            train.tube(0,z+4.22f,3,3.91f,.19f,.19f,tyre);
+            train.box(0,.71f,z-.39f,.46f,.37f,.71f,iron);
+            for (float side : {-1.f,1.f})
+            {
+                train.box(side*.68f,3.66f,z+5.15f,1.11f,1,.09f,iron);
+                train.box(side*.68f,3.66f,z+5.08f,.99f,.87f,.1f,glass);
+                train.box(side*1.01f,.43f,z+4,.22f,.75f,7.6f,tyre);
+                train.box(side*.99f,.82f,z-.38f,.46f,.31f,.29f,tyre);
+                train.box(side*.88f,1.42f,z+.4f,.35f,.29f,.19f,iron);
+                windows.box(side*.88f,1.42f,z+.29f,.23f,.17f,.04f,amber*1.8f);
+                train.box(side*1.28f,1.72f,z,.05f,1,.05f,band);
+                train.beam({side*1.28f,2.21f,z},{side*1.28f,2.21f,z+5},.053f,band);
+                for(int j=0;j<4;++j)
+                {
+                    float x=side*(.14f+.335f*float(j));
+                    train.beam({x,.9f,z-.255f},{x+.19f*side,1.18f,z-.255f},.116f,band);
+                }
+            }
+        }
+        void spruce(float x,float z,float h)
+        {
+            trees.tube(x,z,0,h,.14f,.03f,brick*.42f);
+            for(int i=0;i<8;++i)
+            {
+                const float f=float(i)/8;
+                const float start=h*(.12f+f*.79f),size=h*(.24f-.18f*f);
+                for(int j=0;j<11;++j)
+                {
+                    float angle=2.4f*float(i)+float(j)*.5712f;
+                    V radial{std::cos(angle),0,std::sin(angle)};
+                    V tangent{radial.z,0,-radial.x};
+                    V a={x,start+h*.15f,z};
+                    V b=V{x,start,z}+radial*(size*(.92f+.12f*std::sin(float(j*17+i))));
+                    V d=tangent*(size*.215f);
+                    trees.quad(a-d*.15f,b-d,b+d,a+d*.15f,{.025f,.061f,.047f});
+                    V cap=V{0,.05f,0};
+                    V tip=a+(b-a)*.86f+cap;
+                    trees.quad(a+cap-d*.13f,tip-d*.83f,tip+d*.83f,a+cap+d*.13f,snow*.72f);
+                    trees.beam(a,b,.05f,iron);
+                }
+            }
+        }
+        void edgeDetails()
+        {
+            locomotive(5.3f);
+            spruce(-7.3f,-6.8f,7.8f);
+            spruce(-9.4f,-4.f,5.4f);
+            spruce(7,1.5f,6.6f);
+            spruce(5,19,8.4f);
+            // Concrete barriers and aging timber fencing.
+            for(int i=0;i<7;++i)
+            {
+                const float z=-13.f+float(i)*2.65f;
+                yard.box(-5.65f,.42f,z,.47f,.84f,2.51f,cement);
+                yard.box(-5.65f,.86f,z,.48f,.08f,2.49f,snow);
+                yard.box(-5.66f,1.49f,z-1.28f,.095f,2.98f,.1f,iron);
+                for(int j=0;j<10;++j)
+                    yard.box(-5.68f,1.68f,z-1.14f+.258f*float(j),.13f,1.66f+.2f*std::sin(float(i*7+j)),.218f,
+                        V{.16f,.102f,.06f}*(.68f+.28f*std::cos(float(i*3+j))));
+                for(float y : {1.f,2.25f})
+                    yard.box(-5.58f,y,z,.1f,.12f,2.65f,iron);
+            }
+        }
         Yard()
         {
+            edgeDetails();
             ground.box(0,-.26f,32,280,.5f,260,snow);
             for(float x : {-1.02f,1.02f})
             {

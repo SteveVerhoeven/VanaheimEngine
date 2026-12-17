@@ -123,7 +123,16 @@ class Material_Basic final : public Material
 			if (FAILED(hr)) return hr;
 			return SetPBRTexture("gShadowMap", "gUseShadowMap", texture);
 		}
-		HRESULT SetAtmosphere(float exposure, float fogDensity, const DirectX::XMFLOAT3& fogColor)
+		HRESULT SetNearShadow(ID3D11ShaderResourceView* texture, DirectX::XMFLOAT4X4 projection)
+        {
+            if (!m_pDirectXEffect) return E_UNEXPECTED;
+            auto* matrix=m_pDirectXEffect->GetVariableByName("gNearProjection")->AsMatrix();
+            auto* view=m_pDirectXEffect->GetVariableByName("gNearMap")->AsShaderResource();
+            if (!matrix->IsValid() || !view->IsValid()) return E_FAIL;
+            const HRESULT hr=matrix->SetMatrix(&projection._11);
+            return FAILED(hr) ? hr : view->SetResource(texture);
+        }
+        HRESULT SetAtmosphere(float exposure, float fogDensity, const DirectX::XMFLOAT3& fogColor)
 		{
 			if (!m_pDirectXEffect || !m_pDirectXEffect->IsValid()) return E_UNEXPECTED;
 			if (!(exposure >= 0.0f && exposure <= 100.0f && fogDensity >= 0.0f)) return E_INVALIDARG;

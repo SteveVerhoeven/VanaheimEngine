@@ -38,6 +38,8 @@ void Scene_ObjectLoading::Initialize()
         return surface;
     };
     build("Foundry and transfer bridge",district.yard,.72f,.08f)->SetWeathering(.65f);
+    build("Snow laden spruce",district.trees,.86f,0)->SetWeathering(.65f);
+    build("Switch engine",district.train,.53f,.37f)->SetWeathering(1.f);
     build("Glass and lamps",district.windows,.24f,0)->SetEmission(1.f);
     build("Rail bed",district.ground,.9f,0)->SetWeathering(1.f);
     auto* steel = build("Freight",district.steel,1,1);
@@ -54,6 +56,8 @@ void Scene_ObjectLoading::Initialize()
         lamp.coneCosine=.70f;
     }
     light.lights[4]={{6.7f,3.8f,4.6f},7,{1,.35f,.08f},32,{0,-1,0},-1};
+    for(int i=0;i<2;++i)
+        light.lights[i+5]={{i==0?-.88f:.88f,1.42f,5.52f},11,{1,.57f,.23f},55,{0,-.27f,-1},.9f};
     light.exposure = 1.03f;
     light.fogDensity = .006f;
     light.intensity = 1.25f;

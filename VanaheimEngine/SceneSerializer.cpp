@@ -470,6 +470,7 @@ void SceneSerializer::SerializeTransformComponent(YAML::Emitter& out, TransformC
 
 	out << YAML::Key << "LocalPosition" << YAML::Value << pTransformComponent->m_Position;
 	out << YAML::Key << "LocalRotation" << YAML::Value << pTransformComponent->GetRotation(false);
+    out << YAML::Key << "RotationRadians" << YAML::Value << pTransformComponent->m_Rotation;
 	out << YAML::Key << "LocalScale" << YAML::Value << pTransformComponent->m_Scale;
 
 	out << YAML::Key << "WorldPosition" << YAML::Value << pTransformComponent->m_WorldPosition;
@@ -714,7 +715,10 @@ void SceneSerializer::DeserializeTransformComponent(const YAML::detail::iterator
 		pTransformComponent->m_WorldPosition = worldPosition;
 		pTransformComponent->m_Scale = scale;
 		pTransformComponent->m_WorldScale = worldScale;
-		pTransformComponent->m_Rotation = rotation;
+		if (transformComponent["RotationRadians"])
+            pTransformComponent->m_Rotation = transformComponent["RotationRadians"].as<DirectX::XMFLOAT4>();
+        else
+            pTransformComponent->Rotate(rotation.x,rotation.y,rotation.z);
 		pTransformComponent->m_WorldRotation = worldRotation;
 
 		pTransformComponent->m_Forward = forward;

@@ -21,11 +21,16 @@ public:
     HRESULT GetShadowStatus() const { return m_status; }
     unsigned int GetShadowDraws() const { return m_shadowDraws; }
 private:
-    HRESULT RenderShadowCasters(Graphics& graphics, const std::vector<GameObject*>& objects);
+    HRESULT RenderShadowCasters(Graphics& graphics, const std::vector<GameObject*>& objects,
+                                const DirectX::XMFLOAT4X4& projection);
     static constexpr UINT Resolution = 2048;
     HRESULT m_status = S_FALSE;
     unsigned int m_shadowDraws = 0;
-    ID3D11DepthStencilView* m_depth = nullptr;
-    ID3D11ShaderResourceView* m_view = nullptr;
-    DirectX::XMFLOAT4X4 m_lightMatrix{};
+    struct Cascade
+    {
+        ID3D11DepthStencilView* depth = nullptr;
+        ID3D11ShaderResourceView* view = nullptr;
+        DirectX::XMFLOAT4X4 projection{};
+    };
+    Cascade m_cascades[2]{};
 };

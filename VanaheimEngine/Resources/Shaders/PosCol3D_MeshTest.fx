@@ -72,20 +72,31 @@ VS_OUTPUT VS(VS_INPUT input)
 // ------------------------
 // Pixel shader
 // ------------------------
+Texture2D gNearMap;
+float4x4 gNearProjection;
+float SampleCascade(Texture2D depthMap, float3 p, float nl)
+{
+    float2 uv = p.xy * float2(0.5,-0.5) + 0.5;
+    if (any(uv < 0) || any(uv > 1) || p.z < 0 || p.z > 1) return 1;
+    float depth = p.z - gShadowBias*(.42+.85*(1-nl));
+    float visibility = 0;
+    [unroll] for (int y=-1; y<=1; ++y)
+        [unroll] for (int x=-1; x<=1; ++x)
+            visibility += depthMap.SampleCmpLevelZero(gShadowSampler,uv+float2(x,y)*gShadowTexelSize,depth);
+    return visibility / 9;
+}
 float ShadowVisibility(float3 worldPosition, float nl)
 {
-	if (!gUseShadowMap) return 1.0f;
-	float4 clip = mul(float4(worldPosition,1.0f), gLightViewProjection);
-	if (clip.w <= 0.0f) return 1.0f;
-	float3 p = clip.xyz / clip.w;
-	float2 uv = p.xy * float2(0.5f,-0.5f) + 0.5f;
-	if (any(uv < 0.0f) || any(uv > 1.0f) || p.z < 0.0f || p.z > 1.0f) return 1.0f;
-	float depth = p.z - gShadowBias * (1.0f + 2.0f*(1.0f-nl));
-	float visibility = 0.0f;
-	[unroll] for (int y=-1; y<=1; ++y)
-		[unroll] for (int x=-1; x<=1; ++x)
-			visibility += gShadowMap.SampleCmpLevelZero(gShadowSampler, uv + float2(x,y)*gShadowTexelSize, depth);
-	return visibility / 9.0f;
+    if (!gUseShadowMap) return 1;
+    // Both maps are orthographic, w is always 1.
+    float3 closePos=mul(float4(worldPosition,1),gNearProjection).xyz;
+    float3 clip=abs(float3(closePos.xy,closePos.z*2-1));
+    float fade=smoothstep(.78,.97,max(clip.x,max(clip.y,clip.z)));
+    if (fade==0) return SampleCascade(gNearMap,closePos,nl);
+    float3 farPos=mul(float4(worldPosition,1),gLightViewProjection).xyz;
+    float wide=SampleCascade(gShadowMap,farPos,nl);
+    if (fade==1) return wide;
+    return lerp(SampleCascade(gNearMap,closePos,nl),wide,fade);
 }
 float ConcreteNoise(float3 p)
 {

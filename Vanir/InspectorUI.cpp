@@ -68,7 +68,7 @@ void InspectorUI::DrawComponents()
 
 		char buffer[256];
 		memset(buffer, 0, sizeof(buffer));
-		strcpy_s(buffer, sizeof(buffer), name.c_str());
+		strncpy_s(buffer, sizeof(buffer), name.c_str(), _TRUNCATE);
 		if (ImGui::InputText("##Name", buffer, sizeof(buffer)))
 			pNameComponent->SetName(std::string(buffer));
 	}
