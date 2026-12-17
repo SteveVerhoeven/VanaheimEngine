@@ -30,5 +30,8 @@ class ViewportUI final : public UI
         int m_mode=0;
         bool m_snap=false, m_frame=false, m_recorded=false;
         void DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool click, bool dragging, bool held);
-        ImVec2 m_center{};
+        ImVec2 m_center{},m_second{},m_pivot{};
+        float m_moveStep=.5f,m_angleStep=15.f,m_scaleStep=.1f,m_size=1.f;
+        bool m_local=false,m_origin=false;
+        DirectX::XMFLOAT3 m_dirs[3]{};
 };

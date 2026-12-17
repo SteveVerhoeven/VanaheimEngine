@@ -63,10 +63,21 @@ void ViewportUI::ShowWindow()
     }
     ImGui::SameLine();
     ImGui::Checkbox("Snap",&m_snap);
-    if(ImGui::IsItemHovered()) ImGui::SetTooltip("Move 0.5 units  /  Rotate 15 degrees  /  Scale 0.1");
+    if(ImGui::IsItemHovered()) ImGui::SetTooltip("Ctrl temporarily snaps. Shift slows movement");
+    ImGui::SameLine();
+    if(ImGui::Button("Options")) ImGui::OpenPopup("Gizmo");
+    if(ImGui::BeginPopup("Gizmo")){
+        ImGui::Checkbox("Local move axes",&m_local);
+        ImGui::Checkbox("Handle at origin",&m_origin);
+        ImGui::SliderFloat("Handle size",&m_size,.6f,2.f);
+        ImGui::SliderFloat("Move step",&m_moveStep,.01f,5.f);
+        ImGui::SliderFloat("Degrees",&m_angleStep,1.f,90.f);
+        ImGui::SliderFloat("Scale step",&m_scaleStep,.01f,1.f);
+        ImGui::EndPopup();
+    }
     ImGui::SameLine();
     m_frame=ImGui::Button("F  Frame");
-    if(ImGui::GetWindowWidth()>540.f){
+    if(ImGui::GetWindowWidth()>630.f){
         ImGui::SameLine();
         ImGui::TextDisabled("RMB + WASD  Fly");
     }
@@ -136,10 +147,24 @@ void ViewportUI::ShowWindow()
             panel->Restore(true);
             valid=valid && t->GetPosition().x==moved.x;
             panel->Restore(false);
+            const auto eyeScale=t->GetScale();
+            m_axis=-1;m_mode=2;
+            DrawHandles(imageOrigin,imageSize,pivot,true,false,true);
+            DrawHandles(imageOrigin,imageSize,{pivot.x+50,pivot.y},false,true,true);
+            valid=valid && std::abs(t->GetScale().x-eyeScale.x*1.5f)<.001f;
+            panel->Restore(false);
+            m_axis=-1;m_mode=1;
+            const auto angle=t->GetRotation(false).x;
+            const float ring=.70f*m_size*(std::min)(60.f,(std::max)(34.f,imageSize.y*.125f));
+            DrawHandles(imageOrigin,imageSize,{pivot.x+ring,pivot.y},true,false,true);
+            DrawHandles(imageOrigin,imageSize,{pivot.x,pivot.y+ring},false,true,true);
+            valid=valid && std::abs(t->GetRotation(false).x-angle-90.f)<.01f;
+            panel->Restore(false);
+            m_mode=0;
             list->PopClipRect();
             m_axis=-1;
             m_MouseInWindow=hovered;
-            std::ofstream(valid?"smoke-drag.txt":"smoke-errors.txt",std::ios::app)<<"Viewport drag, undo, redo: "<<valid<<std::endl;
+            std::ofstream(valid?"smoke-drag.txt":"smoke-errors.txt",std::ios::app)<<"Viewport drag, rotate, scale, undo, redo: "<<valid<<std::endl;
         }
     }
     // Mouse check
@@ -162,6 +187,10 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
     auto* transform = selected ? selected->GetComponent<TransformComponent>() : nullptr;
     auto* camera = Locator::GetSceneCameraService();
     const auto& io=ImGui::GetIO();
+    if(m_axis>=0 && ImGui::IsKeyPressed(ImGuiKey_Escape,false)){
+        if(m_recorded) inspector->Restore(false);
+        m_axis=-1;return;
+    }
     const bool keys=(m_MouseInWindow || ImGui::IsWindowFocused()) && !io.WantTextInput &&
         !ImGui::IsMouseDown(1) && m_axis<0 && !io.KeyCtrl && !io.KeyAlt;
     if(keys){
@@ -192,6 +221,7 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
         eye->Translate(XMVectorSubtract(XMLoadFloat3(&pos),XMVectorScale(XMLoadFloat3(&eye->GetForward()),distance)));
         camera->SetUpdateFlags(VIEW|VIEWINVERSE|VIEWPROJECTION|VIEWPROJECTIONINVERSE);
     }
+    if(m_origin)pos=transform->GetWorldPosition();
     const auto vp=XMLoadFloat4x4(&camera->GetViewProjection());
     auto project=[&](XMFLOAT3 point,ImVec2& result){
         XMFLOAT4 clip;
@@ -208,13 +238,23 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
     const ImU32 colors[]={IM_COL32(255,87,72,255),IM_COL32(96,232,133,255),IM_COL32(72,163,255,255)};
     const char* labels[]={"X","Y","Z"};
     const float dx=mouse.x-center.x,dy=mouse.y-center.y;
-    const float length=(std::min)(60.f,(std::max)(34.f,size.y*.125f));
+    const float length=m_size*(std::min)(60.f,(std::max)(34.f,size.y*.125f));
     float best=49.f;
     int hover=-1;
     ImVec2 axis[3]{},units[3]{};
     for(int i=0;i<3;++i){
-        XMFLOAT3 end=pos;
-        (i==0?end.x:i==1?end.y:end.z)+=.1f;
+        if(m_mode==1){
+            float radiusPx=length*(.70f+.24f*float(i));
+            const float distance=std::abs(std::sqrt(dx*dx+dy*dy)-radiusPx);
+            if(m_MouseInWindow && distance*distance<best){best=distance*distance;hover=i;}
+            continue;
+        }
+        XMFLOAT3 dir{};
+        (i==0?dir.x:i==1?dir.y:dir.z)=1.f;
+        if(m_local || m_mode==2) XMStoreFloat3(&dir,XMVector3Normalize(XMVector3TransformNormal(XMLoadFloat3(&dir),transform->WorldNow())));
+        if(m_axis<0)m_dirs[i]=dir;
+        XMFLOAT3 end;
+        XMStoreFloat3(&end,XMVectorAdd(XMLoadFloat3(&pos),XMVectorScale(XMLoadFloat3(&dir),.1f)));
         ImVec2 tip;
         if(!project(end,tip)) continue;
         const float x=tip.x-center.x,y=tip.y-center.y,len=std::sqrt(x*x+y*y);
@@ -225,6 +265,19 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
         const float off=(dx*y-dy*x)/len;
         if(m_MouseInWindow && along>6 && along<length+7 && off*off<best){best=off*off;hover=i;}
     }
+    if(m_mode==0){
+        for(int i=0;i<3;i++){
+            int j=(i+1)%3;
+            const auto u=axis[i],v=axis[j];
+            float det=u.x*v.y-u.y*v.x;
+            if(std::abs(det)<.26f)continue;
+            auto at=[&](float a,float b){return ImVec2(center.x+length*(a*u.x+b*v.x),center.y+length*(a*u.y+b*v.y));};
+            float a=(dx*v.y-dy*v.x)/(det*length),b=(dy*u.x-dx*u.y)/(det*length);
+            if(m_MouseInWindow && a>.24f && b>.24f && a<.53f && b<.53f && dx*dx+dy*dy>64)hover=4+i;
+            auto c=(hover==4+i || m_axis==4+i)?IM_COL32(255,215,56,210):(colors[(i+2)%3]&0x00ffffff)|0x77000000;
+            draw->AddQuadFilled(at(.24f,.24f),at(.53f,.24f),at(.53f,.53f),at(.24f,.53f),c);
+        }
+    }
     if(m_MouseInWindow && dx*dx+dy*dy<49 && m_mode!=1) hover=3;
     if(click){
         if(hover<0){draw->PopClipRect();pick();return;}
@@ -232,7 +285,14 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
         m_initial=transform->GetPosition();
         if(m_mode==1){const auto r=transform->GetRotation(false);m_initial={r.x,r.y,r.z};}
         if(m_mode==2) m_initial=transform->GetScale();
-        if(hover<3) m_unitsPerPixel=m_mode==0?units[hover]:axis[hover];
+        m_pivot=center;
+        if(hover>=4){
+            const int i=hover-4,j=(i+1)%3;
+            auto u=axis[i],v=axis[j];
+            float det=u.x*v.y-u.y*v.x;
+            float a=(units[i].x*u.x+units[i].y*u.y)/det,b=(units[j].x*v.x+units[j].y*v.y)/det;
+            m_unitsPerPixel={v.y*a,-v.x*a};m_second={-u.y*b,u.x*b};
+        }else if(hover<3) m_unitsPerPixel=m_mode==0?units[hover]:axis[hover];
         else {
             const float depth=XMVectorGetW(XMVector3Transform(XMLoadFloat3(&pos),vp));
             m_unitsPerPixel={2*depth*std::tan(camera->GetFOV_Radians()*.5f)/size.y,0.f};
@@ -241,6 +301,12 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
     const int active=m_axis>=0?m_axis:hover;
     if(active>=0) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
     for(int i=0;i<3;++i){
+        if(m_mode==1){
+            const float r=length*(.70f+.24f*float(i));
+            draw->AddCircle(center,r,i==active?IM_COL32(255,220,72,255):colors[i],80,i==active?4.f:2.f);
+            draw->AddText({center.x+r,center.y-6},colors[i],labels[i]);
+            continue;
+        }
         const float x=axis[i].x,y=axis[i].y;
         if(x==0 && y==0) continue;
         const ImVec2 tip{center.x+x*length,center.y+y*length};
@@ -256,17 +322,23 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
     draw->PopClipRect();
     if(m_axis<0 || !dragging) return;
     if(!m_recorded){inspector->RecordTransform();m_recorded=true;}
-    const float mx=mouse.x-m_start.x,my=mouse.y-m_start.y;
-    auto snap=[&](float v,float step){return m_snap?std::round(v/step)*step:v;};
+    const float precision=io.KeyShift?.1f:1.f;
+    const float mx=(mouse.x-m_start.x)*precision,my=(mouse.y-m_start.y)*precision;
+    auto snap=[&](float v,float step){return m_snap || io.KeyCtrl?std::round(v/step)*step:v;};
     const float delta=mx*m_unitsPerPixel.x+my*m_unitsPerPixel.y;
     auto value=m_initial;
     float& component=m_axis==0?value.x:m_axis==1?value.y:value.z;
     if(m_mode==0){
         if(m_axis==3){
-            const auto offset=XMVectorAdd(XMVectorScale(XMLoadFloat3(&eye->GetRight()),snap(mx*m_unitsPerPixel.x,.5f)),
-                XMVectorScale(XMLoadFloat3(&eye->GetUp()),snap(-my*m_unitsPerPixel.x,.5f)));
+            const auto offset=XMVectorAdd(XMVectorScale(XMLoadFloat3(&eye->GetRight()),snap(mx*m_unitsPerPixel.x,m_moveStep)),
+                XMVectorScale(XMLoadFloat3(&eye->GetUp()),snap(-my*m_unitsPerPixel.x,m_moveStep)));
             XMStoreFloat3(&value,XMVectorAdd(XMLoadFloat3(&m_initial),offset));
-        }else component+=snap(delta,.5f);
+        }else{
+            int i=m_axis>=4?m_axis-4:m_axis;
+            auto offset=XMVectorScale(XMLoadFloat3(&m_dirs[i]),snap(delta,m_moveStep));
+            if(m_axis>=4)offset=XMVectorAdd(offset,XMVectorScale(XMLoadFloat3(&m_dirs[(i+1)%3]),snap(mx*m_second.x+my*m_second.y,m_moveStep)));
+            XMStoreFloat3(&value,XMVectorAdd(XMLoadFloat3(&m_initial),offset));
+        }
         if(auto* parent=selected->Parent()){
             const auto basis=parent->GetComponent<TransformComponent>()->WorldNow();
             if(std::abs(XMVectorGetX(XMMatrixDeterminant(basis)))<1.e-8f)return;
@@ -275,9 +347,12 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
         }
         transform->Translate(value);
     }else if(m_mode==1){
-        component+=snap(delta*.6f,15.f);transform->Rotate(value.x,value.y,value.z);
+        const auto start=std::atan2(m_start.y-m_pivot.y,m_start.x-m_pivot.x);
+        const auto angle=std::atan2(mouse.y-m_pivot.y,mouse.x-m_pivot.x)-start;
+        component+=snap(XMConvertToDegrees(std::remainder(angle,XM_2PI))*precision,m_angleStep);
+        transform->Rotate(value.x,value.y,value.z);
     }else{
-        const float factor=(std::max)(.01f,1.f+snap((m_axis==3?mx-my:delta)*.01f,.1f));
+        const float factor=(std::max)(.01f,1.f+snap((m_axis==3?mx-my:delta)*.01f,m_scaleStep));
         if(m_axis==3){value.x*=factor;value.y*=factor;value.z*=factor;}
         else component*=factor;
         transform->Scale(value);
