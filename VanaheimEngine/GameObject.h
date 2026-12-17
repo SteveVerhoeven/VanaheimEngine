@@ -40,6 +40,7 @@ class GameObject final
         Id ObjectId() const { return m_id; }
         GameObject* Parent() const { return m_parentLife.expired()?nullptr:m_parent; }
         bool Reparent(GameObject* target,bool preserve=true);
+        std::string folder;
         bool hidden=false,locked=false;
         bool Hidden() const { return hidden || (Parent() && Parent()->Hidden()); }
         void SetRemoveFlag() { m_ToBeRemoved = true; }

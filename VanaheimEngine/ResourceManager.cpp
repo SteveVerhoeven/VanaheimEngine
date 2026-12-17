@@ -232,6 +232,20 @@ bool ResourceManager::TextureAlreadyLoaded(const std::string& filePath, int& tex
 }
 
 // Keep editor icons alive while replacing the successfully loaded scene.
+void ResourceManager::AppendSceneResources(ResourceManager& staged)
+{
+    m_p3DMeshes.reserve(m_p3DMeshes.size()+staged.m_p3DMeshes.size());
+    m_p3DMaterials.reserve(m_p3DMaterials.size()+staged.m_p3DMaterials.size());
+    m_pTextures.reserve(m_pTextures.size()+staged.m_pTextures.size());
+    auto append=[](auto& target,auto& source,int& next){
+        for(auto* item:source){item->ID=next++;target.push_back(item);}
+        source.clear();
+    };
+    append(m_p3DMeshes,staged.m_p3DMeshes,m_MeshFreeId);
+    append(m_p3DMaterials,staged.m_p3DMaterials,m_MaterialFreeId);
+    append(m_pTextures,staged.m_pTextures,m_TextureFreeId);
+}
+
 void ResourceManager::AdoptSceneResources(ResourceManager& staged)
 {
     m_pTextures.reserve(m_pTextures.size()+staged.m_pTextures.size());

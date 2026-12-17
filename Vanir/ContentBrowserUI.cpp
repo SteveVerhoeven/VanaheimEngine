@@ -62,7 +62,8 @@ void ContentBrowserUI::ShowWindow()
     ImGui::SameLine();
     if(ImGui::SmallButton("Assets")){m_CurrentDirectory=s_GameAssetPath;m_UIChanged=true;m_project=false;}
     ImGui::SameLine();
-    if(m_search.Draw("##assets",135.f))m_UIChanged=true;
+    ImGui::SetNextItemWidth(135.f);
+    if(ImGui::InputTextWithHint("##assets","Search assets",m_search.InputBuf,sizeof(m_search.InputBuf))){m_search.Build();m_UIChanged=true;}
     if(ImGui::IsItemHovered())ImGui::SetTooltip("Search assets by name");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(104);
@@ -206,7 +207,7 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
 
 	const bool compact=ImGui::GetWindowHeight()<185.f;
     float iconSize=compact?24.f:thumbnailSize;
-    float cellSize = compact?90.f:thumbnailSize + padding;
+    float cellSize = compact?106.f:thumbnailSize + padding;
 	float panelWidth = ImGui::GetContentRegionAvail().x;
 	int columnCount = (int)(panelWidth / (cellSize+6.f));
 	if (columnCount < 1) columnCount = 1;
@@ -267,6 +268,7 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
                 }else if(file.Icon==m_pMeshIcon)Shelf::Drop(file.Path);
             }
 
+            if(compact)ImGui::SameLine();
             ImGui::TextWrapped("%s", file.FileName.c_str());
 			ImGui::PopID();
 		}

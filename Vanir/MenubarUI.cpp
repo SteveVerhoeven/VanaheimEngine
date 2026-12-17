@@ -91,6 +91,42 @@ bool MenubarUI::BeginMenuBar(const ImRect& barRectangle)
 
 	return true;
 }
+bool MenubarUI::Toolbar()
+{
+    auto* inspector=Locator::GetEditorService()->GetUI<InspectorUI>();
+    auto* scene=Locator::GetSceneManagerService()->GetActiveGameScene();
+    if(ImGui::SmallButton("New"))m_pCreateNewSceneCommand->Execute();
+    ImGui::SameLine();
+    if(ImGui::SmallButton("Open"))m_pOpenSceneCommand->Execute();
+    ImGui::SameLine();
+    if(ImGui::SmallButton("Save as"))m_pSaveSceneCommand->Execute();
+    ImGui::SameLine(0,16);
+    if(ImGui::SmallButton("+ Add"))ImGui::OpenPopup("Place");
+    if(ImGui::BeginPopup("Place")){
+        if(ImGui::MenuItem("Empty object"))scene->AddEmptyGameObject();
+        if(ImGui::MenuItem("Camera"))scene->AddCamera();
+        ImGui::EndPopup();
+    }
+    ImGui::SameLine();
+    auto* obj=inspector->GetHighlightedCameraGameobject();
+    ImGui::BeginDisabled(!obj);
+    if(ImGui::SmallButton("Duplicate")){
+        if(auto* copy=SceneSerializer{}.DuplicateBranch(*scene,obj))inspector->SetHighlightedGameObject(copy);
+    }
+    ImGui::EndDisabled();
+    for(int i=0;i<2;++i){
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!inspector->CanRestore(i!=0));
+        if(ImGui::SmallButton(i?"Redo":"Undo"))inspector->Restore(i!=0);
+        ImGui::EndDisabled();
+    }
+    if(!ImGui::GetIO().WantTextInput && ImGui::GetIO().KeyCtrl && !ImGui::IsMouseDown(0)){
+        if(ImGui::IsKeyPressed(ImGuiKey_Z,false))inspector->Restore(false);
+        if(ImGui::IsKeyPressed(ImGuiKey_Y,false))inspector->Restore(true);
+    }
+    ImGui::SameLine(0,16);
+    return ImGui::SmallButton("Reset layout");
+}
 void MenubarUI::MenuButtons()
 {
     FileMenu();

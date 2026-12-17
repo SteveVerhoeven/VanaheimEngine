@@ -5,6 +5,8 @@
 #include "Glyph.h"
 #include <unordered_map>
 #include <functional>
+#include <map>
+#include "SceneSerializer.h"
 
 HierarchyUI::HierarchyUI()
 			: UI("Hierarchy")
@@ -49,7 +51,11 @@ void HierarchyUI::Draw()
     m_pScene=Locator::GetSceneManagerService()->GetActiveGameScene();
     if(!m_pScene) return;
     const auto& objects=m_pScene->GetObjects();
-    filter.Draw("##Filter",-82.f);
+    GameObject* duplicate=nullptr;
+    static int expand=0;
+    ImGui::SetNextItemWidth(-82.f);
+    if(ImGui::InputTextWithHint("##Filter","Search objects",filter.InputBuf,sizeof(filter.InputBuf)))filter.Build();
+    if(ImGui::IsItemHovered())ImGui::SetTooltip("Search by object name");
     ImGui::SameLine();
     if(ImGui::SmallButton("Clear"))filter.Clear();
     ImGui::SameLine();
@@ -57,6 +63,8 @@ void HierarchyUI::Draw()
     if(ImGui::BeginPopup("Create")){
         if(ImGui::MenuItem("Empty object")) m_pScene->AddEmptyGameObject();
         if(ImGui::MenuItem("Camera")) m_pScene->AddCamera();
+        if(ImGui::MenuItem("Expand all"))expand=1;
+        if(ImGui::MenuItem("Collapse all"))expand=-1;
         ImGui::EndPopup();
     }
     static std::string status;
@@ -100,6 +108,7 @@ void HierarchyUI::Draw()
         const bool branch=!filter.IsActive() && children.count(obj)!=0;
         bool open=false;
         if(branch){
+            if(expand) ImGui::SetNextItemOpen(expand>0);
             if(reveal) for(auto* a=current->Parent();a;a=a->Parent())if(a==obj)ImGui::SetNextItemOpen(true);
             open=ImGui::TreeNodeEx("##children",ImGuiTreeNodeFlags_NoTreePushOnOpen|ImGuiTreeNodeFlags_OpenOnArrow);
             ImGui::SameLine();
@@ -133,6 +142,18 @@ void HierarchyUI::Draw()
             }
             receive(obj);
             if(ImGui::BeginPopupContextItem()){
+                if(ImGui::MenuItem("Duplicate branch","Ctrl+D"))duplicate=obj;
+                if(!obj->Parent() && !obj->locked && ImGui::BeginMenu("Folder")){
+                    static char group[128]{};
+                    ImGui::InputTextWithHint("##group","Folder name",group,sizeof(group));
+                    if(ImGui::Button("Assign to selected roots")){
+                        if(!m_pInspectorUI->Selected(obj))m_pInspectorUI->SetHighlightedGameObject(obj);
+                        for(auto* member:m_pInspectorUI->Selection())if(!member->Parent() && !member->locked)member->folder=group;
+                        ImGui::CloseCurrentPopup();
+                    }
+                    if(ImGui::MenuItem("Remove from folder"))obj->folder.clear();
+                    ImGui::EndMenu();
+                }
                 if(!obj->locked && ImGui::MenuItem("Rename","F2"))rename(obj);
                 if(obj->Parent() && ImGui::MenuItem("Detach")){
                     m_pInspectorUI->SetHighlightedGameObject(obj);
@@ -146,16 +167,52 @@ void HierarchyUI::Draw()
             }
         }
         ImGui::SameLine();
-        if(ImGui::SmallButton(obj->hidden?"-":"V"))obj->hidden=!obj->hidden;
-        if(ImGui::IsItemHovered())ImGui::SetTooltip("Toggle visibility of this branch");
-        ImGui::SameLine();
-        if(ImGui::SmallButton(obj->locked?"L":"."))obj->locked=!obj->locked;
-        if(ImGui::IsItemHovered())ImGui::SetTooltip("Lock or unlock editing");
+        auto toggle=[](const char* id,bool& flag,bool lock){
+            auto pos=ImGui::GetCursorScreenPos();
+            if(ImGui::InvisibleButton(id,{19,18}))flag=!flag;
+            auto* painter=ImGui::GetWindowDrawList();
+            const auto ink=ImGui::IsItemHovered()?IM_COL32_WHITE:flag?IM_COL32(255,185,77,255):IM_COL32(149,166,187,255);
+            if(lock){
+                painter->AddRect({pos.x+5,pos.y+8},{pos.x+14,pos.y+15},ink,1,0,1.4f);
+                painter->PathArcTo({pos.x+9.5f,pos.y+7},3.5f,3.14159f,flag?6.28318f:5.7f,12);
+                painter->PathStroke(ink,0,1.5f);
+            }else{
+                painter->AddQuad({pos.x+1,pos.y+9},{pos.x+9,pos.y+4},{pos.x+17,pos.y+9},{pos.x+9,pos.y+14},ink,1.4f);
+                painter->AddCircleFilled({pos.x+9,pos.y+9},2,ink);
+                if(flag)painter->AddLine({pos.x+2,pos.y+2},{pos.x+16,pos.y+16},ink,2);
+            }
+            if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",lock?"Lock or unlock editing":"Toggle branch visibility");
+        };
+        toggle("visibility",obj->hidden,false);
+        ImGui::SameLine();toggle("lock",obj->locked,true);
         if(open){ImGui::Indent();for(auto* child:children.at(obj))row(child);ImGui::Unindent();}
         ImGui::PopID();
     };
     if(filter.IsActive()){for(auto* obj:objects)row(obj);}
-    else if(children.count(nullptr))for(auto* obj:children.at(nullptr))row(obj);
+    else if(children.count(nullptr)){
+        std::map<std::string,std::vector<GameObject*>> folders;
+        for(auto* obj:children.at(nullptr))folders[obj->folder].push_back(obj);
+        for(auto& group:folders){
+            if(group.first.empty()){for(auto* obj:group.second)row(obj);continue;}
+            if(expand) ImGui::SetNextItemOpen(expand>0);
+            if(reveal){
+                auto* root=current;
+                while(root->Parent())root=root->Parent();
+                if(root->folder==group.first)ImGui::SetNextItemOpen(true);
+            }
+            if(ImGui::TreeNodeEx(group.first.c_str(),ImGuiTreeNodeFlags_DefaultOpen,"%s",group.first.c_str())){
+                for(auto* obj:group.second)row(obj);
+                ImGui::TreePop();
+            }
+        }
+    }
+    expand=0;
+    if(!ImGui::GetIO().WantTextInput && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D,false))duplicate=current;
+    if(duplicate){
+        auto* copy=SceneSerializer{}.DuplicateBranch(*m_pScene,duplicate);
+        if(copy)m_pInspectorUI->SetHighlightedGameObject(copy);
+        status=copy?"":"This branch could not be copied.";
+    }
     // If a click happened in the window then reset the selected object and set the object in the inspector ui to nullptr
 	if (ImGui::IsMouseClicked(0) && ImGui::IsWindowHovered() && !ImGui::IsAnyItemHovered())
 	{

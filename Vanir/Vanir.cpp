@@ -221,7 +221,15 @@ void Vanir::Render()
             auto* barrier=world->GetObjectByName("Barrier 1");
             auto* track=world->GetObjectByName("Track");
             passed=passed && barrier && track && barrier->Reparent(track);
-            std::ofstream(passed?"smoke-parent.txt":"smoke-errors.txt",std::ios::app)<<"Parent, cycle, detach, history: "<<passed<<std::endl;
+            auto* branch=passed?SceneSerializer{}.DuplicateBranch(*world,track):nullptr;
+            if(branch){
+                branch->hidden=true;
+                branch->folder="Smoke copies";
+                bool linked=false;
+                for(auto* item:world->GetObjects())if(item->Parent()==branch && item->Hidden() && item->ObjectId()!=barrier->ObjectId())linked=true;
+                passed=passed && linked;
+            }else passed=false;
+            std::ofstream(passed?"smoke-parent.txt":"smoke-errors.txt",std::ios::app)<<"Parent, cycle, detach, history, branch copy: "<<passed<<std::endl;
         }
         std::ofstream(passed ? "smoke-history.txt" : "smoke-errors.txt",std::ios::app)
             << "Transform history and camera removal: " << (passed ? "pass" : "failure") << std::endl;
@@ -455,6 +463,7 @@ void Vanir::InitDockSpace(const bool drawCustomTitleBar)
         ImGui::SetCursorPosY(titleBarHeight);
     }
     
+    const bool resetLayout=m_pMenubarUI->Toolbar();
     // Submit the DockSpace
     ImGuiStyle& style = ImGui::GetStyle();
     const float minWinSizeX{ style.WindowMinSize.x };
@@ -464,7 +473,7 @@ void Vanir::InitDockSpace(const bool drawCustomTitleBar)
     if (io.ConfigFlags & ImGuiConfigFlags_DockingEnable)
     {
         ImGuiID dockspace_id = ImGui::GetID("MyDockSpace");
-        if(ImGui::GetIO().KeyCtrl && ImGui::GetIO().KeyShift && ImGui::IsKeyPressed(ImGuiKey_L,false))
+        if(resetLayout || (ImGui::GetIO().KeyCtrl && ImGui::GetIO().KeyShift && ImGui::IsKeyPressed(ImGuiKey_L,false)))
             ImGui::DockBuilderRemoveNode(dockspace_id);
         if (!ImGui::DockBuilderGetNode(dockspace_id))
         {
@@ -475,7 +484,7 @@ void Vanir::InitDockSpace(const bool drawCustomTitleBar)
             const bool compact=room.x<1200;
             ImGui::DockBuilderSplitNode(canvas, ImGuiDir_Right, compact?.285f:.235f, &right, &canvas);
             ImGui::DockBuilderSplitNode(right, ImGuiDir_Up, compact?.36f:.38f, &outliner, &right);
-            ImGui::DockBuilderSplitNode(canvas, ImGuiDir_Down, compact?.22f:.24f, &bottom, &canvas);
+            ImGui::DockBuilderSplitNode(canvas, ImGuiDir_Down, compact?.235f:.24f, &bottom, &canvas);
             ImGui::DockBuilderDockWindow("Hierarchy",outliner);
             ImGui::DockBuilderDockWindow("Viewport",canvas);
             ImGui::DockBuilderDockWindow("CameraViewport",canvas);

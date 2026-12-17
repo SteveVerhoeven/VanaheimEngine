@@ -400,6 +400,7 @@ try
             pGO->m_id=id;
             if(id>=GameObject::serial.load()) GameObject::serial.store(id+1);
             if(yamlGO["ParentId"]) links.emplace_back(pGO,yamlGO["ParentId"].as<GameObject::Id>());
+            if(yamlGO["Folder"])pGO->folder=yamlGO["Folder"].as<std::string>();
             pGO->hidden=yamlGO["Hidden"].as<bool>(false);
             pGO->locked=yamlGO["Locked"].as<bool>(false);
         }
@@ -440,11 +441,64 @@ try
 }
 catch (const std::exception&) { return false; }
 
+GameObject* SceneSerializer::DuplicateBranch(Scene& scene,GameObject* root)
+try
+{
+    if(!root || root->GetParentScene()!=&scene || root->GetToBeRemoved())return nullptr;
+    std::vector<GameObject*> originals{root};
+    for(size_t i=0;i<originals.size();++i)
+        for(auto* node:scene.GetObjects())if(node->Parent()==originals[i] && !node->GetToBeRemoved())originals.push_back(node);
+    YAML::Emitter out;
+    out.SetFloatPrecision(9);
+    out<<YAML::BeginSeq;
+    for(auto* obj:originals){
+        auto* model=obj->GetComponent<ModelComponent>();
+        if(model && !dynamic_cast<Material_Basic*>(model->GetMaterial()))return nullptr;
+        SerializeGameObject(out,obj);
+    }
+    out<<YAML::EndSeq;
+    if(!out.good())return nullptr;
+    auto data=YAML::Load(out.c_str());
+    SceneLoadScope resources;
+    std::vector<std::unique_ptr<GameObject>> copies;
+    std::unordered_map<GameObject*,GameObject*> lookup;
+    for(YAML::detail::iterator_value node:data){
+        auto* source=originals.at(copies.size());
+        auto owned=std::make_unique<GameObject>("");
+        auto* obj=owned.get();
+        obj->SetParentScene(&scene);
+        obj->hidden=source->hidden;
+        obj->folder=source->folder;
+        obj->GetComponent<NameComponent>()->SetName(source->GetComponent<NameComponent>()->GetName()+" copy "+std::to_string(obj->ObjectId()));
+        DeserializeTransformComponent(node,obj);
+        DeserializeCameraComponent(node,obj);
+        DeserializeRenderComponent(node,obj);
+        DeserializeModelComponent(node,obj,nullptr);
+        DeserializeTerrainGeneratorComponent(node,obj);
+        if(!obj->Reparent(source==root?root->Parent():lookup.at(source->Parent()),false))return nullptr;
+        obj->Initialize();obj->PostInitialize();
+        if(auto* model=obj->GetComponent<ModelComponent>()){
+            auto* mesh=model->GetMesh();
+            if(!mesh || !mesh->GetIBuffer() || !mesh->GetVBuffer() || !model->GetMaterial()->GetEffect())return nullptr;
+        }
+        lookup[source]=obj;
+        copies.push_back(std::move(owned));
+    }
+    if(copies.size()!=originals.size())return nullptr;
+    scene.m_pGameObjects.reserve(scene.m_pGameObjects.size()+copies.size());
+    Locator::ProvideResourceService(resources.original);
+    resources.original->AppendSceneResources(resources.staged);
+    for(auto& obj:copies)scene.AddGameObject(obj.release());
+    return lookup.at(root);
+}
+catch(const std::exception&){return nullptr;}
+
 void SceneSerializer::SerializeGameObject(YAML::Emitter& out, GameObject* pGameObject)
 {
 	out << YAML::BeginMap;
 	out << YAML::Key << "ObjectId" << YAML::Value << pGameObject->ObjectId();
     if(pGameObject->Parent()) out << YAML::Key << "ParentId" << YAML::Value << pGameObject->Parent()->ObjectId();
+    if(!pGameObject->folder.empty())out << YAML::Key << "Folder" << YAML::Value << pGameObject->folder;
     out << YAML::Key << "Hidden" << YAML::Value << pGameObject->hidden;
     out << YAML::Key << "Locked" << YAML::Value << pGameObject->locked;
 

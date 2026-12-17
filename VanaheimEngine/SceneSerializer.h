@@ -32,7 +32,8 @@ class SceneSerializer final
 		SceneSerializer& operator=(const SceneSerializer&) = delete;
 		SceneSerializer& operator=(SceneSerializer&&) noexcept = delete;
 
-		bool Serialize(const std::string& filePath, const Scene* pScene);
+		GameObject* DuplicateBranch(Scene& scene,GameObject* root);
+        bool Serialize(const std::string& filePath, const Scene* pScene);
 		bool Deserialize(const std::string& filePath, Scene* pScene, Subject* observerSource);
 
 	protected:

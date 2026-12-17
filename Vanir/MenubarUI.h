@@ -24,6 +24,7 @@ class MenubarUI final : public UI
 
 		bool BeginMenuBar(const ImRect& barRectangle);
 		void MenuButtons();
+        bool Toolbar();
 		void EndMenuBar();
 
 		void SetSceneCommands(CreateNewSceneCommand* create, SaveSceneCommand* save, OpenSceneCommand* open)

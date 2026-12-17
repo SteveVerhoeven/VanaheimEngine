@@ -21,6 +21,7 @@ class ResourceManager final
 		ResourceManager& operator=(ResourceManager&&) noexcept = delete;
 
 		void Initialize();
+        void AppendSceneResources(ResourceManager& staged);
         void AdoptSceneResources(ResourceManager& staged);
 		
 		/***/
