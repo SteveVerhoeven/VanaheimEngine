@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <memory>
 #include <vector>
 
 class Scene;
@@ -24,7 +25,8 @@ class GameObject final
 		GameObject& operator=(const GameObject& other) = delete;
 		GameObject& operator=(GameObject&& other) = delete;
 
-		void Initialize();
+		std::weak_ptr<int> Lifetime() const { return m_lifetime; }
+        void Initialize();
 		void PostInitialize();
 		void Update(const float elapsedSec);
 		void FixedUpdate(const float timeEachUpdate);
@@ -51,6 +53,7 @@ class GameObject final
 	protected:
 
 	private:
+        std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);
 		bool m_ToBeRemoved;
 
 		Scene* m_pParentScene;

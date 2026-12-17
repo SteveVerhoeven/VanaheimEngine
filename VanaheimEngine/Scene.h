@@ -20,6 +20,7 @@ class Scene
 		Scene& operator=(Scene&& other) = delete;
 
 		virtual void Initialize();
+        std::weak_ptr<int> Contents() const { return m_contents; }
 		virtual void PostInitialize();
 		virtual void Update(const float elapsedSec);
 		virtual void FixedUpdate(const float timeEachUpdate);
@@ -61,6 +62,7 @@ class Scene
 
 	private:
 		friend class SceneSerializer;
+        std::shared_ptr<int> m_contents = std::make_shared<int>(0);
         friend class SceneManager;
         std::unique_ptr<GameObject> m_navigationCamera;
 

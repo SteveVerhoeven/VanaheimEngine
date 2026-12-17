@@ -1,0 +1,147 @@
+#include "VanirPCH.h"
+#include "AssetShelf.h"
+#include "StaticAsset.h"
+#include "Scene.h"
+#include "Vanir.h"
+#include <future>
+#include <fstream>
+#include <algorithm>
+
+namespace Shelf
+{
+namespace fs=std::filesystem;
+struct Instance
+{
+    fs::path path;
+    std::vector<fs::path> files;
+    std::vector<fs::file_time_type> times;
+    std::vector<GameObject*> objects;
+    std::vector<std::weak_ptr<int>> lives;
+    std::weak_ptr<int> scene;
+    DirectX::XMFLOAT3 origin{};
+    bool Valid() const
+    {
+        return !scene.expired() && std::none_of(lives.begin(),lives.end(),[](auto& id){return id.expired();});
+    }
+};
+static std::vector<Instance> instances;
+static std::future<Assets::Package> pending;
+static Instance request;
+static std::string status="Drop a mesh or prefab onto Viewport";
+static bool watch=true;
+
+static void Start(Instance entry)
+{
+    if(pending.valid()) { status="Import busy. Drop again when ready."; return; }
+    request=std::move(entry);
+    status="Reading "+request.path.filename().string();
+    pending=std::async(std::launch::async,[path=request.path]{return Assets::Decode(path);});
+}
+
+void Drop(const fs::path& path)
+{
+    auto* active=Locator::GetSceneManagerService()->GetActiveGameScene();
+    auto* t=active->GetSceneCamera()->GetComponent<TransformComponent>();
+    const auto a=t->GetPosition(), d=t->GetForward();
+    Instance entry;
+    entry.path=path;
+    entry.scene=active->Contents();
+    entry.origin={a.x+d.x*6,a.y+d.y*6,a.z+d.z*6};
+    Start(std::move(entry));
+}
+
+static fs::file_time_type Stamp(const fs::path& file)
+{
+    std::error_code ec;
+    return fs::last_write_time(file,ec);
+}
+
+void Tick(Scene& scene)
+{
+    if(pending.valid())
+    {
+        if(pending.wait_for(std::chrono::seconds(0))!=std::future_status::ready) return;
+        try
+        {
+            auto package=pending.get();
+            if(!request.Valid() || request.scene.lock()!=scene.Contents().lock()) { status="Import cancelled: scene or selection removed"; return; }
+            const bool reload=!request.objects.empty();
+            if(reload && package.parts.size()!=request.objects.size()) throw std::runtime_error("Part count changed. Drop again.");
+            for(size_t i=0;i<package.parts.size();++i)
+            {
+                if(reload)
+                {
+                    if(!Assets::Replace(*request.objects[i],package.parts[i])) throw std::runtime_error("Could not replace mesh");
+                }
+                else
+                {
+                    auto* object=Assets::Place(scene,package.parts[i],request.origin);
+                    if(!object)
+                    {
+                        for(auto* placed:request.objects) scene.RemoveGameObject(placed);
+                        throw std::runtime_error("Could not create mesh or texture");
+                    }
+                    request.objects.push_back(object);
+                    request.lives.push_back(object->Lifetime());
+                }
+            }
+            request.files=std::move(package.dependencies);
+            request.times.clear();
+            for(auto& file:request.files) request.times.push_back(Stamp(file));
+            if(!reload) Locator::GetEditorService()->GetUI<InspectorUI>()->SetHighlightedGameObject(request.objects.front());
+            status=(reload?"Reloaded ":"Placed ")+request.path.filename().string();
+            if(reload)
+            {
+                for(auto& item:instances) if(item.objects==request.objects) item=request;
+            }
+            else instances.push_back(request);
+        }
+        catch(const std::exception& e){status=e.what();}
+    }
+    static auto next=std::chrono::steady_clock::now();
+    if(std::chrono::steady_clock::now()<next) return;
+    next=std::chrono::steady_clock::now()+std::chrono::seconds(1);
+    instances.erase(std::remove_if(instances.begin(),instances.end(),[](auto& i){return !i.Valid();}),instances.end());
+    if(watch) for(auto& entry:instances)
+        for(size_t i=0;i<entry.files.size();++i)
+        {
+            auto time=Stamp(entry.files[i]);
+            if(time!=entry.times[i]) { entry.times[i]=time; Start(entry); return; }
+        }
+}
+
+void Draw()
+{
+    ImGui::TextWrapped("%s",status.c_str());
+    ImGui::Checkbox("Watch source files",&watch);
+    int id=0;
+    for(auto& entry:instances)
+    {
+        ImGui::PushID(++id);
+        if(ImGui::SmallButton("Reload")) Start(entry);
+        ImGui::SameLine();
+        if(ImGui::TreeNode(entry.path.filename().string().c_str()))
+        {
+            for(auto& file:entry.files) ImGui::TextWrapped("%s",file.generic_string().c_str());
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+}
+
+void Smoke(Scene& scene)
+{
+    try
+    {
+        auto gltf=Assets::Decode("../Game/Assets/Workshop/Marker.prefab");
+        auto obj=Assets::Decode("../Game/Assets/Workshop/Wedge.obj");
+        if(gltf.parts.size()!=1 || obj.parts.size()!=1 || obj.parts.front().indices.size()!=24)
+            throw std::runtime_error("Asset counts");
+        auto* placed=Assets::Place(scene,gltf.parts.front(),{1.95f,0,-13.f});
+        if(!placed || !Assets::Replace(*placed,obj.parts.front()) || !Assets::Replace(*placed,gltf.parts.front()))
+            throw std::runtime_error("GPU upload");
+        std::ofstream("smoke-import.txt")<<"glTF prefab, OBJ, GPU replace: pass"<<std::endl;
+    }
+    catch(const std::exception& e){std::ofstream("smoke-errors.txt",std::ios::app)<<e.what()<<std::endl;}
+}
+}

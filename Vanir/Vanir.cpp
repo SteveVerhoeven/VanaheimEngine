@@ -1,5 +1,6 @@
 #include "VanirPCH.h"
 #include "Vanir.h"
+#include "AssetShelf.h"
 
 #include <SceneManager.h>
 #include <GeneratorManager.h>
@@ -111,6 +112,7 @@ void Vanir::PostInitialize()
 
 void Vanir::Update()
 {
+    Shelf::Tick(*Locator::GetSceneManagerService()->GetActiveGameScene());
     const size_t windowAmount{ m_pUIs.size() };
     for (size_t i{}; i < windowAmount; ++i)
         m_pUIs[i]->Update();
@@ -179,6 +181,7 @@ void Vanir::Render()
 {
     if (ImGui::GetFrameCount()==2 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
     {
+        Shelf::Smoke(*Locator::GetSceneManagerService()->GetActiveGameScene());
         const bool passed = CheckTransformHistory(*GetUI<InspectorUI>());
         std::ofstream(passed ? "smoke-history.txt" : "smoke-errors.txt",std::ios::app)
             << "Transform history and camera removal: " << (passed ? "pass" : "failure") << std::endl;
@@ -194,6 +197,7 @@ void Vanir::Render()
     auto* scene = Locator::GetSceneManagerService()->GetActiveGameScene();
     if (ImGui::Begin("Lighting") && scene)
     {
+        if (ImGui::CollapsingHeader("Asset sources")) Shelf::Draw();
         ImGui::TextDisabled("ENVIRONMENT");
         ImGui::PushItemWidth(-108.f);
         {

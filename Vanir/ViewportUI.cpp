@@ -8,6 +8,7 @@
 
 #include "OpenSceneCommand.h"
 #include "Vanir.h"
+#include "AssetShelf.h"
 #include <cmath>
 
 ViewportUI::ViewportUI()
@@ -72,7 +73,8 @@ void ViewportUI::ShowWindow()
 			InputManager* pInputManager{ Locator::GetInputManagerService() };
 			Command* pCommand{ pInputManager->GetCommand({ KeyboardButton::L_CTRL, KeyboardButton::O }) };
 			OpenSceneCommand* pOpenSceneCommand{ dynamic_cast<OpenSceneCommand*>(pCommand) };
-			if (pOpenSceneCommand)
+			if (_wcsicmp(fullPath.extension().c_str(),L".Vanaheim")!=0) Shelf::Drop(fullPath);
+            else if (pOpenSceneCommand)
             {
                 pOpenSceneCommand->SetPath(fullPath);
                 pOpenSceneCommand->Execute();

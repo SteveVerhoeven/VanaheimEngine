@@ -31,6 +31,15 @@ Mesh_Base::~Mesh_Base()
 	DELETE_RESOURCE(m_pInputLayout);
 }
 
+void Mesh_Base::SwapGeometry(Mesh_Base& other)
+{
+    std::swap(m_pVBuffer,other.m_pVBuffer);
+    std::swap(m_pIBuffer,other.m_pIBuffer);
+    std::swap(m_AmountVertices,other.m_AmountVertices);
+    std::swap(m_AmountIndices,other.m_AmountIndices);
+    std::swap(m_bounds,other.m_bounds);
+}
+
 void Mesh_Base::Initialize()
 {
 	if (m_IsInitialized)
@@ -216,7 +225,8 @@ HRESULT Mesh_Base::CreateVertexBuffer(ID3D11Device* pDevice, const std::vector<V
 	// ********************************
 	// Create vertex buffer
 	// ********************************
-	m_AmountVertices = (uint32_t)vBuffer.size();
+	DirectX::BoundingBox::CreateFromPoints(m_bounds,vBuffer.size(),&vBuffer.front().Position,sizeof(Vertex_Input));
+    m_AmountVertices = (uint32_t)vBuffer.size();
 	D3D11_BUFFER_DESC vbd{};
 	ZeroMemory(&vbd, sizeof(vbd));
 	vbd.Usage = D3D11_USAGE_IMMUTABLE;

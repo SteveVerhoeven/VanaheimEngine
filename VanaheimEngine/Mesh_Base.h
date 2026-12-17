@@ -1,5 +1,6 @@
 #pragma once
 #include <vector>
+#include <DirectXCollision.h>
 #include <string>
 
 class Material;
@@ -17,6 +18,8 @@ class Mesh_Base
 		Mesh_Base& operator=(Mesh_Base&&) noexcept = delete;
 
 		void Initialize();
+        void SwapGeometry(Mesh_Base& other);
+        const DirectX::BoundingBox& Bounds() const { return m_bounds; }
 		void Initialize(const std::vector<Vertex_Input>& vertices, const std::vector<uint32_t>& indices);
 		virtual void PostInitialize(Material* pMaterial);
 
@@ -40,7 +43,8 @@ class Mesh_Base
 		const std::string& GetFilePath() const { return m_FilePath; }
 
 	protected:
-		bool m_IsInitialized;
+		DirectX::BoundingBox m_bounds{};
+        bool m_IsInitialized;
 		bool m_IsRendered;
 
 		std::string m_FilePath;

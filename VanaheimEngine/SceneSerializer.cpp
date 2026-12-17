@@ -410,6 +410,7 @@ try
     resources.original->AdoptSceneResources(resources.staged);
     if (observerSource) observerSource->SwapObservers(observers);
     pScene->m_Name.swap(candidate.m_Name);
+    pScene->m_contents.swap(candidate.m_contents);
     pScene->m_pGameObjects.swap(candidate.m_pGameObjects);
     pScene->SetLighting(candidate.GetLighting());
     pScene->EnableShadows(candidate.AreShadowsEnabled());

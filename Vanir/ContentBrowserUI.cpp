@@ -54,7 +54,8 @@ void ContentBrowserUI::ShowWindow()
 
 	ImGuiWindowFlags window_flags = ImGuiWindowFlags_None;
 	BeginWindowBase(window_flags);
-	Draw();
+	if (ImGui::SmallButton("Refresh")) m_UIChanged=true;
+    Draw();
 	EndWindowBase();
 }
 
@@ -131,6 +132,13 @@ void ContentBrowserUI::RefreshCache()
 		file.FileName = file.Path.filename().string();
 		file.IsDirectory = entry.is_directory();
 		file.Icon = ChooseWhichIcon(entry);
+        auto ext=file.Path.extension();
+        if (!file.IsDirectory && (ext==".png" || ext==".jpg" || ext==".dds" || ext==".tga") &&
+            entry.file_size()<=4*1024*1024 && m_DirectoryCache.size()<48)
+        {
+            auto* image=Locator::GetResourceManagerService()->LoadTexture(file.Path.string(),true);
+            if(image && image->GetShaderResourceView()) file.Icon=image;
+        }
 
 		m_DirectoryCache.push_back(file);
 	}
@@ -142,7 +150,7 @@ Texture* ContentBrowserUI::ChooseWhichIcon(const std::filesystem::directory_entr
 
 	auto ext = entry.path().extension();
 	if (ext == ".Vanaheim") return m_pSceneIcon;
-	if (ext == ".fbx" || ext == ".obj") return m_pMeshIcon;
+	if (ext == ".gltf" || ext == ".glb" || ext == ".prefab" || ext == ".obj") return m_pMeshIcon;
 
 	// Default file icon
 	return m_pFileIcon;
@@ -230,7 +238,7 @@ void ContentBrowserUI::RecursivelyDisplayDirectoryNode(DirectoryNode& parentNode
 	if (parentNode.HasFlag(State_Flags::IS_OPEN))
 		ImGui::SetNextItemOpen(true, ImGuiCond_Always);
 
-	bool opened = ImGui::TreeNodeEx(parentNode.FileName.c_str(), flags);
+	bool opened = ImGui::TreeNodeEx("##folder", flags, "%s",parentNode.FileName.c_str());
 
 	if (ImGui::IsItemClicked())
 	{
