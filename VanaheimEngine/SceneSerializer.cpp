@@ -17,7 +17,10 @@
 #include "OBJParser.h"
 #include "Texture.h"
 
-#include "../Vanir/InspectorUI.h"
+#include "Subject.h"
+#include <memory>
+#include <cmath>
+#include <type_traits>
 
 namespace YAML
 {
@@ -29,6 +32,7 @@ namespace YAML
 			Node node{};
 			node.push_back(rhs.x);
 			node.push_back(rhs.y);
+            return node;
 		}
 		static bool decode(const Node& pNode, DirectX::XMFLOAT2& rhs)
 		{
@@ -49,6 +53,7 @@ namespace YAML
 			Node node{};
 			node.push_back(rhs.x);
 			node.push_back(rhs.y);
+            return node;
 		}
 		static bool decode(const Node& pNode, DirectX::XMINT2& rhs)
 		{
@@ -70,6 +75,7 @@ namespace YAML
 			node.push_back(rhs.x);
 			node.push_back(rhs.y);
 			node.push_back(rhs.z);
+            return node;
 		}
 		static bool decode(const Node& pNode, DirectX::XMFLOAT3& rhs)
 		{
@@ -93,6 +99,7 @@ namespace YAML
 			node.push_back(rhs.y);
 			node.push_back(rhs.z);
 			node.push_back(rhs.w);
+            return node;
 		}
 		static bool decode(const Node& pNode, DirectX::XMFLOAT4& rhs)
 		{
@@ -113,37 +120,19 @@ namespace YAML
 		static Node encode(const DirectX::XMFLOAT4X4& rhs)
 		{
 			Node node{};
-			node.push_back(rhs._11); node.push_back(rhs._21); node.push_back(rhs._31); node.push_back(rhs._41);
-			node.push_back(rhs._12); node.push_back(rhs._22); node.push_back(rhs._32); node.push_back(rhs._42);
-			node.push_back(rhs._13); node.push_back(rhs._23); node.push_back(rhs._33); node.push_back(rhs._43);
-			node.push_back(rhs._14); node.push_back(rhs._24); node.push_back(rhs._34); node.push_back(rhs._44);
+			for (const auto& row : rhs.m)
+                for (float value : row) node.push_back(value);
+            return node;
 		}
 		static bool decode(const Node& pNode, DirectX::XMFLOAT4X4& rhs)
 		{
 			if (!pNode.IsSequence() || pNode.size() != 16)
 				return false;
 
-			rhs._11 = pNode[0].as<float>(); 
-			rhs._12 = pNode[1].as<float>(); 
-			rhs._13 = pNode[2].as<float>();  
-			rhs._14 = pNode[3].as<float>();
-
-			rhs._22 = pNode[4].as<float>(); 
-			rhs._22 = pNode[5].as<float>();
-			rhs._23 = pNode[6].as<float>();  
-			rhs._24 = pNode[7].as<float>();
-
-			rhs._33 = pNode[8].as<float>(); 
-			rhs._32 = pNode[9].as<float>(); 
-			rhs._33 = pNode[10].as<float>(); 
-			rhs._34 = pNode[11].as<float>();
-
-			rhs._44 = pNode[12].as<float>(); 
-			rhs._42 = pNode[13].as<float>(); 
-			rhs._43 = pNode[14].as<float>(); 
-			rhs._44 = pNode[15].as<float>();
-
-			return true;
+			size_t i = 0;
+            for (auto& row : rhs.m)
+                for (float& value : row) value = pNode[i++].as<float>();
+            return true;
 		}
 	};
 	template<>
@@ -158,6 +147,7 @@ namespace YAML
 			{
 				node.push_back(pRhs[i]->GetFilePath());
 			}
+            return node;
 		}
 		static bool decode(const Node& pNode, std::vector<Texture*>& pRhs)
 		{
@@ -231,86 +221,201 @@ YAML::Emitter& operator<<(YAML::Emitter& out, const DirectX::XMFLOAT4X4& f)
 	return out;
 }
 
-void SceneSerializer::Serialize(const std::string& filePath, const Scene* pScene)
+namespace
 {
-	YAML::Emitter out;
-	out << YAML::BeginMap;
-	out << YAML::Key << "Scene" << YAML::Value << pScene->m_Name;
-	out << YAML::Key << "GameObjects" << YAML::Value << YAML::BeginSeq;
+    template<class T>
+    YAML::Binary Payload(const std::vector<T>& data)
+    {
+        static_assert(std::is_trivially_copyable<T>::value, "Mesh data must be plain");
+        if (data.empty()) throw std::runtime_error("Empty geometry");
+        return YAML::Binary(reinterpret_cast<const unsigned char*>(data.data()), data.size()*sizeof(T));
+    }
+    template<class T>
+    std::vector<T> Decode(const YAML::Node& node, size_t limit)
+    {
+        const auto data = node.as<YAML::Binary>();
+        if (!data.size() || data.size()%sizeof(T) || data.size()/sizeof(T) > limit)
+            throw std::runtime_error("Invalid geometry length");
+        std::vector<T> result(data.size()/sizeof(T));
+        std::memcpy(result.data(),data.data(),data.size());
+        return result;
+    }
+    // A loader needs the same services as a normal scene. Restore on every exit.
+    struct SceneLoadScope
+    {
+        ResourceManager* original = Locator::GetResourceManagerService();
+        ResourceManager staged;
+        SceneLoadScope() { Locator::ProvideResourceService(&staged); }
+        ~SceneLoadScope() { Locator::ProvideResourceService(original); }
+    };
 
-	// Game objects
-	const std::vector<GameObject*>& pGameObjects{ pScene->GetObjects() };
-	for (GameObject* pGameObject : pGameObjects)
-	{
-		if (!pGameObject)
-			return;
-
-		SerializeGameObject(out, pGameObject);
-	}
-
-	out << YAML::EndSeq;
-	out << YAML::EndMap;
-
-	std::ofstream fout(filePath);
-	if (fout.is_open())
-		fout << out.c_str();
-	else
-		LOG_ERROR("Filepath " + filePath + " does not exist.");
+    YAML::Node EncodeLighting(const LightingSettings& l)
+    {
+        YAML::Node node;
+        auto triple = [](const float* v) { return std::vector<float>{v[0],v[1],v[2]}; };
+        node["direction"] = triple(l.direction);
+        node["color"] = triple(l.color);
+        node["ambient"] = triple(l.ambient);
+        node["fogColor"] = triple(l.fogColor);
+        node["skyZenith"] = triple(l.skyZenith);
+        node["shadowCenter"] = triple(l.shadowCenter);
+        node["intensity"] = l.intensity;
+        node["exposure"] = l.exposure;
+        node["occlusion"] = l.occlusion;
+        node["bloom"] = l.bloom;
+        node["saturation"] = l.saturation;
+        node["contrast"] = l.contrast;
+        node["clouds"] = l.clouds;
+        node["antiAlias"] = l.antiAlias;
+        node["fogDensity"] = l.fogDensity;
+        node["shadowRadius"] = l.shadowRadius;
+        for (const auto& lamp : l.lights)
+        {
+            YAML::Node entry;
+            entry["position"]=triple(lamp.position);
+            entry["color"]=triple(lamp.color);
+            entry["direction"]=triple(lamp.direction);
+            entry["radius"]=lamp.radius;
+            entry["intensity"]=lamp.intensity;
+            entry["coneCosine"]=lamp.coneCosine;
+            node["lights"].push_back(entry);
+        }
+        return node;
+    }
+    float ReadScalar(const YAML::Node& node)
+    {
+        const float value=node.as<float>();
+        if (!std::isfinite(value)) throw std::runtime_error("Non-finite scalar");
+        return value;
+    }
+    float Bounded(const YAML::Node& node, float low, float high)
+    {
+        float value=ReadScalar(node);
+        if (value<low || value>high) throw std::runtime_error("Out of range");
+        return value;
+    }
+    void Triple(const YAML::Node& node, float* target)
+    {
+        if (!node.IsSequence() || node.size()!=3) throw std::runtime_error("Expected three floats");
+        for (size_t i=0;i<3;++i) target[i]=ReadScalar(node[i]);
+    }
+    LightingSettings DecodeLighting(const YAML::Node& node)
+    {
+        LightingSettings l{};
+        Triple(node["direction"],l.direction);
+        Triple(node["color"],l.color);
+        Triple(node["ambient"],l.ambient);
+        Triple(node["fogColor"],l.fogColor);
+        Triple(node["skyZenith"],l.skyZenith);
+        Triple(node["shadowCenter"],l.shadowCenter);
+        l.intensity = Bounded(node["intensity"],0.0f,100000.0f);
+        l.exposure = Bounded(node["exposure"],0.0f,100.0f);
+        l.occlusion = Bounded(node["occlusion"],0.0f,2.0f);
+        l.bloom = Bounded(node["bloom"],0.0f,1.0f);
+        l.saturation = Bounded(node["saturation"],0.0f,2.0f);
+        l.contrast = Bounded(node["contrast"],0.0f,2.0f);
+        l.clouds = Bounded(node["clouds"],0.0f,1.0f);
+        l.antiAlias = Bounded(node["antiAlias"],0.0f,1.0f);
+        l.fogDensity = Bounded(node["fogDensity"],0.0f,1.0f);
+        l.shadowRadius = Bounded(node["shadowRadius"],0.001f,1000000.0f);
+        if (l.direction[0]*l.direction[0]+l.direction[1]*l.direction[1]+l.direction[2]*l.direction[2]<1e-8f)
+            throw std::runtime_error("Invalid sun direction");
+        const auto lights = node["lights"];
+        if (!lights.IsSequence() || lights.size()>LightingSettings::Capacity) throw std::runtime_error("Invalid lights");
+        for (size_t i=0;i<lights.size();++i)
+        {
+            auto& lamp=l.lights[i];
+            const auto entry=lights[i];
+            Triple(entry["position"],lamp.position);
+            Triple(entry["color"],lamp.color);
+            Triple(entry["direction"],lamp.direction);
+            lamp.radius=Bounded(entry["radius"],0,100000);
+            lamp.intensity=Bounded(entry["intensity"],0,100000);
+            lamp.coneCosine=Bounded(entry["coneCosine"],-1,.9999f);
+        }
+        return l;
+    }
 }
-bool SceneSerializer::Deserialize(const std::string& filePath, Scene* pScene, InspectorUI* pInspectorUI)
-{	
-	// Clear Resources from this scene
-	ResourceManager* pResourceManager{ Locator::GetResourceManagerService() };
-	pResourceManager->ClearResources(true);
 
-	// Open files stream
-	std::ifstream stream(filePath);
-	std::stringstream sstream;
-	sstream << stream.rdbuf();
-
-	// Load data
-	YAML::Node data = YAML::Load(sstream.str());
-	if (!data["Scene"])
-		return false;
-
-	// Load sceneName
-	std::string sceneName{ data["Scene"].as<std::string>() };
-	LOG(ErrorLevel::LOG_INFO, "Deserializing scene '{0}'" + sceneName);
-	pScene->m_Name = sceneName;
-
-	// Load gameobjects
-	const YAML::Node gameObjectData = data["GameObjects"];
-	if (gameObjectData)
-	{
-		// Loop over all gameobjects
-		for (YAML::detail::iterator_value yamlGO : gameObjectData)
-		{
-			//uint64_t uuid = yamlGO["GameObject"].as<uint64_t>();
-			
-			GameObject* pGO = new GameObject("");
-
-			DeserializeNameComponent(yamlGO, pGO);
-			DeserializeTransformComponent(yamlGO, pGO);
-			DeserializeCameraComponent(yamlGO, pGO);
-			DeserializeRenderComponent(yamlGO, pGO);
-			DeserializeModelComponent(yamlGO, pGO, pInspectorUI);
-			DeserializeTerrainGeneratorComponent(yamlGO, pGO);
-			
-			pGO->Initialize();
-			pGO->PostInitialize();
-
-			pScene->AddGameObject(pGO);
-		}
-	}
-
-	
-
-	return true;
+bool SceneSerializer::Serialize(const std::string& filePath, const Scene* pScene)
+try
+{
+    if (!pScene || filePath.empty()) return false;
+    YAML::Emitter out;
+    out.SetFloatPrecision(9);
+    out << YAML::BeginMap << YAML::Key << "Scene" << YAML::Value << pScene->m_Name;
+    out << YAML::Key << "Format" << YAML::Value << 3;
+    out << YAML::Key << "Lighting" << YAML::Value << EncodeLighting(pScene->GetLighting());
+    out << YAML::Key << "Shadows" << YAML::Value << pScene->AreShadowsEnabled();
+    out << YAML::Key << "GameObjects" << YAML::Value << YAML::BeginSeq;
+    for (auto* object : pScene->GetObjects())
+    {
+        if (!object) return false;
+        SerializeGameObject(out, object);
+    }
+    out << YAML::EndSeq << YAML::EndMap;
+    if (!out.good() || out.size()>128u*1024u*1024u) return false;
+    const auto temp = filePath + ".tmp";
+    HANDLE handle=CreateFileA(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if (handle==INVALID_HANDLE_VALUE) return false;
+    DWORD written=0;
+    const DWORD size=static_cast<DWORD>(out.size());
+    const bool complete=WriteFile(handle,out.c_str(),size,&written,nullptr) && written==size && FlushFileBuffers(handle);
+    CloseHandle(handle);
+    if (complete && MoveFileExA(temp.c_str(),filePath.c_str(),MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
+    DeleteFileA(temp.c_str());
+    return false;
 }
+catch (const std::exception&) { return false; }
 
-// --------------------
-// Serializing
-// --------------------
+bool SceneSerializer::Deserialize(const std::string& filePath, Scene* pScene, Subject* observerSource)
+try
+{
+    if (!pScene) return false;
+    std::ifstream stream(filePath,std::ios::binary | std::ios::ate);
+    if (!stream || stream.tellg() <= 0 || stream.tellg() > 128*1024*1024) return false;
+    stream.seekg(0);
+    const auto data=YAML::Load(stream);
+    if (!data["Scene"] || !data["GameObjects"].IsSequence()) return false;
+    if (data["Format"] && data["Format"].as<int>()!=3) return false;
+    SceneLoadScope resources;
+    Subject observers;
+    Scene candidate;
+    candidate.m_Name=data["Scene"].as<std::string>();
+    if (data["Lighting"]) candidate.SetLighting(DecodeLighting(data["Lighting"]));
+    if (data["Shadows"]) candidate.EnableShadows(data["Shadows"].as<bool>());
+    for (YAML::detail::iterator_value yamlGO : data["GameObjects"])
+    {
+        if (!yamlGO["NameComponent"] || !yamlGO["TransformComponent"]) return false;
+        auto owned=std::make_unique<GameObject>("");
+        auto* pGO=owned.get();
+        DeserializeNameComponent(yamlGO,pGO);
+        DeserializeTransformComponent(yamlGO,pGO);
+        DeserializeCameraComponent(yamlGO,pGO);
+        DeserializeRenderComponent(yamlGO,pGO);
+        DeserializeModelComponent(yamlGO,pGO,&observers);
+        DeserializeTerrainGeneratorComponent(yamlGO,pGO);
+        candidate.AddGameObject(owned.release());
+        pGO->Initialize();
+        pGO->PostInitialize();
+        if (auto* model=pGO->GetComponent<ModelComponent>())
+        {
+            auto* mesh=model->GetMesh();
+            if (!mesh || !mesh->GetIBuffer() || !mesh->GetVBuffer() || !model->GetMaterial()->GetEffect()) return false;
+        }
+    }
+    Locator::ProvideResourceService(resources.original);
+    resources.original->AdoptSceneResources(resources.staged);
+    if (observerSource) observerSource->SwapObservers(observers);
+    pScene->m_Name.swap(candidate.m_Name);
+    pScene->m_pGameObjects.swap(candidate.m_pGameObjects);
+    pScene->SetLighting(candidate.GetLighting());
+    pScene->EnableShadows(candidate.AreShadowsEnabled());
+    for (auto* object : pScene->m_pGameObjects) object->SetParentScene(pScene);
+    return true;
+}
+catch (const std::exception&) { return false; }
+
 void SceneSerializer::SerializeGameObject(YAML::Emitter& out, GameObject* pGameObject)
 {
 	out << YAML::BeginMap;
@@ -411,7 +516,7 @@ void SceneSerializer::SerializeModelComponent(YAML::Emitter& out, ModelComponent
 
 	SerializeMesh(out, pModelComponent, name);
 	SerializeMaterial(out, pModelComponent);
-	SerializeTexture(out, pModelComponent);
+	if (dynamic_cast<Material_ProcGen*>(pModelComponent->GetMaterial())) SerializeTexture(out, pModelComponent);
 	out << YAML::Key << "FilePath" << YAML::Value << pModelComponent->GetFilePath();
 
 	out << YAML::EndMap;
@@ -431,9 +536,10 @@ void SceneSerializer::SerializeTerrainGeneratorComponent(YAML::Emitter& out, Ter
 	out << YAML::EndMap;
 }
 
-void SceneSerializer::SerializeMesh(YAML::Emitter& out, ModelComponent* pModelComponent, const std::string& name)
+void SceneSerializer::SerializeMesh(YAML::Emitter& out, ModelComponent* pModelComponent, const std::string& /*name*/)
 {
 	Mesh* pMesh{ pModelComponent->m_pMesh };
+    if (!pMesh) throw std::runtime_error("Missing mesh");
 	
 	out << YAML::Key << "Mesh" << YAML::Value;
 	out << YAML::BeginMap;
@@ -450,16 +556,11 @@ void SceneSerializer::SerializeMesh(YAML::Emitter& out, ModelComponent* pModelCo
 		size_t sizeIBuffer{ pMesh->m_AmountIndices * sizeof(uint32_t) };
 		const std::vector<uint32_t>& indices{ ReadBufferData<uint32_t>(pIBuffer, sizeIBuffer, pMesh->m_AmountIndices) };
 		
-		// Create filepath to write the newly created terrain to
-		const std::string filePathBase{ "../VanaheimEngine/Resources/Meshes/" + name + ".obj" };
-		std::string filePathCopy{ filePathBase };
-		const std::string binFilePath{ filePathCopy.append(".vemeta") };
-
-		// Write the terrain to a vemeta file
-		OBJParser parser{};
-		parser.ConvertToBinFormat(binFilePath, vertices, indices);
-
-		out << YAML::Key << "FilePath" << YAML::Value << filePathBase;
+		// Keep generated geometry in the scene. Object labels never form paths.
+        out << YAML::Key << "Layout" << YAML::Value << "VertexInput22f-LE-v1";
+        static_assert(sizeof(Vertex_Input)==22*sizeof(float), "Update scene vertex layout version");
+        out << YAML::Key << "Vertices" << YAML::Value << Payload(vertices);
+        out << YAML::Key << "Indices" << YAML::Value << Payload(indices);
 	}
 	else
 	{
@@ -471,7 +572,24 @@ void SceneSerializer::SerializeMesh(YAML::Emitter& out, ModelComponent* pModelCo
 void SceneSerializer::SerializeMaterial(YAML::Emitter& out, ModelComponent* pModelComponent)
 {
 	Material* pMaterial{ pModelComponent->m_pMaterial };	
-	Material_ProcGen* pMaterialPCG{ CastMaterial<Material_ProcGen>(pMaterial) };
+	if (const auto* surface=dynamic_cast<Material_Basic*>(pMaterial))
+    {
+        const auto& v=surface->GetSurface();
+        YAML::Node entry;
+        entry["MaterialType"]="Basic";
+        entry["MaterialName"]=surface->GetName();
+        entry["Roughness"]=v.roughness;
+        entry["Metallic"]=v.metallic;
+        entry["Emission"]=v.emission;
+        entry["Weathering"]=v.weathering;
+        entry["BaseMap"]=v.baseColor;
+        entry["MRMap"]=v.metallicRoughness;
+        entry["NormalMap"]=v.normal;
+        out << YAML::Key << "Material" << YAML::Value << entry;
+        return;
+    }
+    if (!dynamic_cast<Material_ProcGen*>(pMaterial)) throw std::runtime_error("Unknown material type");
+    Material_ProcGen* pMaterialPCG{ CastMaterial<Material_ProcGen>(pMaterial) };
 
 	out << YAML::Key << "Material" << YAML::Value;
 	out << YAML::BeginMap;
@@ -663,53 +781,70 @@ void SceneSerializer::DeserializeRenderComponent(const YAML::detail::iterator_va
 		pRenderComponent->m_CanRenderComponent = bool(canRenderComponent);
 	}
 }
-void SceneSerializer::DeserializeModelComponent(const YAML::detail::iterator_value& yamlGO, GameObject* pGO, InspectorUI* pInspectorUI)
+void SceneSerializer::DeserializeModelComponent(const YAML::detail::iterator_value& yamlGO, GameObject* pGO, Subject* observerSource)
 {
-	// ------------------------------------------------------------------------------------------------------------
-	// Model Component
-	// ------------------------------------------------------------------------------------------------------------
-	// ------------------------------------------------------------------------------------------------------------
-	/** Get */
-	YAML::Node modelComponent = yamlGO["ModelComponent"];
-	if (modelComponent)
-	{
-		/** Gather */
-		// Mesh
-		std::string filePath{};
-		YAML::Node modelComponent_Mesh = modelComponent["Mesh"];
-		if (modelComponent_Mesh)
-		{
-			filePath = modelComponent_Mesh["FilePath"].as<std::string>();
-		}
-		// Material
-		std::string classType{};
-		std::string materialName{};
-		std::string materialPath{};
-		YAML::Node modelComponent_Material = modelComponent["Material"];
-		if (modelComponent_Material)
-		{
-			classType = modelComponent_Material["MaterialType"].as<std::string>();
-			materialName = modelComponent_Material["MaterialName"].as<std::string>();
-			materialPath = modelComponent_Material["MaterialPath"].as<std::string>();
-		}
-		// Textures
-		std::vector<Texture*> pTextures{};
-		YAML::Node modelComponent_Textures = modelComponent["Textures"];
-		if (modelComponent_Textures)
-		{
-			pTextures = modelComponent["Textures"].as<std::vector<Texture*>>();
-
-			pInspectorUI->AddObserver(pTextures[0]);
-			pInspectorUI->AddObserver(pTextures[1]);
-		}
-		
-		/** Create */
-		ModelComponent* pModelComponent{ new ModelComponent(filePath) };
-		pModelComponent->AddMaterial(CreateMaterial(classType, pTextures));
-
-		/** Add */
-		pGO->AddComponent(pModelComponent);
-	}
+    const auto model=yamlGO["ModelComponent"];
+    if (!model) return;
+    const auto spec=model["Material"];
+    const auto geo=model["Mesh"];
+    const auto type=spec["MaterialType"].as<std::string>();
+    const auto name=spec["MaterialName"].as<std::string>();
+    std::unique_ptr<ModelComponent> component;
+    if (geo["Layout"])
+    {
+        if (geo["Layout"].as<std::string>()!="VertexInput22f-LE-v1") throw std::runtime_error("Mesh version");
+        auto vertices=Decode<Vertex_Input>(geo["Vertices"],1000000);
+        auto indices=Decode<uint32_t>(geo["Indices"],6000000);
+        if (indices.size()%3) throw std::runtime_error("Mesh triangles");
+        for (auto index : indices)
+            if (index>=vertices.size()) throw std::runtime_error("Mesh index");
+        for (const auto& vertex : vertices)
+        {
+            float values[22];
+            std::memcpy(values,&vertex,sizeof(values));
+            for (float value : values) if (!std::isfinite(value)) throw std::runtime_error("Mesh value");
+        }
+        auto mesh=std::make_unique<Mesh>();
+        mesh->Initialize(vertices,indices);
+        component=std::make_unique<ModelComponent>(mesh.get());
+        Locator::GetResourceManagerService()->Store3DMesh(mesh.get(),pGO->GetComponent<NameComponent>()->GetName());
+        mesh.release();
+    }
+    else
+    {
+        const auto path=geo["FilePath"].as<std::string>();
+        if (path.empty()) throw std::runtime_error("Empty asset path");
+        component=std::make_unique<ModelComponent>(path);
+    }
+    if (type=="Basic")
+    {
+        auto* surface=new Material_Basic();
+        surface->SetName(name);
+        component->AddMaterial(surface);
+        if (FAILED(surface->SetSurfaceProperties(Bounded(spec["Roughness"],0,1),Bounded(spec["Metallic"],0,1))))
+            throw std::runtime_error("Material parameters");
+        surface->SetEmission(Bounded(spec["Emission"],0,100));
+        surface->SetWeathering(Bounded(spec["Weathering"],0,1));
+        const auto base=spec["BaseMap"].as<std::string>();
+        const auto mr=spec["MRMap"].as<std::string>();
+        const auto normal=spec["NormalMap"].as<std::string>();
+        if ((!base.empty() || !mr.empty() || !normal.empty()) && FAILED(surface->LoadPBRTextures(base,mr,normal)))
+            throw std::runtime_error("Material textures");
+    }
+    else
+    {
+        if (type!="class Material_ProcGen") throw std::runtime_error("Unsupported material");
+        auto textures=model["Textures"].as<std::vector<Texture*>>();
+        for (auto* texture : textures)
+        {
+            if (!texture) throw std::runtime_error("Invalid texture");
+            if (observerSource) observerSource->AddObserver(texture);
+        }
+        auto* material=CreateMaterial(type,textures);
+        material->SetName(name);
+        component->AddMaterial(material);
+    }
+    pGO->AddComponent(component.release());
 }
 void SceneSerializer::DeserializeTerrainGeneratorComponent(const YAML::detail::iterator_value& yamlGO, GameObject* pGO)
 {

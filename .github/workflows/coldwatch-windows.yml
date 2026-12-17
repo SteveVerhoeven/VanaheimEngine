@@ -56,13 +56,18 @@ jobs:
         shell: pwsh
         run: |
           $env:VANAHEIM_SMOKE = '1'
-          $dir = Join-Path $PWD 'dist/Vanaheim/Vanir'
+          Copy-Item 'dist/Vanaheim' 'dist/Smoke' -Recurse
+          $dir = Join-Path $PWD 'dist/Smoke/Vanir'
           $proc = Start-Process -FilePath "$dir/Vanir.exe" -WorkingDirectory $dir -PassThru
           try {
             if (!$proc.WaitForExit(120000)) { throw 'Editor smoke timed out after 120 seconds' }
             if ($proc.ExitCode -ne 0) { throw "Editor smoke exit code $($proc.ExitCode)" }
             if (!(Test-Path "$dir/smoke-result.txt")) { throw 'No runtime result' }
             if (!(Test-Path "$dir/smoke-scene.bmp")) { throw 'No scene capture' }
+            $before = (Get-FileHash "$dir/smoke-before.bmp" -Algorithm SHA256).Hash
+            $after = (Get-FileHash "$dir/smoke-scene.bmp" -Algorithm SHA256).Hash
+            if ($before -ne $after) { throw 'Scene round-trip changed the rendered image' }
+            Add-Content "$dir/smoke-roundtrip.txt" "identicalFrameSHA256=$after"
             Get-Content "$dir/smoke-result.txt"
             if (Test-Path "$dir/smoke-errors.txt") {
               Get-Content "$dir/smoke-errors.txt"
@@ -78,8 +83,8 @@ jobs:
         with:
           name: runtime-diagnostics
           path: |
-            dist/Vanaheim/Vanir/smoke-*.txt
-            dist/Vanaheim/Vanir/smoke-scene.bmp
+            dist/Smoke/Vanir/smoke-*.txt
+            dist/Smoke/Vanir/smoke-*.bmp
           if-no-files-found: ignore
       - name: Upload validated Windows package
         uses: actions/upload-artifact@v4

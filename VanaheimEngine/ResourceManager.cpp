@@ -192,7 +192,9 @@ bool ResourceManager::MaterialAlreadyLoaded(const Material* material_in, int& ma
 	// Check if you find the name in the map
 	auto result{ std::find_if(m_p3DMaterials.begin(), m_p3DMaterials.end(), [&](MaterialData* pMaterialData)
 	{
-		if (pMaterialData->name == material_in->GetName())
+		if (pMaterialData->pMaterial == material_in ||
+            (!material_in->IsInstance() && !pMaterialData->pMaterial->IsInstance() &&
+             typeid(*material_in) == typeid(*pMaterialData->pMaterial) && pMaterialData->name == material_in->GetName()))
 		{
 			materialID = static_cast<int>(std::find(m_p3DMaterials.begin(), m_p3DMaterials.end(), pMaterialData) - m_p3DMaterials.begin());
 			return true;
@@ -227,6 +229,23 @@ bool ResourceManager::TextureAlreadyLoaded(const std::string& filePath, int& tex
 	if (result != m_pTextures.end())
 		return true;
 	return false;
+}
+
+// Keep editor icons alive while replacing the successfully loaded scene.
+void ResourceManager::AdoptSceneResources(ResourceManager& staged)
+{
+    m_pTextures.reserve(m_pTextures.size()+staged.m_pTextures.size());
+    ClearResources(true);
+    m_p3DMeshes.swap(staged.m_p3DMeshes);
+    m_p3DMaterials.swap(staged.m_p3DMaterials);
+    m_MeshFreeId = staged.m_MeshFreeId;
+    m_MaterialFreeId = staged.m_MaterialFreeId;
+    for (auto* entry : staged.m_pTextures)
+    {
+        entry->ID = m_TextureFreeId++;
+        m_pTextures.push_back(entry);
+    }
+    staged.m_pTextures.clear();
 }
 
 void ResourceManager::ResetInstancedMeshes()

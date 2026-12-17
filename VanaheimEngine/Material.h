@@ -21,6 +21,7 @@ class Material
 		Material(Material&&) = delete;
 		Material& operator=(Material&&) = delete;
 
+		virtual bool IsInstance() const { return false; }
 		virtual void Initialize(ID3D11Device* pDevice) = 0;
 		virtual void Update(GameObject* pParentGameObject) = 0;
 

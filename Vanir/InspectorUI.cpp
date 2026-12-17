@@ -1,5 +1,6 @@
 #include "VanirPCH.h"
 #include "InspectorUI.h"
+#include <Material_Basic.h>
 
 #include "Window.h"
 
@@ -44,6 +45,22 @@ void InspectorUI::Draw()
 
 void InspectorUI::DrawComponents()
 {
+    auto* model = m_pGameObject->GetComponent<ModelComponent>();
+    auto* surface = model ? dynamic_cast<Material_Basic*>(model->GetMaterial()) : nullptr;
+    if (surface && ImGui::CollapsingHeader("Surface", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        const auto& s = surface->GetSurface();
+        float roughness = s.roughness, metallic = s.metallic;
+        float emission = s.emission, weathering = s.weathering;
+        bool edit = ImGui::SliderFloat("Roughness", &roughness, .045f, 1.f);
+        edit = ImGui::SliderFloat("Metallic", &metallic, 0.f, 1.f) || edit;
+        if (edit) surface->SetSurfaceProperties(roughness, metallic);
+        if (ImGui::SliderFloat("Emission", &emission, 0.f, 10.f)) surface->SetEmission(emission);
+        if (ImGui::SliderFloat("Weathering", &weathering, 0.f, 1.f)) surface->SetWeathering(weathering);
+        if (!s.baseColor.empty()) ImGui::TextWrapped("Albedo  %s", s.baseColor.c_str());
+        if (!s.metallicRoughness.empty()) ImGui::TextWrapped("Roughness / metal  %s", s.metallicRoughness.c_str());
+        if (!s.normal.empty()) ImGui::TextWrapped("Normal  %s", s.normal.c_str());
+    }
 	if (m_pGameObject->HasComponent<NameComponent>())
 	{
 		NameComponent* pNameComponent{ m_pGameObject->GetComponent<NameComponent>() };

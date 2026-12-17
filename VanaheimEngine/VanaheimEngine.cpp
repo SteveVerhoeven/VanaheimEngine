@@ -11,6 +11,7 @@
 #include "Graphics.h"
 #include "Application.h"
 #include "Scene.h"
+#include "SceneSerializer.h"
 
 VanaheimEngine::VanaheimEngine()
 			   : m_pTimer(nullptr)
@@ -96,7 +97,29 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
             m_pInputManager->QuitGame();
             return 4;
         }
-		if (smoke && ++frames == 12)
+		if (smoke && ++frames == 5)
+        {
+            auto* active=m_pSceneManager->GetActiveGameScene();
+            std::ofstream trace("smoke-roundtrip.txt");
+            if (!active || active->GetObjects().empty() || FAILED(m_pGraphics->ValidateGameTarget())) return 5;
+            if (!MoveFileExA("smoke-scene.bmp","smoke-before.bmp",MOVEFILE_REPLACE_EXISTING)) return 6;
+            const auto objects=active->GetObjects().size();
+            const auto first=active->GetObjects().front();
+            const auto lighting=active->GetLighting();
+            SceneSerializer serializer;
+            trace << "initialObjects=" << objects << std::endl;
+            if (!serializer.Serialize("smoke-roundtrip.Vanaheim",active)) return 7;
+            trace << "saved=1" << std::endl;
+            std::ofstream("smoke-broken.Vanaheim") << "Scene: invalid\nGameObjects: [{NameComponent: {Name: incomplete}}]";
+            if (serializer.Deserialize("smoke-broken.Vanaheim",active,nullptr) ||
+                active->GetObjects().size()!=objects || active->GetObjects().front()!=first) return 8;
+            trace << "rejectedBrokenScene=1" << std::endl;
+            if (!serializer.Deserialize("smoke-roundtrip.Vanaheim",active,nullptr)) return 9;
+            if (active->GetObjects().size()!=objects || active->GetLighting().exposure!=lighting.exposure ||
+                active->GetLighting().lights[0].intensity!=lighting.lights[0].intensity) return 10;
+            trace << "reloaded=1" << std::endl;
+        }
+        if (smoke && frames == 12)
 		{
 			const auto* scene = m_pSceneManager->GetActiveGameScene();
 			const HRESULT hr = m_pGraphics->ValidateGameTarget();

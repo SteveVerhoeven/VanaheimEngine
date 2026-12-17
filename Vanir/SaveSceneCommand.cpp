@@ -14,6 +14,7 @@ void SaveSceneCommand::SaveScene()
 	if (!filePath.empty())
 	{
 		SceneSerializer serializer{};
-		serializer.Serialize(filePath, Locator::GetSceneManagerService()->GetActiveGameScene());
+		if (!serializer.Serialize(filePath, Locator::GetSceneManagerService()->GetActiveGameScene()))
+            MessageBoxA(nullptr, "Unable to save the scene. Check the destination and material types.", "Vanir", MB_OK | MB_ICONERROR);
 	}
 }

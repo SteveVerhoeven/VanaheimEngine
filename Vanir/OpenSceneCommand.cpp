@@ -24,9 +24,12 @@ void OpenSceneCommand::OpenScene()
 
 	if (!filePath.empty())
 	{
-		Scene* pScene{ Locator::GetSceneManagerService()->ReplaceCurrentGameSceneByNewOne() };
+		Scene* pScene{ Locator::GetSceneManagerService()->GetActiveGameScene() };
 		InspectorUI* pInspectorUI{ Locator::GetEditorService()->GetUI<InspectorUI>() };
 		SceneSerializer serializer{};
-		serializer.Deserialize(filePath, pScene, pInspectorUI);
+		if (serializer.Deserialize(filePath, pScene, pInspectorUI))
+            pInspectorUI->SetHighlightedGameObject(nullptr);
+        else
+            MessageBoxA(nullptr, "The scene could not be loaded. The current scene is still open.", "Vanir", MB_OK | MB_ICONERROR);
 	}
 }

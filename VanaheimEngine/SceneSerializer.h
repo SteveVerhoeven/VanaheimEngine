@@ -1,4 +1,5 @@
 #pragma once
+#include <stdexcept>
 
 namespace YAML
 {
@@ -12,7 +13,7 @@ namespace YAML
 class Mesh;
 class Scene;
 class Texture;
-class InspectorUI;
+class Subject;
 class Material;
 class GameObject;
 class NameComponent;
@@ -31,8 +32,8 @@ class SceneSerializer final
 		SceneSerializer& operator=(const SceneSerializer&) = delete;
 		SceneSerializer& operator=(SceneSerializer&&) noexcept = delete;
 
-		void Serialize(const std::string& filePath, const Scene* pScene);
-		bool Deserialize(const std::string& filePath, Scene* pScene, InspectorUI* pInspectorUI);
+		bool Serialize(const std::string& filePath, const Scene* pScene);
+		bool Deserialize(const std::string& filePath, Scene* pScene, Subject* observerSource);
 
 	protected:
 	private:
@@ -61,7 +62,7 @@ class SceneSerializer final
 		void DeserializeTransformComponent(const YAML::detail::iterator_value& yamlGO, GameObject* pGO);
 		void DeserializeCameraComponent(const YAML::detail::iterator_value& yamlGO, GameObject* pGO);
 		void DeserializeRenderComponent(const YAML::detail::iterator_value& yamlGO, GameObject* pGO);
-		void DeserializeModelComponent(const YAML::detail::iterator_value& yamlGO, GameObject* pGO, InspectorUI* pInspectorUI);
+		void DeserializeModelComponent(const YAML::detail::iterator_value& yamlGO, GameObject* pGO, Subject* observerSource);
 		void DeserializeTerrainGeneratorComponent(const YAML::detail::iterator_value& yamlGO, GameObject* pGO);
 
 		Material* CreateMaterial(const std::string& name, const std::vector<Texture*> pTextures);
@@ -90,24 +91,32 @@ inline const std::vector<T> SceneSerializer::ReadBufferData(ID3D11Buffer* pBuffe
 
 	// Call ID3D11Buffer::GetDesc to get size and other parameters of the buffer you wanna read.
 	D3D11_BUFFER_DESC desc;
-	pBuffer->GetDesc(&desc);
+	if (!pBuffer || bufferSize != sizeof(T)*vectorSize) throw std::runtime_error("Invalid mesh buffer");
+    pBuffer->GetDesc(&desc);
+    if (desc.ByteWidth < bufferSize) throw std::runtime_error("Truncated mesh buffer");
 
 	// Adjust the description of the buffer, set usage to D3D11_USAGE_STAGING, bind flags to zero, and CPU access flags to D3D11_CPU_ACCESS_READ.
 	desc.Usage = D3D11_USAGE_STAGING;
 	desc.BindFlags = 0;
 	desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
 
-	// Create another temporary buffer using the modified description, by calling ID3D11Device::CreateBuffer. Don’t specify initial data, pass nullptr there.
+	// Create another temporary buffer using the modified description, by calling ID3D11Device::CreateBuffer. Donâ€™t specify initial data, pass nullptr there.
 	ID3D11Buffer* pTempBuffer{ nullptr };
 	hr = pDevice->CreateBuffer(&desc, nullptr, &pTempBuffer);
 	LOG_HRESULT(hr, "SceneSerializer::SerializeID3D11Buffer", __FILE__, std::to_string(__LINE__));
 
 	// Copy the source buffer into the newly created temporary one, by calling ID3D11DeviceContext::CopyResource
-	pDeviceContext->CopyResource(pTempBuffer, pBuffer);
+	if (FAILED(hr)) throw std::runtime_error("Mesh staging failed");
+    pDeviceContext->CopyResource(pTempBuffer, pBuffer);
 
 	// Now you can use ID3D11DeviceContext::Map/Unmap to read vertex data from the temporary buffer you created on step 4.
 	D3D11_MAPPED_SUBRESOURCE mappedResource;
-	pDeviceContext->Map(pTempBuffer, 0, D3D11_MAP_READ, 0, &mappedResource);
+	hr = pDeviceContext->Map(pTempBuffer, 0, D3D11_MAP_READ, 0, &mappedResource);
+    if (FAILED(hr))
+    {
+        pTempBuffer->Release();
+        throw std::runtime_error("Mesh readback failed");
+    }
 	memcpy(dataVector.data(), mappedResource.pData, bufferSize);
 	pDeviceContext->Unmap(pTempBuffer, 0);
 

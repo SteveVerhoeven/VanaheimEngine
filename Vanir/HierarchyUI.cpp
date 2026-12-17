@@ -45,7 +45,7 @@ void HierarchyUI::Draw()
 
 		ImGuiTreeNodeFlags flags{ ((m_SelectedGameObject == i) ? ImGuiTreeNodeFlags_Selected : 0) | ImGuiTreeNodeFlags_OpenOnArrow };
 		flags |= ImGuiTreeNodeFlags_SpanAvailWidth;
-		bool opened{ ImGui::TreeNodeEx((void*)(i), flags, pNameComponent->GetName().c_str()) };
+		bool opened{ ImGui::TreeNodeEx((void*)(i), flags, "%s", pNameComponent->GetName().c_str()) };
 		
 		// If an item in the hierarchy is clicked then set the selected object and push the pointer to the inspector ui
 		if (ImGui::IsItemClicked())

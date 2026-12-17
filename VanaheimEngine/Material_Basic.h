@@ -15,7 +15,14 @@ class Material_Basic final : public Material
 		Material_Basic(Material_Basic&&) = delete;
 		Material_Basic& operator=(Material_Basic&&) = delete;
 
-		void Initialize(ID3D11Device* pDevice) override;
+		struct Surface
+        {
+            float roughness = .65f, metallic = 0, emission = 0, weathering = 0;
+            std::string baseColor, metallicRoughness, normal;
+        };
+        bool IsInstance() const override { return true; }
+        const Surface& GetSurface() const { return m_surface; }
+        void Initialize(ID3D11Device* pDevice) override;
 		void Update(GameObject* pParentGameObject) override;
 
 		HRESULT SetLocalLights(const LightingSettings& scene)
@@ -44,8 +51,16 @@ class Material_Basic final : public Material
             return size->SetInt(static_cast<int>(count));
         }
 
-        void SetEmission(float value) { if (m_pDirectXEffect) m_pDirectXEffect->GetVariableByName("gEmission")->AsScalar()->SetFloat(value); }
-        void SetWeathering(float value) { if (m_pDirectXEffect) m_pDirectXEffect->GetVariableByName("gWeathering")->AsScalar()->SetFloat(value); }
+        void SetEmission(float value)
+        {
+            if (m_pDirectXEffect && value >= 0 && value <= 100 &&
+                SUCCEEDED(m_pDirectXEffect->GetVariableByName("gEmission")->AsScalar()->SetFloat(value))) m_surface.emission = value;
+        }
+        void SetWeathering(float value)
+        {
+            if (m_pDirectXEffect && value >= 0 && value <= 1 &&
+                SUCCEEDED(m_pDirectXEffect->GetVariableByName("gWeathering")->AsScalar()->SetFloat(value))) m_surface.weathering = value;
+        }
 
         // Load an optional texture set from explicit asset paths.
 		HRESULT LoadPBRTextures(const std::string& baseColor, const std::string& metallicRoughness, const std::string& normal)
@@ -62,7 +77,10 @@ class Material_Basic final : public Material
 			hr = SetMetallicRoughnessMap(mr.GetShaderResourceView());
 			if (FAILED(hr)) return hr;
 			hr = SetNormalMap(normals.GetShaderResourceView());
-			if (FAILED(hr)) return hr;
+            if (FAILED(hr)) return hr;
+            m_surface.baseColor = baseColor;
+            m_surface.metallicRoughness = metallicRoughness;
+            m_surface.normal = normal;
 			return S_OK;
 		}
 
@@ -145,11 +163,18 @@ class Material_Basic final : public Material
 			auto* m = m_pDirectXEffect->GetVariableByName("gMetallic")->AsScalar();
 			if (!r->IsValid() || !m->IsValid()) return E_FAIL;
 			HRESULT hr = r->SetFloat(roughness);
-			return FAILED(hr) ? hr : m->SetFloat(metallic);
+			if (SUCCEEDED(hr)) hr = m->SetFloat(metallic);
+            if (SUCCEEDED(hr))
+            {
+                m_surface.roughness = roughness;
+                m_surface.metallic = metallic;
+            }
+            return hr;
 		}
 
 	protected:
 
 	private:
+        Surface m_surface{};
 
 };

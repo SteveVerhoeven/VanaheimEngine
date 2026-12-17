@@ -21,6 +21,7 @@ class ResourceManager final
 		ResourceManager& operator=(ResourceManager&&) noexcept = delete;
 
 		void Initialize();
+        void AdoptSceneResources(ResourceManager& staged);
 		
 		/***/
 		Mesh* Load3DMesh(const std::string& name, const std::string& path);
@@ -70,7 +71,10 @@ inline T* ResourceManager::LoadMaterial(T* material)
 	// Check if the Mesh exists already and return the id if it does
 	if (MaterialAlreadyLoaded(material, materialID))
 	{
-		DELETE_POINTER(material);
+		if (material != m_p3DMaterials[materialID]->pMaterial)
+        {
+            DELETE_POINTER(material);
+        }
 		return static_cast<T*>(m_p3DMaterials[materialID]->pMaterial);
 	}
 
