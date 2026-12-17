@@ -520,7 +520,10 @@ unsigned Graphics::RegisterVisible(GameObject* object)
     if(!m_collectIds || !object) return 0;
     m_visible.push_back({object,object->Lifetime()});
     const auto id=static_cast<unsigned>(m_visible.size());
-    if(object==m_selection) m_selectedId=id;
+    if(!gameView && std::find(m_selectedObjects.begin(),m_selectedObjects.end(),object)!=m_selectedObjects.end()){
+        m_selectedId=0x40000000u;
+        return id|m_selectedId;
+    }
     return id;
 }
 
@@ -537,11 +540,46 @@ GameObject* Graphics::Pick(float u,float v)
     image->Release();
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if(FAILED(m_pDeviceContext->Map(m_idPixel,0,D3D11_MAP_READ,0,&mapped))) return nullptr;
-    const UINT id=*static_cast<const UINT*>(mapped.pData);
+    const UINT id=*static_cast<const UINT*>(mapped.pData)&0x3fffffffu;
     m_pDeviceContext->Unmap(m_idPixel,0);
     if(!id || id>m_visible.size()) return nullptr;
     const auto& hit=m_visible[id-1];
     return hit.life.expired() || hit.object->GetToBeRemoved()?nullptr:hit.object;
+}
+
+std::vector<GameObject*> Graphics::PickRect(float left,float top,float right,float bottom)
+{
+    std::vector<GameObject*> hits;
+    if(!m_idPixel || m_collectIds || left>=right || top>=bottom)return hits;
+    auto edge=[](float v,UINT n){return UINT((std::max)(0.f,(std::min)(1.f,v))*n);};
+    D3D11_BOX rect{edge(left,m_idWidth),edge(top,m_idHeight),0,edge(right,m_idWidth),edge(bottom,m_idHeight),1};
+    if(rect.right<=rect.left || rect.bottom<=rect.top)return hits;
+    D3D11_TEXTURE2D_DESC desc{};
+    m_idPixel->GetDesc(&desc);
+    desc.Width=rect.right-rect.left;desc.Height=rect.bottom-rect.top;
+    std::vector<bool> flags(m_visible.size());
+    hits.reserve(m_visible.size());
+    ID3D11Texture2D* staging=nullptr;
+    if(FAILED(m_pDevice->CreateTexture2D(&desc,nullptr,&staging)))return hits;
+    ID3D11Resource* image=nullptr;
+    m_idTarget.sample->GetResource(&image);
+    m_pDeviceContext->CopySubresourceRegion(staging,0,0,0,0,image,0,&rect);
+    image->Release();
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if(SUCCEEDED(m_pDeviceContext->Map(staging,0,D3D11_MAP_READ,0,&mapped))){
+        for(UINT y=0;y<desc.Height;y++){
+            auto* row=reinterpret_cast<const UINT*>(static_cast<const BYTE*>(mapped.pData)+mapped.RowPitch*y);
+            for(UINT x=0;x<desc.Width;x++){
+                const auto id=row[x]&0x3fffffffu;
+                if(id && id<=flags.size())flags[id-1]=true;
+            }
+        }
+        m_pDeviceContext->Unmap(staging,0);
+    }
+    staging->Release();
+    for(size_t i=0;i<flags.size();i++)if(flags[i] && !m_visible[i].life.expired() && !m_visible[i].object->GetToBeRemoved())
+        hits.push_back(m_visible[i].object);
+    return hits;
 }
 
 void Graphics::SetGameRenderTarget()

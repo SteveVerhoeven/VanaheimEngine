@@ -202,6 +202,30 @@ void InspectorUI::DrawComponents()
                 }
             }
             ImGui::Checkbox("Link scale axes",&linked);
+            if(Selection().size()>1){
+                const char* labels[]={"Align world X","Align world Y","Align world Z"};
+                for(int i=0;i<3;i++)if(ImGui::MenuItem(labels[i])){
+                    RecordTransform();
+                    using namespace DirectX;
+                    XMFLOAT3 anchor;
+                    XMStoreFloat3(&anchor,pComponent->WorldNow().r[3]);
+                    for(auto* obj:Selection())if(obj!=m_pGameObject && !obj->locked){
+                        auto* t=obj->GetComponent<TransformComponent>();
+                        XMFLOAT3 world;
+                        XMStoreFloat3(&world,t->WorldNow().r[3]);
+                        if(i==0)world.x=anchor.x;
+                        if(i==1)world.y=anchor.y;
+                        if(i==2)world.z=anchor.z;
+                        auto local=XMLoadFloat3(&world);
+                        if(obj->Parent()){
+                            auto basis=obj->Parent()->GetComponent<TransformComponent>()->WorldNow();
+                            if(std::abs(XMVectorGetX(XMMatrixDeterminant(basis)))<1.e-8f)continue;
+                            local=XMVector3TransformCoord(local,XMMatrixInverse(nullptr,basis));
+                        }
+                        t->Translate(local);
+                    }
+                }
+            }
             ImGui::EndPopup();
         }
         auto fields=[this](const char* title,auto v,float step,int mode){

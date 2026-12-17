@@ -3,6 +3,7 @@
 #include <Texture.h>
 #include "AssetShelf.h"
 #include "Glyph.h"
+#include "Window.h"
 
 static const std::filesystem::path s_GameAssetPath{ "../Game/Assets" };
 
@@ -34,6 +35,28 @@ void ContentBrowserUI::Initialize(const Vanir& /*vEditor*/)
 
 void ContentBrowserUI::Update()
 {
+    auto files=Locator::GetWindowService()->TakeDrops();
+    if(files.empty())return;
+    namespace fs=std::filesystem;
+    size_t copied=0;
+    for(const auto& input:files){
+        try{
+            fs::path source(input);
+            if(!fs::is_regular_file(source) || source.filename().native().find(L':')!=std::wstring::npos)continue;
+            const auto ext=source.extension().wstring();
+            if(ext!=L".glb" && ext!=L".obj" && ext!=L".gltf" && ext!=L".bin" && ext!=L".png" &&
+               ext!=L".bmp" && ext!=L".jpg" && ext!=L".tga" && ext!=L".dds")continue;
+            const auto destination=m_CurrentDirectory/source.filename();
+            if(fs::copy_file(source,destination,fs::copy_options::skip_existing))++copied;
+        }catch(const fs::filesystem_error&){continue;}
+    }
+    m_UIChanged=true;
+    m_project=false;m_search.Clear();m_type=0;
+    ActivateUI();
+    const auto message=std::to_wstring(copied)+L" of "+std::to_wstring(files.size())+
+        L" assets copied into "+m_CurrentDirectory.wstring()+L". Existing names and unsupported files are skipped.";
+    MessageBoxW(nullptr,message.c_str(),L"Import assets",MB_OK);
+
 }
 
 void ContentBrowserUI::FixedUpdate()

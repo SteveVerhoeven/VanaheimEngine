@@ -17,6 +17,7 @@
 // Vanaheim Engine
 #include "Window.h"
 #include "Graphics.h"
+#include <Mesh.h>
 #include "SceneSerializer.h"
 #include "Scene.h"
 #include "UI.h"
@@ -141,7 +142,7 @@ void Vanir::Prerender()
     }
     if(ImGui::GetFrameCount()==12 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
         inspector->SetHighlightedGameObject(nullptr);
-    Locator::GetGraphicsService()->SetSelection(Locator::GetGraphicsService()->gameView?nullptr:inspector->GetHighlightedCameraGameobject());
+    Locator::GetGraphicsService()->SetSelection(inspector->Selection());
 }
 bool Vanir::PreSideCamRender()
 {
@@ -250,7 +251,14 @@ void Vanir::Render()
             const auto point=XMVector3TransformCoord(XMVectorSet(-2.45f,1.14f,-10,1),viewProjection);
             auto* graphics=Locator::GetGraphicsService();
             auto* hit=graphics->Pick(.5f+.5f*XMVectorGetX(point),.5f-.5f*XMVectorGetY(point));
-            const bool valid=SUCCEEDED(graphics->CaptureNormals()) && hit && hit->Parent() && hit->Parent()->GetComponent<NameComponent>()->GetName()=="Track" && hit->GetComponent<NameComponent>()->GetName()=="Barrier 1" &&
+            const auto box=graphics->PickRect(0,0,1,1);
+            XMFLOAT3 surface{},vertex{};
+            auto* mesh=hit && hit->GetComponent<ModelComponent>()?hit->GetComponent<ModelComponent>()->GetMesh():nullptr;
+            const auto eye=XMLoadFloat3(&Locator::GetSceneManagerService()->GetActiveGameScene()->GetSceneCamera()->GetComponent<TransformComponent>()->GetPosition());
+            const auto ray=XMVector3Normalize(XMVectorSubtract(XMVectorSet(-2.45f,1.14f,-10,1),eye));
+            const bool spatial=mesh && mesh->SurfaceHit(hit->GetComponent<TransformComponent>()->WorldNow(),eye,ray,false,surface)
+                && mesh->SurfaceHit(hit->GetComponent<TransformComponent>()->WorldNow(),eye,ray,true,vertex);
+            const bool valid=spatial && box.size()>3 && std::find(box.begin(),box.end(),hit)!=box.end() && SUCCEEDED(graphics->CaptureNormals()) && hit && hit->Parent() && hit->Parent()->GetComponent<NameComponent>()->GetName()=="Track" && hit->GetComponent<NameComponent>()->GetName()=="Barrier 1" &&
                 !graphics->Pick(-.1f,.5f) && !graphics->Pick(1.f,.5f);
             std::ofstream(valid?"smoke-pick.txt":"smoke-errors.txt",std::ios::app)<<"Projected barrier pick: "<<valid<<std::endl;
             if(valid) GetUI<InspectorUI>()->SetHighlightedGameObject(hit);

@@ -142,7 +142,8 @@ class Graphics final : public FrameBackend
         ID3D11RasterizerState* WireState() const { return m_collectIds && editorView==6 && !gameView?m_wire:nullptr; }
         int editorView=0;
         bool gameView=false;
-        void SetSelection(GameObject* object) { m_selection=object; }
+        void SetSelection(const std::vector<GameObject*>& objects) { m_selectedObjects=objects; }
+        std::vector<GameObject*> PickRect(float left,float top,float right,float bottom);
         unsigned RegisterVisible(GameObject* object);
         GameObject* Pick(float u,float v);
         HRESULT CaptureWire() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-wire.bmp"); }
@@ -215,7 +216,7 @@ class Graphics final : public FrameBackend
         ID3D11Texture2D* m_idPixel=nullptr;
         struct VisibleObject { GameObject* object; std::weak_ptr<int> life; };
         std::vector<VisibleObject> m_visible;
-        GameObject* m_selection=nullptr;
+        std::vector<GameObject*> m_selectedObjects;
         unsigned m_selectedId=0;
         bool m_collectIds=false;
         UINT m_idWidth=0,m_idHeight=0;

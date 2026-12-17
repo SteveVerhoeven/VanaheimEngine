@@ -135,14 +135,14 @@ float4 PS(float4 position : SV_POSITION) : SV_TARGET
     [branch] if(gSelected!=0)
     {
         int2 p=int2(position.xy);
-        bool inside=gObjectIds.Load(int3(p,0))==gSelected;
+        bool inside=(gObjectIds.Load(int3(p,0))&gSelected)!=0;
         bool edge=false;
         [unroll] for(int i=1;i<=3;++i)
         {
-            edge=edge || (gObjectIds.Load(int3(p+int2(i,0),0))==gSelected)!=inside;
-            edge=edge || (gObjectIds.Load(int3(p-int2(i,0),0))==gSelected)!=inside;
-            edge=edge || (gObjectIds.Load(int3(p+int2(0,i),0))==gSelected)!=inside;
-            edge=edge || (gObjectIds.Load(int3(p-int2(0,i),0))==gSelected)!=inside;
+            edge=edge || ((gObjectIds.Load(int3(p+int2(i,0),0))&gSelected)!=0)!=inside;
+            edge=edge || ((gObjectIds.Load(int3(p-int2(i,0),0))&gSelected)!=0)!=inside;
+            edge=edge || ((gObjectIds.Load(int3(p+int2(0,i),0))&gSelected)!=0)!=inside;
+            edge=edge || ((gObjectIds.Load(int3(p-int2(0,i),0))&gSelected)!=0)!=inside;
         }
         srgb=lerp(srgb,float3(1,.63,.08),edge?.97:(inside?.13:0));
     }

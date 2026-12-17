@@ -31,6 +31,38 @@ Mesh_Base::~Mesh_Base()
 	DELETE_RESOURCE(m_pInputLayout);
 }
 
+bool Mesh_Base::SurfaceHit(const DirectX::XMMATRIX& world,const DirectX::XMVECTOR& start,
+    const DirectX::XMVECTOR& ray,bool vertex,DirectX::XMFLOAT3& result) const
+{
+    using namespace DirectX;
+    if(m_points.empty() || m_triangles.empty() || std::abs(XMVectorGetX(XMMatrixDeterminant(world)))<1.e-8f)return false;
+    const auto inv=XMMatrixInverse(nullptr,world);
+    const auto origin=XMVector3TransformCoord(start,inv);
+    const auto dir=XMVector3Normalize(XMVector3TransformNormal(ray,inv));
+    float nearest=FLT_MAX;
+    size_t index=0;
+    for(size_t i=0;i+2<m_triangles.size();i+=3){
+        auto a=m_triangles[i],b=m_triangles[i+1],c=m_triangles[i+2];
+        if(a>=m_points.size() || b>=m_points.size() || c>=m_points.size())continue;
+        float distance=0;
+        if(TriangleTests::Intersects(origin,dir,XMLoadFloat3(&m_points[a]),XMLoadFloat3(&m_points[b]),XMLoadFloat3(&m_points[c]),distance)
+            && distance<nearest){nearest=distance;index=i;}
+    }
+    if(nearest==FLT_MAX)return false;
+    auto hit=XMVector3TransformCoord(XMVectorAdd(origin,XMVectorScale(dir,nearest)),world);
+    if(vertex){
+        float best=FLT_MAX;
+        auto point=hit;
+        for(size_t j=0;j<3;j++){
+            auto v=XMVector3TransformCoord(XMLoadFloat3(&m_points[m_triangles[index+j]]),world);
+            float d=XMVectorGetX(XMVector3LengthSq(XMVectorSubtract(v,point)));
+            if(d<best){hit=v;best=d;}
+        }
+    }
+    XMStoreFloat3(&result,hit);
+    return true;
+}
+
 void Mesh_Base::SwapGeometry(Mesh_Base& other)
 {
     std::swap(m_pVBuffer,other.m_pVBuffer);
@@ -39,6 +71,8 @@ void Mesh_Base::SwapGeometry(Mesh_Base& other)
     std::swap(m_AmountIndices,other.m_AmountIndices);
     std::swap(m_bounds,other.m_bounds);
     terrainGrid.swap(other.terrainGrid);
+    m_points.swap(other.m_points);
+    m_triangles.swap(other.m_triangles);
 }
 
 void Mesh_Base::Initialize()
@@ -192,6 +226,8 @@ HRESULT Mesh_Base::CreateIndexBuffer(ID3D11Device* pDevice, const std::vector<ui
 	// Create Index Buffer
 	// ********************************
 	m_AmountIndices = (uint32_t)iBuffer.size();
+    if(iBuffer.size()<=750000)m_triangles=iBuffer;
+    else m_triangles.clear();
 	D3D11_BUFFER_DESC ibd{};
 	ZeroMemory(&ibd, sizeof(ibd));
 	ibd.Usage = D3D11_USAGE_IMMUTABLE;
@@ -228,6 +264,11 @@ HRESULT Mesh_Base::CreateVertexBuffer(ID3D11Device* pDevice, const std::vector<V
 	// ********************************
 	DirectX::BoundingBox::CreateFromPoints(m_bounds,vBuffer.size(),&vBuffer.front().Position,sizeof(Vertex_Input));
     m_AmountVertices = (uint32_t)vBuffer.size();
+    m_points.clear();
+    if(vBuffer.size()<=250000){
+        m_points.reserve(vBuffer.size());
+        for(const auto& vertex:vBuffer)m_points.push_back(vertex.Position);
+    }
 	D3D11_BUFFER_DESC vbd{};
 	ZeroMemory(&vbd, sizeof(vbd));
 	vbd.Usage = D3D11_USAGE_IMMUTABLE;

@@ -180,7 +180,26 @@ void ViewportUI::ShowWindow()
 
     if(!ImGui::IsMouseDown(0))m_axis=-1;
     Navigate(imageOrigin,imageSize);
-    if(!graphics->gameView && !ImGui::GetIO().KeyAlt) DrawHandles(imageOrigin,imageSize,ImGui::GetMousePos(),
+    if(m_MouseInWindow && ImGui::GetIO().KeyShift && ImGui::IsMouseClicked(0) && !graphics->gameView){
+        m_box=true;m_corner=ImGui::GetMousePos();
+    }
+    if(m_box){
+        auto cursor=ImGui::GetMousePos();
+        ImVec2 a{(std::min)(cursor.x,m_corner.x),(std::min)(cursor.y,m_corner.y)};
+        ImVec2 b{(std::max)(cursor.x,m_corner.x),(std::max)(cursor.y,m_corner.y)};
+        auto* list=ImGui::GetWindowDrawList();
+        list->AddRectFilled(a,b,IM_COL32(69,155,255,42));
+        list->AddRect(a,b,IM_COL32(93,172,255,255));
+        if(ImGui::IsKeyPressed(ImGuiKey_Escape,false))m_box=false;
+        else if(!ImGui::IsMouseDown(0)){
+            m_box=false;
+            auto* panel=Locator::GetEditorService()->GetUI<InspectorUI>();
+            auto hits=graphics->PickRect((a.x-imageOrigin.x)/imageSize.x,(a.y-imageOrigin.y)/imageSize.y,
+                (b.x-imageOrigin.x)/imageSize.x,(b.y-imageOrigin.y)/imageSize.y);
+            if(!ImGui::GetIO().KeyCtrl)panel->SetHighlightedGameObject(nullptr);
+            for(auto* obj:hits)if(!panel->Selected(obj))panel->Select(obj,true);
+        }
+    }else if(!graphics->gameView && !ImGui::GetIO().KeyAlt) DrawHandles(imageOrigin,imageSize,ImGui::GetMousePos(),
         m_MouseInWindow && ImGui::IsMouseClicked(0) && !ImGui::IsMouseDown(1),
         ImGui::IsMouseDragging(0,1.f),ImGui::IsMouseDown(0));
     if(ImGui::GetFrameCount()==11 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))

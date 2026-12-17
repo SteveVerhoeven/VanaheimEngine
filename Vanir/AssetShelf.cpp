@@ -2,6 +2,8 @@
 #include "AssetShelf.h"
 #include "StaticAsset.h"
 #include "MeshPreview.h"
+#include <Mesh.h>
+#include <Graphics.h>
 #include "Texture.h"
 #include "Material_Basic.h"
 #include <iomanip>
@@ -58,6 +60,12 @@ void Drop(const fs::path& path,float u,float v)
         const auto point=XMVector3TransformCoord(XMVectorSet(2*u-1,1-2*v,.5f,1),inverse);
         const auto start=camera->OrthoHeight()>0?XMVector3TransformCoord(XMVectorSet(2*u-1,1-2*v,0,1),inverse):XMLoadFloat3(&a);
         const auto ray=XMVector3Normalize(XMVectorSubtract(point,start));
+        auto* hit=Locator::GetGraphicsService()->Pick(u,v);
+        auto* model=hit?hit->GetComponent<ModelComponent>():nullptr;
+        if(model && model->GetMesh() && model->GetMesh()->SurfaceHit(hit->GetComponent<TransformComponent>()->WorldNow(),
+            start,ray,ImGui::GetIO().KeyCtrl,entry.origin)){
+            Start(std::move(entry));return;
+        }
         const float y=XMVectorGetY(ray);
         float distance=std::abs(y)>.0001f?-XMVectorGetY(start)/y:6.f;
         if(!(distance>.25f && distance<200.f))distance=6.f;

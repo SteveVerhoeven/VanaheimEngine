@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#include <vector>
 
 class Window final
 {
@@ -20,11 +21,17 @@ class Window final
 		void SetFullScreen(const bool setFullScreen);
 		bool GetIsFullScreen() const;
 
-		void MinimizeWindow();
+		std::vector<std::wstring> TakeDrops(){
+            std::vector<std::wstring> batch;
+            batch.swap(m_drops);
+            return batch;
+        }
+        void MinimizeWindow();
 		void MaximizeWindow(const bool restore);
 
 	private:
-		std::string m_Name;
+		std::vector<std::wstring> m_drops;
+        std::string m_Name;
 		int m_Height;
 		int m_Width;
 		HINSTANCE m_Instance;

@@ -1,5 +1,7 @@
 #include "VanaheimPCH.h"
 #include "Window.h"
+#include <shellapi.h>
+#pragma comment(lib,"Shell32.lib")
 
 // Vanaheim includes
 #include "resource.h"
@@ -96,6 +98,7 @@ void Window::CreateShowWindow()
 
 	// ShowWindow - Reference: https://docs.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindow
 	ShowWindow(m_Window, SW_SHOWDEFAULT);
+    DragAcceptFiles(m_Window,TRUE);
 }
 
 LRESULT Window::WindowProcedureStatic(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam)
@@ -127,7 +130,23 @@ LRESULT Window::WindowProcedure(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lPara
 
 	switch (msg)
 	{
-		case WM_CLOSE:
+		case WM_DROPFILES:
+        {
+            auto files=reinterpret_cast<HDROP>(wParam);
+            auto count=DragQueryFileW(files,0xffffffffu,nullptr,0);
+            for(UINT i=0;i<count && m_drops.size()<64;i++){
+                auto length=DragQueryFileW(files,i,nullptr,0);
+                if(!length || length>=32768)continue;
+                std::wstring path(length+1,L'\0');
+                if(DragQueryFileW(files,i,path.data(),length+1)==length){
+                    path.resize(length);
+                    m_drops.push_back(std::move(path));
+                }
+            }
+            DragFinish(files);
+            return 0;
+        }
+        case WM_CLOSE:
 		{
 			PostQuitMessage(69);
 			break;

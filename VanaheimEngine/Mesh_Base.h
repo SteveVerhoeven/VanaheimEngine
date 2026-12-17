@@ -20,6 +20,8 @@ class Mesh_Base
 
 		void Initialize();
         std::vector<Vertex_Input> terrainGrid;
+        bool SurfaceHit(const DirectX::XMMATRIX& world,const DirectX::XMVECTOR& start,
+            const DirectX::XMVECTOR& ray,bool vertex,DirectX::XMFLOAT3& result) const;
         void SwapGeometry(Mesh_Base& other);
         const DirectX::BoundingBox& Bounds() const { return m_bounds; }
 		void Initialize(const std::vector<Vertex_Input>& vertices, const std::vector<uint32_t>& indices);
@@ -68,6 +70,8 @@ class Mesh_Base
 		
 		virtual HRESULT CreateInstanceBuffer(ID3D11Device* pDevice) = 0;
 
-	private:
+    private:
+        std::vector<DirectX::XMFLOAT3> m_points;
+        std::vector<uint32_t> m_triangles;
 
 };
