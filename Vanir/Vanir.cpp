@@ -208,6 +208,13 @@ void Vanir::Render()
             passed=passed && !child.Parent() && nearPosition(7);
             panel->Restore(true);
             passed=passed && child.Parent()==&root && nearPosition(8) && child.Reparent(nullptr) && nearPosition(8);
+            panel->SetHighlightedGameObject(&root);
+            panel->Select(&child,true);
+            panel->RecordTransform();
+            panel->MoveGroup({9,8,9});
+            passed=passed && nearPosition(9) && std::abs(parent->GetPosition().x-4.f)<.001f;
+            panel->Restore(false);
+            passed=passed && nearPosition(8) && parent->GetPosition().x==3;
             panel->SetHighlightedGameObject(nullptr);
             auto* world=Locator::GetSceneManagerService()->GetActiveGameScene();
             auto* barrier=world->GetObjectByName("Barrier 1");

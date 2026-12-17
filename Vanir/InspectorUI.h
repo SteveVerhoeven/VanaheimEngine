@@ -22,6 +22,7 @@ class InspectorUI final : public UI, public Subject
 		void ShowWindow() override;
 		
 		void RecordTransform();
+        void MoveGroup(const DirectX::XMFLOAT3& value);
         bool Attach(GameObject* target);
         void Select(GameObject* object,bool extend);
         bool Selected(GameObject* object) const;
@@ -39,7 +40,8 @@ class InspectorUI final : public UI, public Subject
         bool m_reveal=false;
         struct Ref { GameObject* object; std::weak_ptr<int> life; };
         std::vector<Ref> m_others;
-        struct Pose { Ref parent; DirectX::XMFLOAT3 position; DirectX::XMFLOAT4 angles; DirectX::XMFLOAT3 scale; };
+        struct Extra { Ref target; DirectX::XMFLOAT3 position; DirectX::XMFLOAT4 angles; DirectX::XMFLOAT3 scale; };
+        struct Pose { Ref parent; DirectX::XMFLOAT3 position; DirectX::XMFLOAT4 angles; DirectX::XMFLOAT3 scale; std::vector<Extra> others; };
         std::vector<Pose> m_undo, m_redo;
         ImGuiID m_editID = 0;
         Pose CurrentPose() const;

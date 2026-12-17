@@ -36,7 +36,35 @@ InspectorUI::Pose InspectorUI::CurrentPose() const
 {
     auto* t = m_pGameObject->GetComponent<TransformComponent>();
     auto* parent=m_pGameObject->Parent();
-    return { {parent,parent?parent->Lifetime():std::weak_ptr<int>{}},t->GetPosition(), t->GetLocalRotationRadians(), t->GetScale() };
+    Pose pose{ {parent,parent?parent->Lifetime():std::weak_ptr<int>{}},t->GetPosition(), t->GetLocalRotationRadians(), t->GetScale(),{} };
+    for(auto& entry:m_others)if(!entry.life.expired() && !entry.object->locked){
+        auto* other=entry.object->GetComponent<TransformComponent>();
+        pose.others.push_back({entry,other->GetPosition(),other->GetLocalRotationRadians(),other->GetScale()});
+    }
+    return pose;
+}
+
+void InspectorUI::MoveGroup(const DirectX::XMFLOAT3& value)
+{
+    using namespace DirectX;
+    auto* active=m_pGameObject->GetComponent<TransformComponent>();
+    auto delta=XMVectorSubtract(XMLoadFloat3(&value),XMLoadFloat3(&active->GetPosition()));
+    if(auto* parent=m_pGameObject->Parent())delta=XMVector3TransformNormal(delta,parent->GetComponent<TransformComponent>()->WorldNow());
+    for(auto* obj:Selection()){
+        if(obj->locked)continue;
+        bool inherited=false;
+        for(auto* a=obj->Parent();a;a=a->Parent())if(Selected(a) && !a->locked)inherited=true;
+        if(inherited)continue;
+        if(obj==m_pGameObject){active->Translate(value);continue;}
+        auto* t=obj->GetComponent<TransformComponent>();
+        auto local=delta;
+        if(auto* parent=obj->Parent()){
+            auto basis=parent->GetComponent<TransformComponent>()->WorldNow();
+            if(std::abs(XMVectorGetX(XMMatrixDeterminant(basis)))<1.e-8f)continue;
+            local=XMVector3TransformNormal(delta,XMMatrixInverse(nullptr,basis));
+        }
+        t->Translate(XMVectorAdd(XMLoadFloat3(&t->GetPosition()),local));
+    }
 }
 
 std::vector<GameObject*> InspectorUI::Selection() const
@@ -100,6 +128,10 @@ void InspectorUI::Restore(bool redo)
     t->Translate(from.back().position);
     t->SetLocalRotation(from.back().angles);
     t->Scale(from.back().scale);
+    for(auto& entry:from.back().others)if(!entry.target.life.expired() && !entry.target.object->locked){
+        auto* other=entry.target.object->GetComponent<TransformComponent>();
+        other->Translate(entry.position);other->SetLocalRotation(entry.angles);other->Scale(entry.scale);
+    }
     from.pop_back();
 }
 
@@ -150,19 +182,70 @@ void InspectorUI::DrawComponents()
         if(ImGui::SmallButton("Undo")) Restore(false);
         ImGui::SameLine();
         if(ImGui::SmallButton("Redo")) Restore(true);
-        auto fields=[this](const char* title,auto v,float step,auto apply){
+        static bool linked=false,copied=false;
+        static DirectX::XMFLOAT3 translation{},scale{};
+        static DirectX::XMFLOAT4 rotation{};
+        ImGui::SameLine();
+        if(ImGui::SmallButton("..."))ImGui::OpenPopup("Transform actions");
+        if(ImGui::BeginPopup("Transform actions")){
+            if(ImGui::MenuItem("Copy local transform")){
+                translation=pComponent->GetPosition();rotation=pComponent->GetLocalRotationRadians();scale=pComponent->GetScale();copied=true;
+            }
+            const bool paste=ImGui::MenuItem("Paste to selection",nullptr,false,copied);
+            if(paste || ImGui::MenuItem("Reset selection")){
+                RecordTransform();
+                for(auto* obj:Selection())if(!obj->locked){
+                    auto* t=obj->GetComponent<TransformComponent>();
+                    t->Translate(paste?translation:DirectX::XMFLOAT3{});
+                    t->SetLocalRotation(paste?rotation:DirectX::XMFLOAT4{0,0,0,1});
+                    t->Scale(paste?scale:DirectX::XMFLOAT3{1,1,1});
+                }
+            }
+            ImGui::Checkbox("Link scale axes",&linked);
+            ImGui::EndPopup();
+        }
+        auto fields=[this](const char* title,auto v,float step,int mode){
             float values[]={v.x,v.y,v.z};
             ImGui::PushID(title);
-            ImGui::TextUnformatted(title);
-            ImGui::SetNextItemWidth(-1);
-            const bool edit=ImGui::DragFloat3("##XYZ",values,step,0.f,0.f,"%.2f");
-            if(edit){ RecordTransform();apply(values[0],values[1],values[2]); }
-            ImGui::PopID();
-            return edit;
+            ImGui::TextDisabled("%s",title);
+            float width=(std::max)(16.f,(ImGui::GetContentRegionAvail().x-10)/3.f);
+            const ImU32 colors[]={IM_COL32(232,89,82,255),IM_COL32(94,206,125,255),IM_COL32(78,159,252,255)};
+            bool changed=false;
+            for(int i=0;i<3;i++){
+                if(i)ImGui::SameLine();
+                ImGui::PushID(i);
+                ImGui::SetNextItemWidth(width);
+                const float before=values[i];
+                bool edit=ImGui::DragFloat("##value",&values[i],step,0,0,"%.2f");
+                auto a=ImGui::GetItemRectMin();
+                ImGui::GetWindowDrawList()->AddLine({a.x+1,a.y+2},{a.x+1,ImGui::GetItemRectMax().y-2},colors[i],2);
+                if(ImGui::IsItemHovered())ImGui::SetTooltip("%c   Ctrl-click to type, right-click to reset",'X'+i);
+                if(ImGui::IsItemClicked(1)){values[i]=mode==2?1.f:0.f;edit=true;}
+                if(edit){
+                    changed=true;RecordTransform();
+                    if(mode==0)MoveGroup({values[0],values[1],values[2]});
+                    else for(auto* obj:Selection())if(!obj->locked){
+                        auto* t=obj->GetComponent<TransformComponent>();
+                        auto r=t->GetRotation(false);auto s=t->GetScale();
+                        if(mode==1){
+                            (i==0?r.x:i==1?r.y:r.z)+=values[i]-before;
+                            t->Rotate(r.x,r.y,r.z);
+                        }else{
+                            if(linked && std::abs(before)>.00001f){
+                                float factor=values[i]/before;
+                                s.x*=factor;s.y*=factor;s.z*=factor;
+                            }else (i==0?s.x:i==1?s.y:s.z)+=values[i]-before;
+                            t->Scale(s);
+                        }
+                    }
+                }
+                ImGui::PopID();
+            }
+            ImGui::PopID();return changed;
         };
-        hasChanged|=fields("Location   X / Y / Z",pComponent->GetPosition(),.05f,[&](float x,float y,float z){pComponent->Translate(x,y,z);});
-        hasChanged|=fields("Rotation   (degrees)",pComponent->GetRotation(false),.5f,[&](float x,float y,float z){pComponent->Rotate(x,y,z);});
-        hasChanged|=fields("Scale",pComponent->GetScale(),.01f,[&](float x,float y,float z){pComponent->Scale({x,y,z});});
+        hasChanged|=fields(m_pGameObject->Parent()?"Local location":"Location",pComponent->GetPosition(),.05f,0);
+        hasChanged|=fields("Rotation (degrees)",pComponent->GetRotation(false),.5f,1);
+        hasChanged|=fields(linked?"Scale (linked)":"Scale",pComponent->GetScale(),.01f,2);
         if (hasChanged)
 		{
 			if (m_pGameObject->HasComponent<CameraComponent>()) {

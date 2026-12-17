@@ -345,7 +345,7 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
             const auto localDelta=XMVector3TransformNormal(XMVectorSubtract(XMLoadFloat3(&value),XMLoadFloat3(&m_initial)),XMMatrixInverse(nullptr,basis));
             XMStoreFloat3(&value,XMVectorAdd(XMLoadFloat3(&m_initial),localDelta));
         }
-        transform->Translate(value);
+        inspector->MoveGroup(value);
     }else if(m_mode==1){
         const auto start=std::atan2(m_start.y-m_pivot.y,m_start.x-m_pivot.x);
         const auto angle=std::atan2(mouse.y-m_pivot.y,mouse.x-m_pivot.x)-start;
