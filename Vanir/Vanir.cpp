@@ -161,7 +161,8 @@ void Vanir::Render()
             ImGui::ColorEdit3("Ambient", light.ambient);
             ImGui::SliderFloat("Exposure", &light.exposure, 0.1f, 4.0f);
             ImGui::SliderFloat("Fog density", &light.fogDensity, 0.0f, 0.05f, "%.4f");
-            ImGui::ColorEdit3("Fog color", light.fogColor);
+            ImGui::ColorEdit3("Fog / horizon", light.fogColor);
+            ImGui::ColorEdit3("Sky zenith", light.skyZenith);
             scene->SetLighting(light);
             bool shadows = scene->AreShadowsEnabled();
             if (ImGui::Checkbox("Directional shadows", &shadows)) scene->EnableShadows(shadows);

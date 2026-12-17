@@ -1,4 +1,5 @@
 #pragma once
+#include "LightingSettings.h"
 
 class Graphics final
 {
@@ -120,8 +121,8 @@ class Graphics final
 		unsigned long long GetSubmittedIndices() const { return m_submittedIndices; }
 		HRESULT GetLastPresentStatus() const { return m_presentStatus; }
 		float GetGpuMilliseconds() const { return m_gpuMilliseconds; }
-		HRESULT ResolveGame(float exposure);
-		HRESULT ResolveCamera(float exposure);
+		HRESULT ResolveGame(const LightingSettings& lighting);
+		HRESULT ResolveCamera(const LightingSettings& lighting);
 		void ClearBackbuffer();
 		void PresentBackbuffer();
 
@@ -195,7 +196,7 @@ class Graphics final
 		HdrTarget m_hdrGame{}, m_hdrCamera{};
 		ID3DX11Effect* m_composite = nullptr;
 		HRESULT CreateHdrTarget(UINT width, UINT height, HdrTarget& target);
-		HRESULT ResolveHdr(const HdrTarget& target, ID3D11RenderTargetView* output, float exposure);
+		HRESULT ResolveHdr(const HdrTarget& target, ID3D11RenderTargetView* output, const LightingSettings& lighting);
 		HRESULT InitializeDirectX(const int width, const int height);
 		HRESULT CreateDevice_Context();
 		HRESULT CreateFactory();

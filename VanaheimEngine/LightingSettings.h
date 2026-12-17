@@ -10,6 +10,7 @@ struct LightingSettings
     float exposure = 1.0f;
     float fogDensity = 0.0f;
     float fogColor[3] = { 0.35f, 0.40f, 0.45f };
+    float skyZenith[3] = { 0.13f, 0.20f, 0.28f };
     float shadowCenter[3] = { 0.0f, 0.0f, 0.0f };
     float shadowRadius = 50.0f;
 };

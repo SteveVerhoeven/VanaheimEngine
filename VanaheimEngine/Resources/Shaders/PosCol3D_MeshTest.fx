@@ -138,8 +138,9 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
 		float coarse = ConcreteNoise(input.WorldPosition*0.7f);
 		float grain = ConcreteNoise(input.WorldPosition*18.0f);
 		float stains = smoothstep(0.35f,0.65f,ConcreteNoise(input.WorldPosition*0.19f));
-		base = lerp(float3(0.19f,0.18f,0.16f),float3(0.48f,0.46f,0.41f),coarse);
-		base *= lerp(0.65f,1.0f,stains)*(0.85f+0.3f*grain);
+		base = lerp(float3(0.26f,0.25f,0.23f),float3(0.37f,0.35f,0.32f),coarse);
+		base *= lerp(0.86f,1.0f,stains)*(0.94f+0.12f*grain);
+		base *= lerp(1.0f, 0.78f, saturate(n.y));
 		rough = clamp(0.78f+0.18f*grain,0.045f,1.0f);
 		metal = 0.0f;
 	}

@@ -473,8 +473,9 @@ void Graphics::ClearBackbuffer()
 	m_submittedIndices = 0;
 	BeginGpuTimer();
 	m_pDeviceContext->ClearRenderTargetView(m_pRenderTargetView_Main, reinterpret_cast<const float*>(&DirectX::Colors::Black));
-	m_pDeviceContext->ClearRenderTargetView(m_hdrGame.render, reinterpret_cast<const float*>(&DirectX::Colors::Black));
-	m_pDeviceContext->ClearRenderTargetView(m_hdrCamera.render, reinterpret_cast<const float*>(&DirectX::Colors::Black));
+	const float emptyScene[4] = {0,0,0,0};
+	m_pDeviceContext->ClearRenderTargetView(m_hdrGame.render, emptyScene);
+	m_pDeviceContext->ClearRenderTargetView(m_hdrCamera.render, emptyScene);
 	m_pDeviceContext->ClearRenderTargetView(m_pRenderTargetView_Game, reinterpret_cast<const float*>(&DirectX::Colors::Black));
 	m_pDeviceContext->ClearRenderTargetView(m_pRenderTargetView_Camera, reinterpret_cast<const float*>(&DirectX::Colors::Black));
 	m_pDeviceContext->ClearDepthStencilView(m_pDepthStencilViewGame, D3D11_CLEAR_DEPTH | D3D11_CLEAR_STENCIL, 1.0f, 0);
@@ -554,6 +555,38 @@ HRESULT Graphics::ValidateGameTarget() const
 		if (litPixels < 100 || !image.good()) hr = E_FAIL;
 	}
 	staging->Release();
+	if (FAILED(hr)) return hr;
+
+	// Sky makes the composite non-black even without geometry, so independently
+	// test the HDR target's opaque-pixel coverage before declaring smoke success.
+	ID3D11Resource* hdrSource = nullptr;
+	m_hdrGame.sample->GetResource(&hdrSource);
+	if (!hdrSource) return E_UNEXPECTED;
+	desc.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+	ID3D11Texture2D* hdrStaging = nullptr;
+	hr = m_pDevice->CreateTexture2D(&desc, nullptr, &hdrStaging);
+	if (SUCCEEDED(hr))
+	{
+		m_pDeviceContext->CopyResource(hdrStaging, hdrSource);
+		D3D11_MAPPED_SUBRESOURCE hdrMapped{};
+		hr = m_pDeviceContext->Map(hdrStaging, 0, D3D11_MAP_READ, 0, &hdrMapped);
+		if (SUCCEEDED(hr))
+		{
+			unsigned int geometryPixels = 0;
+			for (UINT y = 0; y < desc.Height; ++y)
+			{
+				const auto* row = reinterpret_cast<const unsigned short*>(static_cast<const unsigned char*>(hdrMapped.pData) + y * hdrMapped.RowPitch);
+				for (UINT x = 0; x < desc.Width; ++x)
+					if (row[4*x+3] >= 0x3800 && row[4*x+3] < 0x7c00) ++geometryPixels;
+			}
+			m_pDeviceContext->Unmap(hdrStaging, 0);
+			std::ofstream coverage("smoke-geometry.txt");
+			coverage << "opaqueHDRPixels=" << geometryPixels << '\n';
+			if (geometryPixels < 100 || !coverage.good()) hr = E_FAIL;
+		}
+		hdrStaging->Release();
+	}
+	hdrSource->Release();
 	return FAILED(hr) ? hr : m_pDevice->GetDeviceRemovedReason();
 }
 
@@ -576,11 +609,15 @@ HRESULT Graphics::CreateHdrTarget(UINT width, UINT height, HdrTarget& target)
     return hr;
 }
 
-HRESULT Graphics::ResolveHdr(const HdrTarget& target, ID3D11RenderTargetView* output, float exposure)
+HRESULT Graphics::ResolveHdr(const HdrTarget& target, ID3D11RenderTargetView* output, const LightingSettings& lighting)
 {
+    const float exposure = lighting.exposure;
     if (!m_composite || !target.sample || !output || !(exposure >= 0.0f && exposure <= 100.0f)) return E_INVALIDARG;
     auto* source = m_composite->GetVariableByName("gScene")->AsShaderResource();
     auto* scale = m_composite->GetVariableByName("gExposure")->AsScalar();
+    auto* horizon = m_composite->GetVariableByName("gSkyHorizon")->AsVector();
+    auto* zenith = m_composite->GetVariableByName("gSkyZenith")->AsVector();
+    if (!horizon->IsValid() || !zenith->IsValid()) return E_FAIL;
     auto* pass = m_composite->GetTechniqueByName("Composite")->GetPassByIndex(0);
     if (!source->IsValid() || !scale->IsValid() || !pass->IsValid()) return E_FAIL;
 
@@ -598,6 +635,10 @@ HRESULT Graphics::ResolveHdr(const HdrTarget& target, ID3D11RenderTargetView* ou
     m_pDeviceContext->OMSetRenderTargets(1, &output, nullptr);
     HRESULT hr = source->SetResource(target.sample);
     if (SUCCEEDED(hr)) hr = scale->SetFloat(exposure);
+    float horizonColor[4] = {lighting.fogColor[0], lighting.fogColor[1], lighting.fogColor[2], 0};
+    float zenithColor[4] = {lighting.skyZenith[0], lighting.skyZenith[1], lighting.skyZenith[2], 0};
+    if (SUCCEEDED(hr)) hr = horizon->SetFloatVector(horizonColor);
+    if (SUCCEEDED(hr)) hr = zenith->SetFloatVector(zenithColor);
     if (SUCCEEDED(hr)) hr = pass->Apply(0, m_pDeviceContext);
     if (SUCCEEDED(hr))
     {
@@ -615,13 +656,13 @@ HRESULT Graphics::ResolveHdr(const HdrTarget& target, ID3D11RenderTargetView* ou
     DELETE_RESOURCE(raster);
     return hr;
 }
-HRESULT Graphics::ResolveGame(float exposure)
+HRESULT Graphics::ResolveGame(const LightingSettings& lighting)
 {
-    return ResolveHdr(m_hdrGame, m_pRenderTargetView_Game, exposure);
+    return ResolveHdr(m_hdrGame, m_pRenderTargetView_Game, lighting);
 }
-HRESULT Graphics::ResolveCamera(float exposure)
+HRESULT Graphics::ResolveCamera(const LightingSettings& lighting)
 {
-    return ResolveHdr(m_hdrCamera, m_pRenderTargetView_Camera, exposure);
+    return ResolveHdr(m_hdrCamera, m_pRenderTargetView_Camera, lighting);
 }
 
 // Delayed query ring: never waits or flushes for timing results.

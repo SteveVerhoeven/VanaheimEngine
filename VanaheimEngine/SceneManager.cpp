@@ -88,8 +88,8 @@ void SceneManager::Render(Application& vEditor)
 		pScene->Render();
 	
 	const auto* activeScene = GetActiveGameScene();
-	const float exposure = activeScene ? activeScene->GetLighting().exposure : 1.0f;
-	HRESULT hr = m_pGraphics->ResolveGame(exposure);
+	const LightingSettings lighting = activeScene ? activeScene->GetLighting() : LightingSettings{};
+	HRESULT hr = m_pGraphics->ResolveGame(lighting);
 	LOG_HRESULT(hr, "SceneManager::ResolveGame", __FILE__, std::to_string(__LINE__));
 	if (vEditor.PreSideCamRender())
 	{
@@ -101,7 +101,7 @@ void SceneManager::Render(Application& vEditor)
 		for (Scene* pScene : m_pGameScenes)
 			pScene->Render();
 		
-		hr = m_pGraphics->ResolveCamera(exposure);
+		hr = m_pGraphics->ResolveCamera(lighting);
 		LOG_HRESULT(hr, "SceneManager::ResolveCamera", __FILE__, std::to_string(__LINE__));
 		SetSceneCameraAsMain();
 	}
