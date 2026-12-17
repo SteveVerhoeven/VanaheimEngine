@@ -57,6 +57,8 @@ void ContentBrowserUI::ShowWindow()
 	BeginWindowBase(window_flags);
 	if (ImGui::SmallButton("Refresh")) m_UIChanged=true;
     if(m_CurrentDirectory!=s_GameAssetPath) { ImGui::SameLine(); DrawBackButton(); }
+    ImGui::SameLine();
+    ImGui::TextDisabled("%s",m_CurrentDirectory.filename().string().c_str());
     Draw();
 	EndWindowBase();
 }
@@ -69,7 +71,7 @@ void ContentBrowserUI::Draw()
 	const ImVec2 windowSize = pWindow->Size;
 
 	ImGuiTableFlags flags = ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersInnerV;
-	if(windowSize.x<390)
+	if(windowSize.y<185.f || windowSize.x<390.f)
     {
         DrawFoldersAndFiles(0);
     }
@@ -167,7 +169,9 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
 	static float padding = 16.f;
 	static float thumbnailSize = 48.f;
 
-	float cellSize = thumbnailSize + padding;
+	const bool compact=ImGui::GetWindowHeight()<185.f;
+    float iconSize=compact?24.f:thumbnailSize;
+    float cellSize = compact?90.f:thumbnailSize + padding;
 	float panelWidth = ImGui::GetContentRegionAvail().x;
 	int columnCount = (int)(panelWidth / (cellSize+6.f));
 	if (columnCount < 1) columnCount = 1;
@@ -180,7 +184,7 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
 			ImGui::PushID(file.FileName.c_str());
 
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{ 0,0,0,0 });
-			ImGui::ImageButton((ImTextureID)file.Icon->GetShaderResourceView(), { thumbnailSize, thumbnailSize });
+			ImGui::ImageButton((ImTextureID)file.Icon->GetShaderResourceView(), { iconSize, iconSize });
 			ImGui::PopStyleColor();
             const bool navigate=ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
 
@@ -228,7 +232,7 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
 		ImGui::EndTable();
 	}
 
-	DrawSliders(padding, thumbnailSize, rowHeight);
+	if(!compact) DrawSliders(padding, thumbnailSize, rowHeight);
 }
 
 void ContentBrowserUI::DrawFolderHierarchy()

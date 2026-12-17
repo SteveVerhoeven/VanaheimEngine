@@ -13,14 +13,14 @@ Scene_ObjectLoading::~Scene_ObjectLoading()
 void Scene_ObjectLoading::Initialize()
 {
     const District::Yard district;
-    auto build = [this](const char* name, const District::Batch& batch, float roughness, float metallic)
+    auto build = [this](const char* name, const District::Batch& batch, float roughness, float metallic, District::V pivot)
     {
         std::vector<Vertex_Input> vertices;
         vertices.reserve(batch.vertices.size());
         for(const auto& v : batch.vertices)
         {
             Vertex_Input vertex{};
-            vertex.Position = {v.p.x,v.p.y,v.p.z};
+            vertex.Position = {v.p.x-pivot.x,v.p.y-pivot.y,v.p.z-pivot.z};
             vertex.Color = {v.color.x,v.color.y,v.color.z};
             vertex.Normal = {v.n.x,v.n.y,v.n.z};
             vertex.UV = {v.u,v.v};
@@ -31,21 +31,29 @@ void Scene_ObjectLoading::Initialize()
         Locator::GetResourceManagerService()->Store3DMesh(mesh,name);
         auto* mat = new Material_Basic();
         mat->SetName(name);
-        Create3DObject(name, {0,0,0}, mesh, mat);
+        Create3DObject(name, {pivot.x,pivot.y,pivot.z}, mesh, mat);
         auto* surface = static_cast<Material_Basic*>(GetObjectByName(name)->GetComponent<ModelComponent>()->GetMaterial());
         const HRESULT hr = surface->SetSurfaceProperties(roughness,metallic);
         LOG_HRESULT(hr, "District surface", __FILE__, std::to_string(__LINE__));
         return surface;
     };
-    build("Foundry and transfer bridge",district.yard,.72f,.08f)->SetWeathering(.65f);
-    build("Snow laden spruce",district.trees,.86f,0)->SetWeathering(.65f);
-    build("Switch engine",district.train,.53f,.37f)->SetWeathering(1.f);
-    build("Glass and lamps",district.windows,.24f,0)->SetEmission(1.f);
-    build("Rail bed",district.ground,.9f,0)->SetWeathering(1.f);
-    auto* steel = build("Freight",district.steel,1,1);
-    const HRESULT maps = steel->LoadPBRTextures("../Game/Assets/Textures/BenchmarkSteelBase.bmp",
-        "../Game/Assets/Textures/BenchmarkSteelMR.bmp","../Game/Assets/Textures/BenchmarkSteelNormal.bmp");
-    LOG_HRESULT(maps, "District textures", __FILE__, std::to_string(__LINE__));
+    build("Track",district.yard,.72f,.08f,{})->SetWeathering(.65f);
+    build("Rail bed",district.ground,.9f,0,{})->SetWeathering(1.f);
+    for(const auto& part:district.items)
+    {
+        const bool steel=part.name.find("Freight ")==0;
+        const bool train=part.name.find("Switch engine ")==0;
+        const bool tree=part.name.find("Spruce ")==0;
+        auto* surface=build(part.name.c_str(),part.mesh,steel?1.f:train?.53f:tree?.86f:.72f,
+                            steel?1.f:train?.37f:tree?0.f:.08f,part.pivot);
+        if(steel)
+        {
+            const HRESULT maps=surface->LoadPBRTextures("../Game/Assets/Textures/BenchmarkSteelBase.bmp",
+                "../Game/Assets/Textures/BenchmarkSteelMR.bmp","../Game/Assets/Textures/BenchmarkSteelNormal.bmp");
+            LOG_HRESULT(maps, "District textures", __FILE__, std::to_string(__LINE__));
+        }
+        else surface->SetWeathering(train?1.f:.65f);
+    }
 
     LightingSettings light;
     for(int i=0;i<4;++i)

@@ -264,7 +264,8 @@ float4 PS(VS_OUTPUT input,out uint objectId : SV_Target1) : SV_Target0
         }
         radiance+=BRDF(n,v,l,base,rough,metal)*energy.rgb*(energy.w*attenuation);
     }
-    radiance += gEmission * input.Color;
+    // HDR vertex colors carry emissive panes and lamps on the parent mesh.
+    radiance += max(gEmission,step(1.001,max(input.Color.r,max(input.Color.g,input.Color.b)))) * input.Color;
 	float distanceToCamera = length(gCameraPosition - input.WorldPosition);
 	float transmittance = exp(-max(gFogDensity, 0.0f) * distanceToCamera);
 	radiance = lerp(max(gFogColor, 0.0f), radiance, transmittance);

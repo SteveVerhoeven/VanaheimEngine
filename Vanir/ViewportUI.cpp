@@ -11,6 +11,7 @@
 #include "Vanir.h"
 #include "AssetShelf.h"
 #include <cmath>
+#include <fstream>
 
 ViewportUI::ViewportUI()
 		   : UI("Viewport")
@@ -110,7 +111,37 @@ void ViewportUI::ShowWindow()
 		ImGui::EndDragDropTarget();
 	}
 
-	DrawHandles(imageOrigin, imageSize);
+	DrawHandles(imageOrigin,imageSize,ImGui::GetMousePos(),
+        m_MouseInWindow && ImGui::IsMouseClicked(0) && !ImGui::IsMouseDown(1),
+        ImGui::IsMouseDragging(0,1.f),ImGui::IsMouseDown(0));
+    if(ImGui::GetFrameCount()==11 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
+    {
+        // Exercise hit testing and a two-step drag on the real selection.
+        auto* panel=Locator::GetEditorService()->GetUI<InspectorUI>();
+        if(auto* object=panel->GetHighlightedCameraGameobject()){
+            const bool hovered=m_MouseInWindow;
+            m_MouseInWindow=true;
+            auto* t=object->GetComponent<TransformComponent>();
+            const auto start=t->GetPosition();
+            const auto pivot=m_center;
+            auto* list=ImGui::GetWindowDrawList();
+            list->PushClipRect({0,0},{0,0},true);
+            DrawHandles(imageOrigin,imageSize,pivot,true,false,true);
+            DrawHandles(imageOrigin,imageSize,{pivot.x+12,pivot.y},false,true,true);
+            DrawHandles(imageOrigin,imageSize,{pivot.x+24,pivot.y},false,true,true);
+            const auto moved=t->GetPosition();
+            bool valid=m_axis==3 && std::abs(moved.x-start.x)>.01f && panel->CanRestore(false);
+            panel->Restore(false);
+            valid=valid && t->GetPosition().x==start.x && !panel->CanRestore(false);
+            panel->Restore(true);
+            valid=valid && t->GetPosition().x==moved.x;
+            panel->Restore(false);
+            list->PopClipRect();
+            m_axis=-1;
+            m_MouseInWindow=hovered;
+            std::ofstream(valid?"smoke-drag.txt":"smoke-errors.txt",std::ios::app)<<"Viewport drag, undo, redo: "<<valid<<std::endl;
+        }
+    }
     // Mouse check
 	SceneCameraMovement* pSceneCameraMovement{ Locator::GetSceneManagerService()->GetActiveGameScene()->GetSceneCamera()->GetComponent<SceneCameraMovement>() };
 	if (pSceneCameraMovement) pSceneCameraMovement->SetMouseInViewport(m_MouseInWindow);
@@ -122,12 +153,12 @@ void ViewportUI::ShowWindow()
 	ImGui::PopStyleVar();
 }
  
-void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size)
+void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool click, bool dragging, bool held)
 {
     using namespace DirectX;
     auto* inspector = Locator::GetEditorService()->GetUI<InspectorUI>();
     auto* selected = inspector->GetHighlightedCameraGameobject();
-    if (!ImGui::IsMouseDown(0) || selected != m_dragTarget) m_axis = -1;
+    if (!held || selected != m_dragTarget) m_axis = -1;
     auto* transform = selected ? selected->GetComponent<TransformComponent>() : nullptr;
     auto* camera = Locator::GetSceneCameraService();
     const auto& io=ImGui::GetIO();
@@ -140,8 +171,6 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size)
         if(ImGui::IsKeyPressed(ImGuiKey_F,false)) m_frame=true;
         if(ImGui::IsKeyPressed(ImGuiKey_Escape,false)){ inspector->SetHighlightedGameObject(nullptr);return; }
     }
-    const auto mouse=ImGui::GetMousePos();
-    const bool click=m_MouseInWindow && ImGui::IsMouseClicked(0) && !ImGui::IsMouseDown(1);
     auto pick=[&](){
         inspector->SetHighlightedGameObject(Locator::GetGraphicsService()->Pick(
             (mouse.x-origin.x)/size.x,(mouse.y-origin.y)/size.y));
@@ -173,6 +202,7 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size)
     };
     ImVec2 center;
     if(!project(pos,center)){ if(click) pick();return; }
+    m_center=center;
     auto* draw=ImGui::GetWindowDrawList();
     draw->PushClipRect(origin,{origin.x+size.x,origin.y+size.y},true);
     const ImU32 colors[]={IM_COL32(255,87,72,255),IM_COL32(96,232,133,255),IM_COL32(72,163,255,255)};
@@ -224,7 +254,7 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size)
     }
     draw->AddCircleFilled(center,6,active==3?IM_COL32(255,220,72,255):IM_COL32_WHITE);
     draw->PopClipRect();
-    if(m_axis<0 || !ImGui::IsMouseDragging(0,1.f)) return;
+    if(m_axis<0 || !dragging) return;
     if(!m_recorded){inspector->RecordTransform();m_recorded=true;}
     const float mx=mouse.x-m_start.x,my=mouse.y-m_start.y;
     auto snap=[&](float v,float step){return m_snap?std::round(v/step)*step:v;};

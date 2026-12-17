@@ -1,5 +1,6 @@
 #pragma once
 #include <vector>
+#include <string>
 #include <cmath>
 #include <cstdint>
 
@@ -60,47 +61,57 @@ namespace District
     constexpr V glass{.038f,.075f,.096f}, amber{3.4f,1.22f,.32f}, cement{.22f,.232f,.225f};
     struct Yard
     {
-        Batch yard, windows, steel, ground, trees, train;
+        Batch yard, ground;
+        struct Item { std::string name; V pivot; Batch mesh; };
+        std::vector<Item> items;
+        Batch& item(const char* label,V pivot)
+        {
+            items.push_back({std::string(label)+" "+std::to_string(items.size()+1),pivot,{}});
+            return items.back().mesh;
+        }
         void mill(float x,float z,int bays,int floors,V finish)
         {
+            auto& building=item("Mill",{x,0,z+6});
             const float width=3.25f*static_cast<float>(bays),height=4.f*static_cast<float>(floors)+1;
-            yard.box(x,height*.5f,z+6,width,height,12,finish);
-            yard.box(x,.65f,z, width+.24f,1.32f,.32f,cement);
-            yard.box(x,height,z+6,width+.6f,.38f,12.6f,iron);
-            yard.box(x,height+.25f,z+6,width+.55f,.15f,12.5f,snow);
+            building.box(x,height*.5f,z+6,width,height,12,finish);
+            building.box(x,.65f,z, width+.24f,1.32f,.32f,cement);
+            building.box(x,height,z+6,width+.6f,.38f,12.6f,iron);
+            building.box(x,height+.25f,z+6,width+.55f,.15f,12.5f,snow);
             for (int i=0;i<=bays;++i)
             {
                 const float u=x-width*.5f+3.25f*static_cast<float>(i);
-                yard.box(u,height*.5f,z-.12f,.31f,height,.42f,finish*.72f);
+                building.box(u,height*.5f,z-.12f,.31f,height,.42f,finish*.72f);
                 if (i==bays) break;
                 for (int f=0;f<floors;++f)
                 {
                     float y=2.72f+4*static_cast<float>(f);
-                    yard.box(u+1.625f,y,z-.06f,2.52f,2.42f,.18f,iron);
-                    yard.box(u+1.625f,y-1.21f,z-.18f,2.68f,.12f,.35f,snow);
+                    building.box(u+1.625f,y,z-.06f,2.52f,2.42f,.18f,iron);
+                    building.box(u+1.625f,y-1.21f,z-.18f,2.68f,.12f,.35f,snow);
                     for(int j=0;j<4;++j) for(int k=0;k<3;++k)
                     {
                         const bool on=(i*17+f*7+bays)%5==0 && (i+j*3+k*5)%11!=0;
-                        (on?windows:yard).box(u+.755f+.58f*float(j),y+.735f*(float(k)-1),z-.16f,
+                        building.box(u+.755f+.58f*float(j),y+.735f*(float(k)-1),z-.16f,
                             .543f,.69f,.04f,on?amber*.58f:glass*(.7f+.11f*float((i+j+k)%5)));
                     }
                 }
             }
             for(float side : {-1.f,1.f})
                 for(int i=0;i<5;++i)
-                    yard.box(x+side*width*.5f,height*.5f,z+float(i)*2.8f,.3f,height,.34f,finish*.68f);
+                    building.box(x+side*width*.5f,height*.5f,z+float(i)*2.8f,.3f,height,.34f,finish*.68f);
         }
         void stack(float x,float z,float h)
         {
+            auto& chimney=item("Chimney",{x,0,z});
             for(int i=0;i<12;++i)
             {
                 float a=float(i)/12.f,b=float(i+1)/12.f;
-                yard.tube(x,z,h*a,h*b,1.6f-.86f*a,1.6f-.86f*b,(i>7&&i%2==0)?cement*2:brick);
-                yard.tube(x,z,h*b-.17f,h*b,1.65f-.86f*b,1.65f-.86f*b,iron);
+                chimney.tube(x,z,h*a,h*b,1.6f-.86f*a,1.6f-.86f*b,(i>7&&i%2==0)?cement*2:brick);
+                chimney.tube(x,z,h*b-.17f,h*b,1.65f-.86f*b,1.65f-.86f*b,iron);
             }
         }
         void locomotive(float z)
         {
+            auto& train=item("Switch engine",{0,0,z+4});
             constexpr V paint{.315f,.046f,.024f}, band{.88f,.52f,.09f}, tyre{.015f,.018f,.02f};
             // Static shunting engine, recessed radiator grille and front coupler.
             train.box(0,.69f,z+4,2.52f,.47f,8,tyre);
@@ -122,7 +133,7 @@ namespace District
                 train.box(side*1.01f,.43f,z+4,.22f,.75f,7.6f,tyre);
                 train.box(side*.99f,.82f,z-.38f,.46f,.31f,.29f,tyre);
                 train.box(side*.88f,1.42f,z+.4f,.35f,.29f,.19f,iron);
-                windows.box(side*.88f,1.42f,z+.29f,.23f,.17f,.04f,amber*1.8f);
+                train.box(side*.88f,1.42f,z+.29f,.23f,.17f,.04f,amber*1.8f);
                 train.box(side*1.28f,1.72f,z,.05f,1,.05f,band);
                 train.beam({side*1.28f,2.21f,z},{side*1.28f,2.21f,z+5},.053f,band);
                 for(int j=0;j<4;++j)
@@ -134,6 +145,7 @@ namespace District
         }
         void spruce(float x,float z,float h)
         {
+            auto& trees=item("Spruce",{x,0,z});
             trees.tube(x,z,0,h,.14f,.03f,brick*.42f);
             for(int i=0;i<8;++i)
             {
@@ -166,14 +178,15 @@ namespace District
             for(int i=0;i<7;++i)
             {
                 const float z=-13.f+float(i)*2.65f;
-                yard.box(-5.65f,.42f,z,.47f,.84f,2.51f,cement);
-                yard.box(-5.65f,.86f,z,.48f,.08f,2.49f,snow);
-                yard.box(-5.66f,1.49f,z-1.28f,.095f,2.98f,.1f,iron);
+                auto& fence=item("Fence",{-5.65f,0,z});
+                fence.box(-5.65f,.42f,z,.47f,.84f,2.51f,cement);
+                fence.box(-5.65f,.86f,z,.48f,.08f,2.49f,snow);
+                fence.box(-5.66f,1.49f,z-1.28f,.095f,2.98f,.1f,iron);
                 for(int j=0;j<10;++j)
-                    yard.box(-5.68f,1.68f,z-1.14f+.258f*float(j),.13f,1.66f+.2f*std::sin(float(i*7+j)),.218f,
+                    fence.box(-5.68f,1.68f,z-1.14f+.258f*float(j),.13f,1.66f+.2f*std::sin(float(i*7+j)),.218f,
                         V{.16f,.102f,.06f}*(.68f+.28f*std::cos(float(i*3+j))));
                 for(float y : {1.f,2.25f})
-                    yard.box(-5.58f,y,z,.1f,.12f,2.65f,iron);
+                    fence.box(-5.58f,y,z,.1f,.12f,2.65f,iron);
             }
         }
         Yard()
@@ -198,46 +211,50 @@ namespace District
             mill(19,37,8,4,brick);
             stack(-6,40,25); stack(-1,43,22); stack(23,52,29);
             for(int i=-7;i<=7;++i)
-                yard.box(12.f*float(i),3,76+float((i*i)%6),12,8+float((i*i)%11),15,cement*.56f);
+                item("Warehouse",{12.f*float(i),0,76+float((i*i)%6)}).box(12.f*float(i),3,76+float((i*i)%6),12,8+float((i*i)%11),15,cement*.56f);
             // Enclosed transfer gallery spanning the rail approach.
-            yard.box(0,7.5f,14,17,2.5f,3,iron);
-            yard.box(0,8.85f,14,17.4f,.22f,3.3f,snow);
+            auto& gallery=item("Transfer bridge",{0,0,14});
+            gallery.box(0,7.5f,14,17,2.5f,3,iron);
+            gallery.box(0,8.85f,14,17.4f,.22f,3.3f,snow);
             for(int i=-6;i<=6;++i)
             {
                 float x=float(i);
-                yard.box(x,7.5f,12.46f,.9f,1.52f,.1f,glass);
-                yard.beam({x-.5f,6.32f,12.3f},{x+.5f,8.66f,12.3f},.12f,iron);
+                gallery.box(x,7.5f,12.46f,.9f,1.52f,.1f,glass);
+                gallery.beam({x-.5f,6.32f,12.3f},{x+.5f,8.66f,12.3f},.12f,iron);
             }
             for(float x : {-5.6f,5.6f})
             {
-                yard.box(x,3.15f,14,.32f,6.3f,.5f,iron);
-                yard.beam({x,4,14},{x*.62f,6.3f,14},.23f,iron);
-                yard.box(x,.45f,14,.9f,.92f,.9f,cement);
+                gallery.box(x,3.15f,14,.32f,6.3f,.5f,iron);
+                gallery.beam({x,4,14},{x*.62f,6.3f,14},.23f,iron);
+                gallery.box(x,.45f,14,.9f,.92f,.9f,cement);
             }
             for(float x : {-1.02f,1.02f})
                 yard.box(x,.034f,0,.1f,.075f,56,iron);
             for(int i=0;i<3;++i)
             {
                 float x=5.1f+.5f*float(i), z=-9+6.6f*float(i);
-                steel.box(x,1.24f,z,2.5f,2.5f,5.9f,iron);
-                yard.box(x,2.53f,z,2.54f,.1f,5.94f,snow);
+                auto& freight=item("Freight",{x,0,z});
+                freight.box(x,1.24f,z,2.5f,2.5f,5.9f,iron);
+                freight.box(x,2.53f,z,2.54f,.1f,5.94f,snow);
                 for(float dx : {-1.22f,-.21f,.21f,1.22f})
-                    yard.box(x+dx,1.25f,z-2.99f,.064f,2.47f,.08f,iron);
-                for(int j=0;j<20;++j) yard.box(x-1.25f,1.26f,z-2.8f+.29f*float(j),.105f,2.44f,.06f,iron);
+                    freight.box(x+dx,1.25f,z-2.99f,.064f,2.47f,.08f,iron);
+                for(int j=0;j<20;++j) freight.box(x-1.25f,1.26f,z-2.8f+.29f*float(j),.105f,2.44f,.06f,iron);
             }
             for(int i=0;i<4;++i)
             {
                 float z=-11+12*float(i);
-                yard.box(-4.3f,3.45f,z,.14f,6.9f,.14f,iron);
-                yard.box(-4.3f,6.44f,z,1.68f,.11f,.15f,iron);
-                yard.beam({-4.3f,4.7f,z},{-3.1f,5.3f,z},.095f,iron);
-                yard.box(-3.1f,5.32f,z,.75f,.14f,.38f,iron);
-                windows.box(-3.1f,5.22f,z,.65f,.085f,.32f,amber*3);
+                auto& pole=item("Lamp",{-4.3f,0,z});
+                pole.box(-4.3f,3.45f,z,.14f,6.9f,.14f,iron);
+                pole.box(-4.3f,6.44f,z,1.68f,.11f,.15f,iron);
+                pole.beam({-4.3f,4.7f,z},{-3.1f,5.3f,z},.095f,iron);
+                pole.box(-3.1f,5.32f,z,.75f,.14f,.38f,iron);
+                pole.box(-3.1f,5.22f,z,.65f,.085f,.32f,amber*3);
                 if(i==3) break;
+                auto& wire=item("Overhead lines",{-4.3f,6.48f,z+6});
                 for(float x : {-5.f,-3.6f}) for(int j=0;j<12;++j)
                 {
                     auto cable=[=](float t){return V{x,6.48f-2.6f*t*(1-t),z+t*12};};
-                    yard.beam(cable(float(j)/12),cable(float(j+1)/12),.027f,iron);
+                    wire.beam(cable(float(j)/12),cable(float(j+1)/12),.027f,iron);
                 }
             }
         }

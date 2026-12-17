@@ -40,6 +40,7 @@ void HierarchyUI::Draw()
     previous=current;
     if(reveal && current->HasComponent<NameComponent>() && !filter.PassFilter(current->GetComponent<NameComponent>()->GetName().c_str())) filter.Clear();
     filter.Draw("Search", -56.f);
+    ImGui::BeginChild("Objects");
     m_pScene=Locator::GetSceneManagerService()->GetActiveGameScene();
     // Displaying all game objects
 	const std::vector<GameObject*>& gameObjects{ Locator::GetSceneManagerService()->GetActiveGameScene()->GetObjects() };
@@ -53,8 +54,10 @@ void HierarchyUI::Draw()
 		if (!pNameComponent || !filter.PassFilter(pNameComponent->GetName().c_str())) continue;
         ImGui::PushID(gameObjects[i]);
         const bool active=current==gameObjects[i];
+        if(active) ImGui::PushStyleColor(ImGuiCol_Header,IM_COL32(29,93,158,255));
         if(ImGui::Selectable(pNameComponent->GetName().empty()?"Unnamed":pNameComponent->GetName().c_str(),active))
             m_pInspectorUI->SetHighlightedGameObject(gameObjects[i]);
+        if(active) ImGui::PopStyleColor();
         if(active && reveal) ImGui::SetScrollHereY(.5f);
         
 		if (ImGui::BeginPopupContextItem())
@@ -102,4 +105,5 @@ void HierarchyUI::Draw()
 
 		ImGui::EndPopup();
 	}
+    ImGui::EndChild();
 }

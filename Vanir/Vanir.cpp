@@ -213,13 +213,7 @@ void Vanir::Render()
     }
     for (UI* pUI : m_pUIs)
         pUI->ShowWindow();
-    if (m_focusViewport && ImGui::FindWindowByName("Viewport"))
-    {
-        ImGui::SetWindowFocus("ContentBrowser");
-        ImGui::SetWindowFocus("Inspector");
-        ImGui::SetWindowFocus("Viewport");
-        m_focusViewport = false;
-    }
+
 
     auto* scene = Locator::GetSceneManagerService()->GetActiveGameScene();
     if (ImGui::Begin("Lighting") && scene)
@@ -307,6 +301,13 @@ void Vanir::Render()
             static_cast<unsigned long>(graphics->GetLastPresentStatus()));
     }
     ImGui::End();
+    if (m_focusViewport && ImGui::FindWindowByName("Viewport"))
+    {
+        ImGui::SetWindowFocus("ContentBrowser");
+        ImGui::SetWindowFocus("Inspector");
+        ImGui::SetWindowFocus("Viewport");
+        m_focusViewport = false;
+    }
 }
 void Vanir::Postrender()
 {
@@ -335,6 +336,7 @@ void Vanir::InitializeImGui(Window* pWindow, Graphics* pGraphics)
         io.ConfigFlags |= ImGuiConfigFlags_ViewportsEnable; // Keep CI on a single window.
 
     io.ConfigViewportsNoDecoration = true;
+    io.ConfigWindowsMoveFromTitleBarOnly = true;
 
     if (!ImGui_ImplWin32_Init(pWindow->GetWindowHandle()))
         LOG(ErrorLevel::LOG_ERROR, "UIManager::UIManager >> ImGui_ImplWin32_Init << failed");

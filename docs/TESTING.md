@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.5 / v0.6 DX11 candidate)
+# VanaheimEngine Windows test instructions (v0.6.1 DX11 editor)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -31,14 +31,17 @@ Do not enable that environment variable for normal play.
 
 - New layouts focus the scene viewport. The camera tab falls back to the scene when no preview camera is selected. Window reopens closed panels. File shares New, Open and Save As commands with keyboard shortcuts.
 - Smoke checks undo, redo, branching, selection reset and camera component removal on a temporary object. See smoke-history.txt. This exercises the underlying commands without simulating mouse input.
-- Filter the hierarchy, select an object and drag a colored axis endpoint in the viewport. A click on empty hierarchy space deselects. Rotation and scale use Inspector fields.
-- Undo transform and Redo store up to 64 poses for the current selection. One continuous mouse drag is one edit. Selecting another object clears history. Material edits, component changes and deletion are outside this stack.
+- Click a visible mesh or search the Hierarchy and select a row. Check the amber outline on visible pixels, matching row and editable name. Click the sky or press Escape over the viewport to clear selection.
+- W moves, E rotates and R scales while the mouse is over the viewport. Drag along a red X, green Y or blue Z handle. Drag the white centre for screen-plane movement or uniform scale. Snap steps are 0.5 units, 15 degrees or 10 percent of the starting scale. F frames the selection. Hold RMB for flight with WASD.
+- For precise changes, Ctrl-click a transform number in Inspector and type a value. Check Undo and Redo, then save and reopen the scene.
+- The fresh switchyard has individual mills, trees, fences, lamps and containers. Saved geometry retains its old grouping. Instanced groves select as a group. Light sources and cables are separate from movable fixtures.
+- Undo and Redo store up to 64 poses for the current selection. One continuous mouse drag is one edit. Selecting another object clears history. Material edits, component changes and deletion are outside this stack.
 - Select a camera for preview. Check that a 60-degree FOV remains 60 after save and reload. The editor keeps its own navigation camera when switching scenes. Check diagonal WASD movement and mouse rotation while holding RMB.
 - Repeat create, open, delete and close with the debug allocator enabled to investigate leaks. The automated Release job does not measure leaks.
 
 ## Renderer v0.4
 
 - Lighting > Sky reflections controls a procedural HDR cubemap with six GGX-filtered roughness levels. Changing the horizon, zenith or clouds rebuilds the probe. Performance reports availability. The probe represents the sky and ground gradient, excluding local geometry. External HDRI import is outside this version.
-- Inspector > Surface > Opacity (dithered) uses ordered 4x4 coverage in the main, preview and directional shadow passes. It preserves HDR depth. Expect stippling on thin surfaces. This is unsuitable for clear refractive glass.
+- Inspector > Surface > Opacity uses ordered 4x4 coverage in the main, preview and directional shadow passes. It preserves HDR depth. Expect stippling on thin surfaces. This is unsuitable for clear refractive glass.
 - Both settings persist in scene YAML. Older scenes default to 0.65 sky reflections and opaque surfaces. Setting bloom to zero skips the highlight sampling loop.
 - The smoke scene requires a ready probe. Frame 3 disables reflections and frame 4 sets basic materials to 50% coverage. Both captures must differ from restored frame 5. CI also compares frame 5 with reloaded frame 12. A difference proves that a control affects the frame, without establishing artistic quality or physical accuracy.
