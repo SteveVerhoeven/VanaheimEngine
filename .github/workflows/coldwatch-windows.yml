@@ -64,6 +64,7 @@ jobs:
             if ($proc.ExitCode -ne 0) { throw "Editor smoke exit code $($proc.ExitCode)" }
             if (!(Test-Path "$dir/smoke-result.txt")) { throw 'No runtime result' }
             if (!(Test-Path "$dir/smoke-scene.bmp")) { throw 'No scene capture' }
+            if (!(Test-Path "$dir/smoke-editor.bmp")) { throw 'No editor capture' }
             $before = (Get-FileHash "$dir/smoke-before.bmp" -Algorithm SHA256).Hash
             $after = (Get-FileHash "$dir/smoke-scene.bmp" -Algorithm SHA256).Hash
             if ($before -ne $after) { throw 'Scene round-trip changed the rendered image' }

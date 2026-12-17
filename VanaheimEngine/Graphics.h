@@ -175,7 +175,10 @@ class Graphics final : public FrameBackend
 		IDXGIFactory* m_pDXGIFactory;
 		IDXGISwapChain* m_pSwapChain;
 
-		ID3D11Resource* m_pRenderTargetBuffer_Main;
+		ID3D11Texture2D* m_pRenderTargetBuffer_Main;
+        HRESULT CaptureTarget(ID3D11Texture2D* target, const char* path) const;
+        bool m_smokeCapture = false;
+        unsigned int m_smokeFrame = 0;
 		ID3D11RenderTargetView* m_pRenderTargetView_Main;
 		
 		ID3D11Texture2D* m_pDepthStencilBufferGame;

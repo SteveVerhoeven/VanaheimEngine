@@ -30,11 +30,14 @@ void CameraViewportUI::ShowWindow()
 
 	Graphics* pGraphics{ Locator::GetGraphicsService() };
 	ID3D11ShaderResourceView* pSRV{ pGraphics->GetShaderResourceView_Camera() };
-	const float width{ ImGui::GetWindowWidth() };
-	const float height{ ImGui::GetWindowHeight() };
-	ImGui::Image(pSRV, ImVec2{ width, height });
+	const auto available=ImGui::GetContentRegionAvail();
+    const float width=(std::max)(1.f,(std::min)(available.x,available.y*16.f/9.f));
+    const float height=width*9.f/16.f;
+    const auto origin=ImGui::GetCursorPos();
+    ImGui::SetCursorPos({origin.x+(available.x-width)*.5f,origin.y+(available.y-height)*.5f});
+    ImGui::Image(pSRV, ImVec2{ width, height });
 
-	EndWindowBase();
+    EndWindowBase();
 
 	ImGui::PopStyleVar();
 }

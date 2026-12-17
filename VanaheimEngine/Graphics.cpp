@@ -188,7 +188,8 @@ HRESULT Graphics::CreateDevice_Context()
 	// Creating device
 	/* D3D11CreateDevice - Parameters */
 	IDXGIAdapter* pAdapter{ 0 };
-	D3D_DRIVER_TYPE driverType = GetEnvironmentVariableA("VANAHEIM_SMOKE", nullptr, 0) ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE;
+	m_smokeCapture = GetEnvironmentVariableA("VANAHEIM_SMOKE", nullptr, 0) != 0;
+    D3D_DRIVER_TYPE driverType = m_smokeCapture ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE;
 	HMODULE software{ 0 };
 	UINT flags{ createDeviceFlags };
 	const D3D_FEATURE_LEVEL* pFeatureLevels{ 0 };
@@ -485,7 +486,12 @@ void Graphics::ClearBackbuffer()
 void Graphics::PresentBackbuffer()
 {
 	EndGpuTimer();
-	m_presentStatus = m_pSwapChain->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
+    if (m_smokeCapture && ++m_smokeFrame==12)
+    {
+        const HRESULT captured=CaptureTarget(m_pRenderTargetBuffer_Main,"smoke-editor.bmp");
+        if (FAILED(captured)) { m_presentStatus=captured; return; }
+    }
+    m_presentStatus = m_pSwapChain->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
 }
 
 void Graphics::SetGameRenderTarget()
@@ -506,18 +512,18 @@ void Graphics::SetMainRenderTarget()
 }
 
 // A synchronous readback is intentionally restricted to smoke testing, never the frame loop.
-HRESULT Graphics::ValidateGameTarget() const
+HRESULT Graphics::CaptureTarget(ID3D11Texture2D* target, const char* path) const
 {
-	if (!IsReady() || !m_pRenderTargetBuffer_Game) return E_UNEXPECTED;
+	if (!IsReady() || !target) return E_UNEXPECTED;
 	D3D11_TEXTURE2D_DESC desc{};
-	m_pRenderTargetBuffer_Game->GetDesc(&desc);
+	target->GetDesc(&desc);
 	desc.Usage = D3D11_USAGE_STAGING;
 	desc.BindFlags = 0;
 	desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
 	ID3D11Texture2D* staging = nullptr;
 	HRESULT hr = m_pDevice->CreateTexture2D(&desc, nullptr, &staging);
 	if (FAILED(hr)) return hr;
-	m_pDeviceContext->CopyResource(staging, m_pRenderTargetBuffer_Game);
+	m_pDeviceContext->CopyResource(staging, target);
 	D3D11_MAPPED_SUBRESOURCE mapped{};
 	hr = m_pDeviceContext->Map(staging, 0, D3D11_MAP_READ, 0, &mapped);
 	if (SUCCEEDED(hr))
@@ -534,7 +540,7 @@ HRESULT Graphics::ValidateGameTarget() const
 		info.biPlanes = 1;
 		info.biBitCount = 32;
 		info.biCompression = BI_RGB;
-		std::ofstream image("smoke-scene.bmp", std::ios::binary);
+		std::ofstream image(path, std::ios::binary);
 		image.write(reinterpret_cast<const char*>(&file), sizeof(file));
 		image.write(reinterpret_cast<const char*>(&info), sizeof(info));
 		std::vector<unsigned char> bgra(desc.Width * 4);
@@ -556,9 +562,20 @@ HRESULT Graphics::ValidateGameTarget() const
 		if (litPixels < 100 || !image.good()) hr = E_FAIL;
 	}
 	staging->Release();
-	if (FAILED(hr)) return hr;
+    return hr;
+}
 
-	// Sky makes the composite non-black even without geometry, so independently
+HRESULT Graphics::ValidateGameTarget() const
+{
+    HRESULT hr=CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-scene.bmp");
+    if (FAILED(hr)) return hr;
+    D3D11_TEXTURE2D_DESC desc{};
+    m_pRenderTargetBuffer_Game->GetDesc(&desc);
+    desc.Usage = D3D11_USAGE_STAGING;
+    desc.BindFlags = 0;
+    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+
+    // Sky makes the composite non-black even without geometry, so independently
 	// test the HDR target's opaque-pixel coverage before declaring smoke success.
 	ID3D11Resource* hdrSource = nullptr;
 	m_hdrGame.sample->GetResource(&hdrSource);

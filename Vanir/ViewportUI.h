@@ -23,5 +23,4 @@ class ViewportUI final : public UI
 
 	private:
 		bool m_MouseInWindow;
-		bool IsMouseInViewport(ImGuiWindow* pWindow, const ImVec2& windowSize) const;
 };

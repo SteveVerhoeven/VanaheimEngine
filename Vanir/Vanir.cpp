@@ -148,12 +148,11 @@ void Vanir::Render()
     for (UI* pUI : m_pUIs)
         pUI->ShowWindow();
 
-    if (ImGui::Begin("Lighting and diagnostics"))
+    auto* scene = Locator::GetSceneManagerService()->GetActiveGameScene();
+    if (ImGui::Begin("Lighting") && scene)
     {
-        const float fps = ImGui::GetIO().Framerate;
-        ImGui::Text("Frame interval average: %.2f ms (%.1f FPS)", fps > 0.0f ? 1000.0f / fps : 0.0f, fps);
-        auto* scene = Locator::GetSceneManagerService()->GetActiveGameScene();
-        if (scene)
+        ImGui::TextDisabled("ENVIRONMENT");
+        ImGui::PushItemWidth(-108.f);
         {
             auto light = scene->GetLighting();
             ImGui::SliderFloat("Sun intensity", &light.intensity, 0.0f, 8.0f);
@@ -194,17 +193,30 @@ void Vanir::Render()
             scene->SetLighting(light);
             bool shadows = scene->AreShadowsEnabled();
             if (ImGui::Checkbox("Directional shadows", &shadows)) scene->EnableShadows(shadows);
-            ImGui::Text("Shadow pass: %s", scene->GetShadowStatus() == S_OK ? "OK" : (shadows ? "Not ready / failed" : "Disabled"));
-            ImGui::Text("Shadow draws: %u", scene->GetShadowDraws());
-            auto* graphics = Locator::GetGraphicsService();
-            if (graphics->GetGpuMilliseconds() >= 0.0f)
-                ImGui::Text("GPU render time (delayed): %.2f ms", graphics->GetGpuMilliseconds());
-            else ImGui::TextUnformatted("GPU timing: unavailable / pending");
-            ImGui::Text("Indexed scene draws: %u", graphics->GetDrawCalls());
-            ImGui::Text("Submitted indices: %llu", graphics->GetSubmittedIndices());
-            ImGui::Text("Last present: 0x%08lX", static_cast<unsigned long>(graphics->GetLastPresentStatus()));
-            ImGui::TextUnformatted("DX11 | HDR scene + filmic composite");
         }
+        ImGui::PopItemWidth();
+    }
+    ImGui::End();
+    if (ImGui::Begin("Performance") && scene)
+    {
+        auto* graphics = Locator::GetGraphicsService();
+        const float fps = ImGui::GetIO().Framerate;
+        const float ms = fps>0 ? 1000.f/fps : 0.f;
+        const float gpu = graphics->GetGpuMilliseconds();
+        static float history[120]{};
+        static int cursor=0;
+        history[cursor]=ImGui::GetIO().DeltaTime*1000.f;
+        cursor=(cursor+1)%120;
+        ImGui::Text("%.1f FPS    %.2f ms/frame",fps,ms);
+        ImGui::SameLine();
+        if (gpu>=0) ImGui::Text("    GPU  %.2f ms",gpu);
+        else ImGui::TextDisabled("    GPU  pending");
+        ImGui::PlotLines("##Frame time",history,120,cursor,nullptr,0.f,(std::max)(33.f,ms*2),{-1,28});
+        ImGui::Text("%u draws    %llu indices    %u shadow draws", graphics->GetDrawCalls(),
+            graphics->GetSubmittedIndices(),scene->GetShadowDraws());
+        ImGui::TextDisabled("DX11    HDR    Shadows %s    Present 0x%08lX",
+            scene->GetShadowStatus()==S_OK ? "ready" : (scene->AreShadowsEnabled()?"unavailable":"off"),
+            static_cast<unsigned long>(graphics->GetLastPresentStatus()));
     }
     ImGui::End();
 }
@@ -322,12 +334,32 @@ void Vanir::InitDockSpace(const bool drawCustomTitleBar)
     // Submit the DockSpace
     ImGuiStyle& style = ImGui::GetStyle();
     const float minWinSizeX{ style.WindowMinSize.x };
-    style.WindowMinSize.x = 370.f;
+    style.WindowMinSize.x = 120.f;
 
     ImGuiIO& io = ImGui::GetIO();
     if (io.ConfigFlags & ImGuiConfigFlags_DockingEnable)
     {
         ImGuiID dockspace_id = ImGui::GetID("MyDockSpace");
+        if (!ImGui::DockBuilderGetNode(dockspace_id))
+        {
+            const auto room = ImGui::GetContentRegionAvail();
+            ImGui::DockBuilderAddNode(dockspace_id, ImGuiDockNodeFlags_DockSpace);
+            ImGui::DockBuilderSetNodeSize(dockspace_id, room);
+            ImGuiID canvas=dockspace_id, left=0, right=0, bottom=0;
+            const bool compact=room.x<1200;
+            ImGui::DockBuilderSplitNode(canvas, ImGuiDir_Right, compact?.28f:.225f, &right, &canvas);
+            ImGui::DockBuilderSplitNode(canvas, ImGuiDir_Left, compact?.245f:.215f, &left, &canvas);
+            ImGui::DockBuilderSplitNode(canvas, ImGuiDir_Down, compact?.30f:.24f, &bottom, &canvas);
+            ImGui::DockBuilderDockWindow("Hierarchy",left);
+            ImGui::DockBuilderDockWindow("ContentBrowser",left);
+            ImGui::DockBuilderDockWindow("Viewport",canvas);
+            ImGui::DockBuilderDockWindow("CameraViewport",canvas);
+            ImGui::DockBuilderDockWindow("Lighting",right);
+            ImGui::DockBuilderDockWindow("Inspector",right);
+            ImGui::DockBuilderDockWindow("Performance",bottom);
+            ImGui::DockBuilderDockWindow("Console",bottom);
+            ImGui::DockBuilderFinish(dockspace_id);
+        }
         ImGui::DockSpace(dockspace_id, ImVec2(0.0f, 0.0f));
     }
     style.WindowMinSize.x = minWinSizeX;
@@ -339,35 +371,29 @@ void Vanir::CloseDockSpace()
 
 void Vanir::SetThemeColors()
 {
-    const float alpha{ 1.f };
-
-    ImGuiStyle& style{ ImGui::GetStyle() };
-    ImVec4(&colors)[55] { style.Colors };
-    colors[ImGuiCol_WindowBg] = ImVec4{ 0.1f, 0.105f, 0.11f, alpha };
-
-    // Headers
-    colors[ImGuiCol_Header] = ImVec4{ 0.20f, 0.2050f, 0.210f, alpha };
-    colors[ImGuiCol_HeaderHovered] = ImVec4{ 0.30f, 0.3050f, 0.310f, alpha };
-    colors[ImGuiCol_HeaderActive] = ImVec4{ 0.15f, 0.1505f, 0.151f, alpha };
-
-    // Buttons
-    colors[ImGuiCol_Button] = ImVec4{ 0.20f, 0.2050f, 0.210f, alpha };
-    colors[ImGuiCol_ButtonHovered] = ImVec4{ 0.30f, 0.3050f, 0.310f, alpha };
-    colors[ImGuiCol_ButtonActive] = ImVec4{ 0.15f, 0.1505f, 0.151f, alpha };
-
-    // Frame bg
-    colors[ImGuiCol_FrameBg] = ImVec4{ 0.20f, 0.2050f, 0.210f, alpha };
-    colors[ImGuiCol_FrameBgHovered] = ImVec4{ 0.30f, 0.3050f, 0.310f, alpha };
-    colors[ImGuiCol_FrameBgActive] = ImVec4{ 0.15f, 0.1505f, 0.151f, alpha };
-
-    // Tabs
-    colors[ImGuiCol_Tab] = ImVec4{ 0.15f, 0.1505f, 0.151f, alpha };
-    colors[ImGuiCol_TabHovered] = ImVec4{ 0.38f, 0.3805f, 0.381f, alpha };
-    colors[ImGuiCol_TabActive] = ImVec4{ 0.28f, 0.2805f, 0.281f, alpha };
-    colors[ImGuiCol_TabUnfocused] = ImVec4{ 0.15f, 0.1505f, 0.151f, alpha };
-    colors[ImGuiCol_TabUnfocusedActive] = ImVec4{ 0.20f, 0.2050f, 0.210f, alpha };
-
-    colors[ImGuiCol_TitleBg] = ImVec4{ 0.15f, 0.1505f, 0.151f, alpha };
-    colors[ImGuiCol_TitleBgActive] = ImVec4{ 0.15f, 0.1505f, 0.151f, alpha };
-    colors[ImGuiCol_TitleBgCollapsed] = ImVec4{ 0.15f, 0.1501f, 0.151f, alpha };
+    auto& style=ImGui::GetStyle();
+    style.FramePadding={6,4};
+    style.ItemSpacing={7,7};
+    style.WindowPadding={10,10};
+    style.ScrollbarSize=11;
+    style.FrameRounding=3;
+    style.GrabRounding=3;
+    style.TabRounding=3;
+    auto* colors=style.Colors;
+    const ImVec4 ink{.063f,.077f,.094f,1}, panel{.096f,.116f,.14f,1};
+    const ImVec4 field{.145f,.179f,.21f,1}, hover{.19f,.29f,.34f,1};
+    const ImVec4 active{.145f,.335f,.39f,1}, accent{.33f,.79f,.84f,1};
+    colors[ImGuiCol_WindowBg]=panel;
+    colors[ImGuiCol_Text]={.86f,.90f,.93f,1};
+    colors[ImGuiCol_TextDisabled]={.57f,.65f,.73f,1};
+    colors[ImGuiCol_Border]=colors[ImGuiCol_Separator]=field;
+    colors[ImGuiCol_Header]=colors[ImGuiCol_FrameBg]=colors[ImGuiCol_Button]=field;
+    colors[ImGuiCol_HeaderHovered]=colors[ImGuiCol_ButtonHovered]=colors[ImGuiCol_FrameBgHovered]=hover;
+    colors[ImGuiCol_HeaderActive]=colors[ImGuiCol_ButtonActive]=colors[ImGuiCol_FrameBgActive]=active;
+    colors[ImGuiCol_Tab]=colors[ImGuiCol_TabUnfocused]=ink;
+    colors[ImGuiCol_TabHovered]=hover;
+    colors[ImGuiCol_TabActive]=colors[ImGuiCol_TabUnfocusedActive]=active;
+    colors[ImGuiCol_TitleBg]=colors[ImGuiCol_TitleBgActive]=colors[ImGuiCol_TitleBgCollapsed]=ink;
+    colors[ImGuiCol_SliderGrab]=colors[ImGuiCol_CheckMark]=colors[ImGuiCol_PlotLines]=accent;
+    colors[ImGuiCol_SliderGrabActive]={.91f,.72f,.37f,1};
 }

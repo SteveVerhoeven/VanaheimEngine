@@ -32,31 +32,21 @@ void ViewportUI::ShowWindow()
 	// Begin window with these flags
 	ImGuiWindowFlags window_flags{};
 	window_flags |= ImGuiWindowFlags_NoScrollbar;
-	window_flags |= ImGuiWindowFlags_AlwaysAutoResize;
-	BeginWindowBase(window_flags);
+	window_flags |= ImGuiWindowFlags_NoScrollWithMouse;
+    BeginWindowBase(window_flags);
 
-	// Get the window size
-	ImGuiWindow* pWindow = ImGui::FindWindowByName(m_Name.c_str());
-	const ImVec2 windowSize = pWindow->Size;
+    // Docked and floating viewports use the same letterboxed display.
+    const auto available=ImGui::GetContentRegionAvail();
+    const float width=(std::max)(1.f,(std::min)(available.x,available.y*16.f/9.f));
+    const ImVec2 imageSize{width,width*9.f/16.f};
+    const auto origin=ImGui::GetCursorPos();
+    ImGui::SetCursorPos({origin.x+(available.x-imageSize.x)*.5f,origin.y+(available.y-imageSize.y)*.5f});
 
-	// Calculate the image size;
-	ImVec2 imageSize{};
-	{
-		float height{ windowSize.y };
-		if (!pWindow->DockNode->IsHiddenTabBar())
-			height -= ImGui::GetFrameHeight();
-
-		imageSize = { height / 9 * 16, height };
-	}
-
-	// Set the position of where the image should start drawing
-	if(windowSize.x > imageSize.x)
-		ImGui::SetCursorPosX(windowSize.x / 2 - imageSize.x / 2);
-
-	// Display the image
+    // Display the image
 	Graphics* pGraphics{ Locator::GetGraphicsService() };
 	ID3D11ShaderResourceView* pSRV{ pGraphics->GetShaderResourceView_Game() };
-	ImGui::Image(pSRV, ImVec2{ imageSize.x, imageSize.y });
+	ImGui::Image(pSRV, imageSize);
+    m_MouseInWindow=ImGui::IsItemHovered();
 
 	// Drag Drop
 	if(ImGui::BeginDragDropTarget())
@@ -72,9 +62,12 @@ void ViewportUI::ShowWindow()
 			// Get the openscene command
 			InputManager* pInputManager{ Locator::GetInputManagerService() };
 			Command* pCommand{ pInputManager->GetCommand({ KeyboardButton::L_CTRL, KeyboardButton::O }) };
-			OpenSceneCommand* pOpenSceneCommand{ static_cast<OpenSceneCommand*>(pCommand) };
-			pOpenSceneCommand->SetPath(fullPath);
-			pOpenSceneCommand->Execute();
+			OpenSceneCommand* pOpenSceneCommand{ dynamic_cast<OpenSceneCommand*>(pCommand) };
+			if (pOpenSceneCommand)
+            {
+                pOpenSceneCommand->SetPath(fullPath);
+                pOpenSceneCommand->Execute();
+            }
 		}	
 
 		ImGui::EndDragDropTarget();
@@ -82,30 +75,11 @@ void ViewportUI::ShowWindow()
 
 	// Mouse check
 	SceneCameraMovement* pSceneCameraMovement{ Locator::GetSceneManagerService()->GetActiveGameScene()->GetSceneCamera()->GetComponent<SceneCameraMovement>() };
-	if (IsMouseInViewport(pWindow, windowSize))
-		pSceneCameraMovement->SetMouseInViewport(true);
-	else
-		pSceneCameraMovement->SetMouseInViewport(false);
+	if (pSceneCameraMovement) pSceneCameraMovement->SetMouseInViewport(m_MouseInWindow);
 
-	// Close window
+    // Close window
 	EndWindowBase();
 
 	// Remove padding style
 	ImGui::PopStyleVar();
-}
-
-bool ViewportUI::IsMouseInViewport(ImGuiWindow* pWindow, const ImVec2& windowSizeMax) const
-{
-	// Mouse position
-	ImVec2 mousePos = ImGui::GetMousePos();
-
-	// Viewport window size
-	ImVec2 windowSizeMin = pWindow->DC.CursorStartPos;
-
-	// check inside or out
-	if (windowSizeMin.x < mousePos.x && mousePos.x < windowSizeMin.x + windowSizeMax.x &&
-		windowSizeMin.y < mousePos.y && mousePos.y < windowSizeMin.y + windowSizeMax.y)
-		return true;
-
-	return false;
 }

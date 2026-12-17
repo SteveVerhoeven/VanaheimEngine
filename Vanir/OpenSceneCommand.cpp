@@ -15,14 +15,13 @@ void OpenSceneCommand::Execute()
 }
 void OpenSceneCommand::OpenScene()
 {
-	//if(m_Path.extension() != ".Vanaheim")
-	//	return;
+	const auto requested = m_Path;
+    m_Path.clear();
+    if (!requested.empty() && _wcsicmp(requested.extension().c_str(), L".Vanaheim")!=0) return;
+    const std::string filePath = requested.empty() ?
+        WindowsUtils::FileDialogs::OpenFile("Vanaheim Scene (*.Vanaheim)\0*.Vanaheim\0") : requested.string();
 
-	//const std::string filePath{ (m_Path != "") ? m_Path.string() : WindowsUtils::FileDialogs::OpenFile("Vanaheim Scene (*.Vanaheim)\0*.Vanaheim\0")};
-	const std::string filePath{ WindowsUtils::FileDialogs::OpenFile("Vanaheim Scene (*.Vanaheim)\0*.Vanaheim\0") };
-
-
-	if (!filePath.empty())
+    if (!filePath.empty())
 	{
 		Scene* pScene{ Locator::GetSceneManagerService()->GetActiveGameScene() };
 		InspectorUI* pInspectorUI{ Locator::GetEditorService()->GetUI<InspectorUI>() };
