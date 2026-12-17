@@ -17,7 +17,8 @@ class EditorSession final {
     int seconds=120,slots=5,nextSlot=0;
     bool enabled=true,started=false,ownsMarker=false;
     HANDLE lock=nullptr;
-    static Scene* Active(){return Locator::GetSceneManagerService()->GetActiveGameScene();}
+    Scene* probe=nullptr;
+    Scene* Active(){return probe?probe:Locator::GetSceneManagerService()->GetActiveGameScene();}
     EditorHistory& History(){return panel->History();}
     static bool Smoke(){return GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)!=0;}
     static bool Write(const std::string& path,const std::string& text){
@@ -179,9 +180,21 @@ public:
     }
     bool TestRecovery(){
         // Run only in the packaged WARP probe. Exercise the real writer and reader.
+        // Isolate the small recovery fixture from the full GPU round trip later in this run.
+        struct Isolation {
+            EditorSession& owner;
+            ResourceManager* original=Locator::GetResourceManagerService();
+            ResourceManager assets;
+            Scene fixture;
+            explicit Isolation(EditorSession& session):owner(session){
+                Locator::ProvideResourceService(&assets);
+                owner.probe=&fixture;
+                fixture.AddGameObject(new GameObject("Track"));
+            }
+            ~Isolation(){owner.probe=nullptr;Locator::ProvideResourceService(original);}
+        } isolate(*this);
         slots=2;
         auto* obj=Active()->GetObjectByName("Track");
-        if(!obj)return false;
         obj->folder="checkpoint-a";
         if(!Snapshot())return false;
         obj->folder="checkpoint-b";
