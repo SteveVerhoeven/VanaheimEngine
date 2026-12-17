@@ -126,6 +126,7 @@ void Tick(Scene& scene)
                 if(reload)
                 {
                     if(!Assets::Replace(*request.objects[i],package.parts[i])) throw std::runtime_error("Could not replace mesh");
+                    Locator::GetEditorService()->GetUI<InspectorUI>()->History().MarkExternal();
                 }
                 else
                 {

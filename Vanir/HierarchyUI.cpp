@@ -5,6 +5,7 @@
 #include "Vanir.h"
 #include "Glyph.h"
 #include <unordered_map>
+#include <unordered_set>
 #include <functional>
 #include <map>
 #include "SceneSerializer.h"
@@ -91,7 +92,9 @@ void HierarchyUI::Draw()
     if(!status.empty()){ImGui::TextWrapped("%s",status.c_str());if(ImGui::IsItemClicked())status.clear();}
     ImGui::BeginChild("Objects");
     std::unordered_map<GameObject*,std::vector<GameObject*>> children;
-    for(auto* obj:objects) children[obj->Parent()].push_back(obj);
+    if(!filter.IsActive())for(auto* obj:objects)children[obj->Parent()].push_back(obj);
+    std::unordered_set<GameObject*> ancestors;
+    if(reveal)for(auto* a=current->Parent();a;a=a->Parent())ancestors.insert(a);
     static GameObject::Id edit=0;
     static char buffer[256]{};
     static bool focus=false;
@@ -111,7 +114,7 @@ void HierarchyUI::Draw()
         bool open=false;
         if(branch){
             if(expand) ImGui::SetNextItemOpen(expand>0);
-            if(reveal) for(auto* a=current->Parent();a;a=a->Parent())if(a==obj)ImGui::SetNextItemOpen(true);
+            if(ancestors.count(obj))ImGui::SetNextItemOpen(true);
             open=ImGui::TreeNodeEx("##children",ImGuiTreeNodeFlags_NoTreePushOnOpen|ImGuiTreeNodeFlags_OpenOnArrow);
             ImGui::SameLine();
         }else {ImGui::Dummy({ImGui::GetFontSize(),1});ImGui::SameLine();}
@@ -129,12 +132,14 @@ void HierarchyUI::Draw()
             if(ImGui::Selectable("##object",m_pInspectorUI->Selected(obj),0,{width,ImGui::GetFontSize()+3}))
                 m_pInspectorUI->Select(obj,ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeyShift);
             ImGui::PopStyleColor();
-            auto* d=ImGui::GetWindowDrawList();
-            Glyph::Draw(d,a,ImGui::GetFontSize(),obj->HasComponent<CameraComponent>()?Glyph::Camera:
-                obj->HasComponent<ModelComponent>()?Glyph::Cube:Glyph::Document);
-            d->PushClipRect(a,{a.x+width,a.y+ImGui::GetTextLineHeight()+4},true);
-            d->AddText({a.x+ImGui::GetFontSize()+4,a.y},ImGui::GetColorU32(obj->Hidden()?ImGuiCol_TextDisabled:ImGuiCol_Text),title.c_str());
-            d->PopClipRect();
+            if(ImGui::IsItemVisible()){
+                auto* d=ImGui::GetWindowDrawList();
+                Glyph::Draw(d,a,ImGui::GetFontSize(),obj->HasComponent<CameraComponent>()?Glyph::Camera:
+                    obj->HasComponent<ModelComponent>()?Glyph::Cube:Glyph::Document);
+                d->PushClipRect(a,{a.x+width,a.y+ImGui::GetTextLineHeight()+4},true);
+                d->AddText({a.x+ImGui::GetFontSize()+4,a.y},ImGui::GetColorU32(obj->Hidden()?ImGuiCol_TextDisabled:ImGuiCol_Text),title.c_str());
+                d->PopClipRect();
+            }
             if(current==obj && reveal)ImGui::SetScrollHereY(.5f);
             if(ImGui::IsItemHovered())ImGui::SetTooltip("%s\nDrag to parent   F2 rename   Ctrl add",title.c_str());
             if(!obj->locked && ImGui::BeginDragDropSource()){

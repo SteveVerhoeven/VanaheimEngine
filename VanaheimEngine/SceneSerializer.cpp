@@ -422,7 +422,6 @@ try
             auto id=yamlGO["ObjectId"].as<GameObject::Id>();
             if(!id || id>0x7fffffffffffffffULL || !ids.emplace(id,pGO).second) return false;
             pGO->m_id=id;
-            if(id>=GameObject::serial.load()) GameObject::serial.store(id+1);
             if(yamlGO["ParentId"]) links.emplace_back(pGO,yamlGO["ParentId"].as<GameObject::Id>());
             if(yamlGO["Folder"])pGO->folder=yamlGO["Folder"].as<std::string>();
             pGO->hidden=yamlGO["Hidden"].as<bool>(false);
@@ -457,6 +456,8 @@ try
         object->FixedUpdate(0.f);
     }
     Locator::ProvideResourceService(resources.original);
+    // Rejected scenes must not advance the global allocator to untrusted IDs.
+    for(const auto& item:ids)if(item.first>=GameObject::serial.load())GameObject::serial.store(item.first+1);
     resources.original->AdoptSceneResources(resources.staged);
     if (observerSource) observerSource->SwapObservers(observers);
     pScene->m_Name.swap(candidate.m_Name);

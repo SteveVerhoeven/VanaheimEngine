@@ -14,6 +14,9 @@ class EditorHistory final {
     struct Values {
         DirectX::XMFLOAT3 position,scale,pivot;
         int custom=0;
+        size_t seed=0,octaves=0;
+        DirectX::XMINT2 mapSize{};
+        float lacunarity=0,noiseScale=0,persistence=0;
         DirectX::XMFLOAT4 rotation;
         float znear=0,zfar=0,fov=0,rough=0,metal=0,opacity=1,emission=0,weather=0;
         bool camera=false,render=false,hidden=false,locked=false;
@@ -38,6 +41,10 @@ class EditorHistory final {
             if(auto* c=o->GetComponent<CameraComponent>()){
                 v.camera=true;v.znear=c->GetNear();v.zfar=c->GetFar();v.fov=c->GetFOV_Radians();
             }
+            if(auto* terrain=o->GetComponent<TerrainGeneratorComponent>()){
+                v.seed=terrain->GetSeed();v.octaves=terrain->GetOctaves();v.mapSize=terrain->GetMapsize();
+                v.lacunarity=terrain->GetLacunarity();v.noiseScale=terrain->GetScale();v.persistence=terrain->GetPersistence();
+            }
             if(auto* mat=Surface(o)){
                 const auto& s=mat->GetSurface();
                 v.rough=s.roughness;v.metal=s.metallic;v.opacity=s.opacity;v.emission=s.emission;v.weather=s.weathering;
@@ -60,6 +67,10 @@ class EditorHistory final {
                 if(!c){c=new CameraComponent();o->AddComponent(c);}
                 c->SetNear(v.znear);c->SetFar(v.zfar);c->SetFOV(v.fov);
             }else if(c)o->RemoveComponent<CameraComponent>();
+            if(auto* terrain=o->GetComponent<TerrainGeneratorComponent>()){
+                terrain->SetSeed(v.seed);terrain->SetOctaves(v.octaves);terrain->SetMapsize(v.mapSize);
+                terrain->SetLacunarity(v.lacunarity);terrain->SetScale(v.noiseScale);terrain->SetPersistence(v.persistence);
+            }
             if(auto* m=Surface(o)){
                 m->SetSurfaceProperties(v.rough,v.metal);m->SetEmission(v.emission);
                 m->SetWeathering(v.weather);m->SetOpacity(v.opacity);
@@ -85,7 +96,9 @@ class EditorHistory final {
     std::unordered_map<Id,std::unique_ptr<GameObject>> parked;
     std::weak_ptr<int> contents;
     Scene* scene=nullptr;
-    Id sequence=0,saved=0;
+    Id sequence=0,saved=0,external=0,savedExternal=0;
+    bool pending=false;
+    double nextScan=0;
     size_t cursor=0;
     std::string hint;
     void Trim(){
@@ -109,8 +122,11 @@ public:
     int limit=64;
     std::string message,clipboard;
     Id RevisionId() const {return steps.empty()?0:steps[cursor].number;}
-    bool Dirty() const {return RevisionId()!=saved;}
-    void MarkSaved(){saved=RevisionId();}
+    bool Dirty() const {return RevisionId()!=saved || external!=savedExternal;}
+    // Geometry replacement is not a replayable property. Undo must not mark it saved.
+    void MarkExternal(){++external;pending=true;}
+    Id ExternalId() const {return external;}
+    void MarkSaved(){saved=RevisionId();savedExternal=external;}
     void MarkRecovered(){saved=0;}
     void Bind(Scene* next){
         if(!next)return;
@@ -120,6 +136,14 @@ public:
     }
     void Label(const char* label){hint=label;}
     bool Can(bool redo) const {return !contents.expired() && (redo?cursor+1<steps.size():cursor>0);}
+    void Observe(){
+        if(ImGui::IsMouseDown(0) || ImGui::IsAnyItemActive()){pending=true;return;}
+        const double now=ImGui::GetTime();
+        if(!pending && hint.empty() && now<nextScan && !ImGui::IsMouseReleased(0) &&
+            !ImGui::IsMouseReleased(1) && !ImGui::GetIO().KeyCtrl)return;
+        pending=false;nextScan=now+0.25;
+        Commit();
+    }
     void Commit(){
         if(contents.expired())return;
         const Revision* old=steps.empty()?nullptr:&steps[cursor];
@@ -220,11 +244,11 @@ public:
         if(!show || contents.expired())return;
         ImGui::SetNextWindowSize({355,340},ImGuiCond_FirstUseEver);
         if(ImGui::Begin("History",&show)){
-            if(ImGui::SliderInt("Edit limit",&limit,4,256))Trim();
+            if(ImGui::SliderInt("Edit limit",&limit,4,256,"%d",ImGuiSliderFlags_AlwaysClamp))Trim();
             if(!message.empty())ImGui::TextWrapped("%s",message.c_str());
             for(size_t i=0;i<steps.size();++i){
                 ImGui::PushID(int(i));
-                auto label=std::to_string(steps[i].number)+"   "+steps[i].label+(steps[i].number==saved?"   [saved]":"");
+                auto label=std::to_string(steps[i].number)+"   "+steps[i].label+(steps[i].number==saved && external==savedExternal?"   [saved]":"");
                 if(ImGui::Selectable(label.c_str(),i==cursor))Jump(i);
                 ImGui::PopID();
             }

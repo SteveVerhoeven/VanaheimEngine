@@ -13,7 +13,7 @@ class EditorSession final {
     InspectorUI* panel=nullptr;
     std::string file,dir="Recovery";
     ULONGLONG due=0;
-    unsigned long long checkpoint=0;
+    unsigned long long checkpoint=0,externalCheckpoint=0;
     int seconds=120,slots=5,nextSlot=0;
     bool enabled=true,started=false,ownsMarker=false;
     HANDLE lock=nullptr;
@@ -103,7 +103,7 @@ public:
         }
         ownsMarker=true;nextSlot=(n+1)%slots;
         Write(dir+"/next",std::to_string(nextSlot));
-        checkpoint=h.RevisionId();notice="Autosaved "+Slot(n);Schedule();return true;
+        checkpoint=h.RevisionId();externalCheckpoint=h.ExternalId();notice="Autosaved "+Slot(n);Schedule();return true;
     }
     void Start(InspectorUI* ui,bool initialize=true){
         panel=ui;
@@ -140,7 +140,8 @@ public:
         if(!h.Dirty() && ownsMarker)Retire();
         if(enabled && GetTickCount64()>=due && !ImGui::IsAnyItemActive() && !ImGui::IsMouseDown(0)){
             Schedule();
-            if(h.Dirty() && h.RevisionId()!=checkpoint)Snapshot();
+            h.Commit();
+            if(h.Dirty() && (h.RevisionId()!=checkpoint || h.ExternalId()!=externalCheckpoint))Snapshot();
         }
     }
     void Preferences(){
@@ -206,6 +207,16 @@ public:
         valid=valid && Load(Slot(1),true);
         restored=Active()->GetObjectByName("Track");
         valid=valid && restored && restored->folder=="checkpoint-b";
+        // A pre-hierarchy scene used GameObject markers and had no ObjectId or ParentId.
+        std::ifstream input(Slot(1),std::ios::binary);
+        std::ostringstream bytes;bytes<<input.rdbuf();
+        auto legacy=bytes.str();
+        const auto key=legacy.find("ObjectId:");
+        if(key==std::string::npos)return false;
+        legacy.replace(key,8,"GameObject");
+        valid=valid && Write(dir+"/legacy.Vanaheim",legacy) && Load(dir+"/legacy.Vanaheim",true);
+        restored=Active()->GetObjectByName("Track");
+        valid=valid && restored && !restored->Parent();
         Write(dir+"/broken.Vanaheim","Scene: [broken");
         valid=valid && !Load(dir+"/broken.Vanaheim",true) && Active()->GetObjectByName("Track")==restored;
         if(restored)restored->folder.clear();

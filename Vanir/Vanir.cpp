@@ -160,6 +160,13 @@ void Vanir::Prerender()
             }
         }
     }
+    if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)){
+        if(ImGui::GetFrameCount()==3){
+            history.show=true;
+            const auto origin=ImGui::GetMainViewport()->Pos;
+            ImGui::SetNextWindowPos({origin.x+48,origin.y+92},ImGuiCond_Always);
+        }else if(ImGui::GetFrameCount()==4)history.show=false;
+    }
     history.Draw();
     EditorSession::Get().Draw();
     if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)){
@@ -236,7 +243,7 @@ void Vanir::Render()
     if (ImGui::GetFrameCount()==2 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
     {
         const bool recovered=EditorSession::Get().TestRecovery();
-        std::ofstream(recovered?"smoke-recovery.txt":"smoke-errors.txt",std::ios::app)<<"Rotation, recovery and invalid file rejection: "<<recovered<<std::endl;
+        std::ofstream(recovered?"smoke-recovery.txt":"smoke-errors.txt",std::ios::app)<<"Rotation, recovery, legacy scene and invalid file rejection: "<<recovered<<std::endl;
         Landscape::Smoke(*Locator::GetSceneManagerService()->GetActiveGameScene());
         Shelf::Smoke(*Locator::GetSceneManagerService()->GetActiveGameScene());
         bool passed = CheckTransformHistory(*GetUI<InspectorUI>());
@@ -280,6 +287,7 @@ void Vanir::Render()
             auto* track=world->GetObjectByName("Track");
             passed=passed && barrier && track && barrier->Reparent(track);
             if(track){track->customPivot=true;track->editorPivot={0,1.25f,0};}
+            const auto beforeCopy=world->GetObjects().size();
             auto* branch=passed?SceneSerializer{}.DuplicateBranch(*world,track):nullptr;
             if(branch){
                 passed=passed && branch->customPivot && branch->editorPivot.y==1.25f;
@@ -290,7 +298,8 @@ void Vanir::Render()
                 timeline.Restore(false);
                 passed=passed && mat->GetSurface().opacity==before;
                 timeline.Restore(false);
-                passed=passed && world->GetObjects().size()>1;
+                passed=passed && world->GetObjects().size()==beforeCopy &&
+                    std::find(world->GetObjects().begin(),world->GetObjects().end(),branch)==world->GetObjects().end();
                 timeline.Restore(true);
                 branch->hidden=true;
                 branch->folder="Smoke copies";
@@ -432,7 +441,7 @@ void Vanir::Postrender()
 {
     auto& history=GetUI<InspectorUI>()->History();
     history.Bind(Locator::GetSceneManagerService()->GetActiveGameScene());
-    if(!ImGui::IsMouseDown(0) && !ImGui::IsAnyItemActive())history.Commit();
+    history.Observe();
     EditorSession::Get().Tick();
     CloseDockSpace();
 
@@ -498,12 +507,8 @@ void Vanir::ShutdownImGui()
 
 void Vanir::OpenDockSpace()
 {
-    bool useCustomTitleBar = true;
-
-    InitDockSpace(useCustomTitleBar);
-
-    if (useCustomTitleBar)
-        m_pMenubarUI->Render(useCustomTitleBar);
+    // TitlebarUI submits the file and edit menus once inside the custom title bar.
+    InitDockSpace(true);
 }
 void Vanir::InitDockSpace(const bool drawCustomTitleBar)
 {

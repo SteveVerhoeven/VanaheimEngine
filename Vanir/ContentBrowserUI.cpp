@@ -223,6 +223,7 @@ void ContentBrowserUI::RefreshCache()
         if(!m_search.PassFilter(entry.path().filename().string().c_str()))return;
 		CachedFile file;
 		file.Path = entry.path();
+        file.displayPath=file.Path.generic_string();
 		file.FileName = file.Path.filename().string();
 		file.IsDirectory = entry.is_directory();
 		file.Icon = ChooseWhichIcon(entry);
@@ -233,11 +234,11 @@ void ContentBrowserUI::RefreshCache()
         if (!file.IsDirectory && imageFile &&
             entry.file_size()<=4*1024*1024 && m_DirectoryCache.size()<48)
         {
-            auto* image=Locator::GetResourceManagerService()->LoadTexture(file.Path.string(),true);
-            if(image && image->GetShaderResourceView()) file.Icon=image;
+            file.thumbnail=Texture::Acquire(file.displayPath,Texture::ColorSpace::AssetDefault);
+            if(file.thumbnail)file.Icon=file.thumbnail.get();
         }
 
-		m_DirectoryCache.push_back(file);
+		m_DirectoryCache.push_back(std::move(file));
     };
     try{
         if(m_project){
@@ -279,21 +280,21 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
 		for (const auto& file : m_DirectoryCache)
 		{
 			ImGui::TableNextColumn();
-			ImGui::PushID(file.Path.string().c_str());
+			ImGui::PushID(file.displayPath.c_str());
 
 			ImGui::PushStyleColor(ImGuiCol_Button, ImVec4{ 0,0,0,0 });
 			if(file.Icon==m_pDirectoryIcon || file.Icon==m_pSceneIcon || file.Icon==m_pFileIcon || file.Icon==m_pMeshIcon){
                 ImGui::InvisibleButton("asset",{iconSize+10,iconSize+6});
                 auto a=ImGui::GetItemRectMin();
                 if(ImGui::IsItemHovered()) ImGui::GetWindowDrawList()->AddRectFilled(a,ImGui::GetItemRectMax(),IM_COL32(50,76,108,255),4);
-                if(file.Icon!=m_pMeshIcon || !ImGui::IsItemVisible() || !m_previews.Draw(file.Path,{a.x+5,a.y+3},iconSize))
+                if(ImGui::IsItemVisible() && (file.Icon!=m_pMeshIcon || !m_previews.Draw(file.Path,{a.x+5,a.y+3},iconSize)))
                     Glyph::Draw(ImGui::GetWindowDrawList(),{a.x+5,a.y+3},iconSize,file.IsDirectory?Glyph::Folder:
                     file.Icon==m_pMeshIcon?Glyph::Cube:file.Icon==m_pSceneIcon?Glyph::SceneFile:Glyph::Document);
             }else ImGui::ImageButton((ImTextureID)file.Icon->GetShaderResourceView(),{iconSize,iconSize});
 			ImGui::PopStyleColor();
             if(ImGui::IsItemHovered()){
                 ImGui::BeginTooltip();
-                ImGui::TextUnformatted(file.Path.generic_string().c_str());
+                ImGui::TextUnformatted(file.displayPath.c_str());
                 const float side=154.f*dpi;
                 if(file.Icon==m_pMeshIcon){
                     auto here=ImGui::GetCursorScreenPos();

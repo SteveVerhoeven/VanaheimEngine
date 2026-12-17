@@ -5,6 +5,7 @@
 #include "Mesh.h"
 #include "Material_Basic.h"
 #include "Vanir.h"
+#include "EditorHistory.h"
 #include <algorithm>
 #include <cmath>
 #include <fstream>
@@ -239,7 +240,9 @@ void Draw(Scene& scene)
         ImGui::SliderFloat("Step",&step,.05f,3);
         auto apply=[&](float delta,int color)
         {
-            status = Brush(*selected,xz[0],xz[1],radius,delta,color)?"Tile updated":"Brush failed";
+            const bool applied=Brush(*selected,xz[0],xz[1],radius,delta,color);
+            status=applied?"Tile updated":"Brush failed";
+            if(applied)Locator::GetEditorService()->GetUI<InspectorUI>()->History().MarkExternal();
         };
         if(ImGui::Button("Raise")) apply(step,-1);
         ImGui::SameLine();

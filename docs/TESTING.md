@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.6.7 DX11 editor)
+# VanaheimEngine Windows test instructions (v0.7.0 DX11 editor)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -11,12 +11,34 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 12 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
 
-## Vanir editor v0.6.7
+## Editor foundation v0.7.0
 
-- Drag an object row onto a parent. Drop it on Scene root to detach. Children follow parent transforms. Cycles, singular parent transforms and reparenting that requires shear are rejected. Detach children before deleting a parent. Previously saved scenes without ObjectId load as roots. Keep a backup before saving in this version.
+Extract the complete package before launching. Preserve your Recovery directory when updating a portable installation. Work on a copy of existing scenes until you have checked your assets.
+
+| Action | How to use it |
+| --- | --- |
+| New, Open, Save | Ctrl+N, Ctrl+O, Ctrl+S. File > Save As writes a separate copy. Save * indicates unsaved changes. |
+| Undo and redo | Ctrl+Z and Ctrl+Y work across selections. Click a revision in History to return to it. Editing there discards later revisions. Set the limit from 4 to 256 edits. |
+| Copy a branch | Ctrl+C on the active object, then Ctrl+V. Pasting creates a new root with fresh IDs. Ctrl+D duplicates in place. Delete removes selected branches. |
+| Adjust a pivot | Open the transform ... menu in Inspector. Set a local custom pivot and rotate or scale with the viewport gizmo. Alt-drag a move handle to duplicate. Alt-drag away from a handle to orbit. |
+| Align the view | Click a cube face to align the view. Right-click for its opposite. |
+| Inspect an object | Pin keeps its properties visible as selection changes. Add component filters the available Camera component. The Surface sphere approximates material response. |
+| Organize assets | Hover for a larger preview. Right-click a supported asset and use Move or rename. Enter a path under Assets with the same extension in an existing folder. |
+
+### Saving and recovery
+
+- Recovery controls automatic snapshots (15–1800 seconds, 2–12 rotating slots). Defaults are 120 seconds and five slots. Edits are checked after a drag. Use Save snapshot now before risky edits. Backups and preferences live in the Recovery folder next to Vanir.exe.
+- On startup accept the unclosed snapshot prompt or choose a backup manually under Recovery. A restored document is unsaved. Review it and use Save As. Cancel at the unsaved changes prompt to stay in the current scene. A second editor using the same directory cannot write snapshots.
+- Try a missing mesh or texture on a copy. Choose an appropriate replacement on open and save the repaired document. Check that rejecting a corrupt file leaves the active scene intact.
+- Undo covers object lifetime, hierarchy, transforms, folders, visibility, locks, supported component and material properties and lighting. Generated geometry, source reloads and filesystem edits are outside history. Keep external model manifests and their dependencies together. Move redirects are stored locally in Recovery/asset-links.txt. Save affected scenes before transferring them.
+- Windows smoke automation checks command replay, branch copying, asset moves, a two-slot recovery rotation, malformed data, pre-ID loading, picking, gizmos and scene image equality. The recovery probe exercises the snapshot writer and loader directly. Separately test timed autosave, process interruption, the startup dialog, close cancellation, multi-monitor scaling and GPU drivers on a Windows desktop.
+
+## Vanir editor v0.7.0
+
+- Drag an object row onto a parent. Drop it on Scene root to detach. Children follow parent transforms. Cycles, singular parent transforms and reparenting that requires shear are rejected. Delete removes a whole unlocked branch. Detach children first to keep them in the scene. Previously saved scenes without ObjectId load as roots. Keep a backup before saving in this version.
 - Shift-drag a box in the viewport to select visible objects. Ctrl-click additional objects. Shift-click also toggles a row. The eye hides the branch and the padlock protects local edits. F2 renames the active object. Right-click a root and choose Folder to organize selected roots without parenting. Use the + menu to expand or collapse all. Ctrl+D duplicates a basic mesh branch in place. Move the copy to see both.
 - W moves. Drag an axis, coloured plane or white centre. E rotates with X, Y and Z rings. R scales the active object. Options controls snapping increments, handle size, move axes and handle anchor. Hold Shift for precision or Ctrl for temporary snapping. Escape cancels an active drag.
-- Drag Inspector fields to edit the selection. Ctrl-click for numeric entry. Right-click an axis to reset. The ... menu links scale or copies, pastes and resets local transforms. With multiple selected objects you can also align origins on a world axis. Ctrl+Z and Ctrl+Y undo and redo transforms and parenting for the current selection. Changes of selection clear history. Duplication, deletion, folder and surface edits have no undo.
+- Drag Inspector fields to edit the selection. Ctrl-click for numeric entry. Right-click an axis to reset. The ... menu links scale or copies, pastes and resets local transforms. With multiple selected objects you can also align origins on a world axis. One continuous drag creates one edit.
 - Search ContentBrowser by name or type. Project includes subfolders. Refresh rebuilds previews. Model previews use sampled triangles and are limited to 48 cached entries. Double-click a model to place it ahead of the camera. Drag onto a mesh to place on its surface. Hold Ctrl when dropping to use the nearest corner of the hit triangle. Large meshes above 250,000 vertices or 750,000 indices use ground-plane or six-unit fallback placement. The ray test uses base geometry, so moving water and instanced vegetation may differ. Drop up to 64 local model and image files from Explorer onto the main window to copy into the current asset folder. Drop linked glTF files together with their dependencies. Existing names are skipped. Dropping a texture onto a mesh changes its base map. Texture slots also accept normal and roughness/metal maps.
 - Right mouse + WASD flies. Scroll while flying to change speed. Scroll alone to dolly or zoom. Middle drag pans. Alt + left drag orbits the selection. F frames it. View includes a ground grid, four session bookmarks and orthographic front, side and top views. G hides selection and grid. The view menu next to Frame offers mesh diagnostics including wireframe. Post-processing still applies to diagnostic colours.
 - Reset layout or Ctrl+Shift+L restores docking. Font sizing uses the startup monitor DPI. Restart after moving to a different display scale.
@@ -40,12 +62,12 @@ Do not enable that environment variable for normal play.
 ## Vanir v0.3
 
 - New layouts focus the scene viewport. The camera tab falls back to the scene when no preview camera is selected. Window reopens closed panels. File shares New, Open and Save As commands with keyboard shortcuts.
-- Smoke checks undo, redo, branching, selection reset and camera component removal on a temporary object. See smoke-history.txt. This exercises the underlying commands without simulating mouse input.
+- Smoke checks undo, redo, branching, cross-selection edits, scene reset and camera component removal on a temporary object. See smoke-history.txt. This exercises the underlying commands without simulating mouse input.
 - Click a visible mesh or search the Hierarchy and select a row. Check the amber outline on visible pixels, matching row and editable name. Click the sky or press Escape over the viewport to clear selection.
 - W moves, E rotates and R scales while the mouse is over the viewport. Drag along a red X, green Y or blue Z handle. Drag the white centre for screen-plane movement or uniform scale. Default snap steps are 0.5 units, 15 degrees or 10 percent of the starting scale. F frames the selection. Hold RMB for flight with WASD.
 - For precise changes, Ctrl-click a transform number in Inspector and type a value. Check Undo and Redo, then save and reopen the scene.
 - The fresh switchyard has individual mills, trees, fences, lamps and containers. Saved geometry retains its old grouping. Instanced groves select as a group. Light sources and cables are separate from movable fixtures.
-- Undo and Redo store up to 64 poses for the current selection. One continuous mouse drag is one edit. Selecting another object clears history. Material edits, component changes and deletion are outside this stack.
+- Check Ctrl+Z and Ctrl+Y after switching selection. They apply to the scene and reset on opening another document.
 - Select a camera for preview. Check that a 60-degree FOV remains 60 after save and reload. The editor keeps its own navigation camera when switching scenes. Check diagonal WASD movement and mouse rotation while holding RMB.
 - Repeat create, open, delete and close with the debug allocator enabled to investigate leaks. The automated Release job does not measure leaks.
 

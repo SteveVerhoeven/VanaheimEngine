@@ -1,6 +1,7 @@
 #pragma once
 #include "UI.h"
 #include "MeshPreview.h"
+#include <memory>
 #include <filesystem> // C++17
 
 class Texture;
@@ -88,6 +89,8 @@ struct DirectoryNode
 
 struct CachedFile
 {
+    std::shared_ptr<Texture> thumbnail;
+    std::string displayPath;
 	std::string FileName;
 	std::filesystem::path Path;
 	bool IsDirectory;
