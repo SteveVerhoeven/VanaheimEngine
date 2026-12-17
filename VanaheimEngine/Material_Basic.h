@@ -17,7 +17,10 @@ class Material_Basic final : public Material
 		void Initialize(ID3D11Device* pDevice) override;
 		void Update(GameObject* pParentGameObject) override;
 
-		// Load an optional texture set from explicit asset paths.
+		void SetEmission(float value) { if (m_pDirectXEffect) m_pDirectXEffect->GetVariableByName("gEmission")->AsScalar()->SetFloat(value); }
+        void SetWeathering(float value) { if (m_pDirectXEffect) m_pDirectXEffect->GetVariableByName("gWeathering")->AsScalar()->SetFloat(value); }
+
+        // Load an optional texture set from explicit asset paths.
 		HRESULT LoadPBRTextures(const std::string& baseColor, const std::string& metallicRoughness, const std::string& normal)
 		{
 			if (!m_pDirectXEffect || !m_pDirectXEffect->IsValid()) return E_UNEXPECTED;

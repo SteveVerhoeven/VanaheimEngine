@@ -1,0 +1,155 @@
+#pragma once
+#include <vector>
+#include <cmath>
+#include <cstdint>
+
+// All dimensions are metres, Y up. Geometry stays independent of the GPU.
+namespace District
+{
+    struct V { float x,y,z; };
+    inline V operator+(V a,V b) { return {a.x+b.x,a.y+b.y,a.z+b.z}; }
+    inline V operator-(V a,V b) { return {a.x-b.x,a.y-b.y,a.z-b.z}; }
+    inline V operator*(V a,float k) { return {a.x*k,a.y*k,a.z*k}; }
+    inline V cross(V a,V b) { return {a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x}; }
+    inline V unit(V a) { return a*(1.f/std::sqrt(a.x*a.x+a.y*a.y+a.z*a.z)); }
+    struct Vertex { V p,n,color; float u,v; };
+    struct Batch
+    {
+        std::vector<Vertex> vertices;
+        std::vector<uint32_t> indices;
+        void quad(V a,V b,V c,V d,V tint)
+        {
+            V n=unit(cross(b-a,c-a));
+            const auto idx=static_cast<uint32_t>(vertices.size());
+            vertices.insert(vertices.end(),{{a,n,tint,0,1},{b,n,tint,0,0},{c,n,tint,1,0},{d,n,tint,1,1}});
+            indices.insert(indices.end(),{idx,idx+1,idx+2,idx,idx+2,idx+3});
+        }
+        void solid(V p,V x,V y,V z,V tint)
+        {
+            V a=p-(x+y+z)*.5f;
+            quad(a,a+y,a+y+x,a+x,tint);
+            quad(a+z,a+z+x,a+z+x+y,a+z+y,tint);
+            quad(a,a+z,a+z+y,a+y,tint);
+            quad(a+x,a+x+y,a+x+y+z,a+x+z,tint);
+            quad(a+y,a+y+z,a+y+z+x,a+y+x,tint);
+            quad(a,a+x,a+x+z,a+z,tint);
+        }
+        void box(float x,float y,float z,float w,float h,float depth,V tint)
+        {
+            solid({x,y,z},{w,0,0},{0,h,0},{0,0,depth},tint);
+        }
+        void beam(V a,V b,float w,V tint)
+        {
+            V y=b-a;
+            V x=unit(cross(y,std::abs(unit(y).z)>.95f ? V{1,0,0}:V{0,0,1}))*w;
+            solid((a+b)*.5f,x,y,unit(cross(x,y))*w,tint);
+        }
+        void tube(float x,float z,float low,float high,float r,float top,V tint)
+        {
+            for(int i=0;i<20;++i)
+            {
+                const float a=static_cast<float>(i)*.31415927f,b=a+.31415927f;
+                quad({x+r*std::cos(a),low,z+r*std::sin(a)},
+                     {x+top*std::cos(a),high,z+top*std::sin(a)},
+                     {x+top*std::cos(b),high,z+top*std::sin(b)},
+                     {x+r*std::cos(b),low,z+r*std::sin(b)},tint);
+            }
+        }
+    };
+    constexpr V snow{.68f,.78f,.88f}, iron{.036f,.052f,.066f}, brick{.22f,.093f,.055f};
+    constexpr V glass{.038f,.075f,.096f}, amber{3.4f,1.22f,.32f}, cement{.22f,.232f,.225f};
+    struct Yard
+    {
+        Batch yard, windows, steel, ground;
+        void mill(float x,float z,int bays,int floors,V finish)
+        {
+            const float width=3.25f*static_cast<float>(bays),height=4.f*static_cast<float>(floors)+1;
+            yard.box(x,height*.5f,z+6,width,height,12,finish);
+            yard.box(x,.65f,z, width+.24f,1.32f,.32f,cement);
+            yard.box(x,height,z+6,width+.6f,.38f,12.6f,iron);
+            yard.box(x,height+.25f,z+6,width+.55f,.15f,12.5f,snow);
+            for (int i=0;i<=bays;++i)
+            {
+                const float u=x-width*.5f+3.25f*static_cast<float>(i);
+                yard.box(u,height*.5f,z-.12f,.31f,height,.42f,finish*.72f);
+                if (i==bays) break;
+                for (int f=0;f<floors;++f)
+                {
+                    float y=2.72f+4*static_cast<float>(f);
+                    yard.box(u+1.625f,y,z-.06f,2.52f,2.42f,.18f,iron);
+                    yard.box(u+1.625f,y-1.21f,z-.18f,2.68f,.12f,.35f,snow);
+                    for(int j=0;j<4;++j) for(int k=0;k<3;++k)
+                    {
+                        const bool on=(i*17+f*7+bays)%5==0 && (i+j*3+k*5)%11!=0;
+                        (on?windows:yard).box(u+.755f+.58f*float(j),y+.735f*(float(k)-1),z-.16f,
+                            .543f,.69f,.04f,on?amber*.58f:glass*(.7f+.11f*float((i+j+k)%5)));
+                    }
+                }
+            }
+            for(float side : {-1.f,1.f})
+                for(int i=0;i<5;++i)
+                    yard.box(x+side*width*.5f,height*.5f,z+float(i)*2.8f,.3f,height,.34f,finish*.68f);
+        }
+        void stack(float x,float z,float h)
+        {
+            for(int i=0;i<12;++i)
+            {
+                float a=float(i)/12.f,b=float(i+1)/12.f;
+                yard.tube(x,z,h*a,h*b,1.6f-.86f*a,1.6f-.86f*b,(i>7&&i%2==0)?cement*2:brick);
+                yard.tube(x,z,h*b-.17f,h*b,1.65f-.86f*b,1.65f-.86f*b,iron);
+            }
+        }
+        Yard()
+        {
+            ground.box(0,-.26f,32,280,.5f,260,snow);
+            mill(-16,1,6,3,brick);
+            mill(16,6,6,2,cement*.83f);
+            mill(-7,28,8,2,cement*.7f);
+            mill(19,37,8,4,brick);
+            stack(-6,40,25); stack(-1,43,22); stack(23,52,29);
+            for(int i=-7;i<=7;++i)
+                yard.box(12.f*float(i),3,76+float((i*i)%6),12,8+float((i*i)%11),15,cement*.56f);
+            // Enclosed transfer gallery spanning the rail approach.
+            yard.box(0,7.5f,14,17,2.5f,3,iron);
+            yard.box(0,8.85f,14,17.4f,.22f,3.3f,snow);
+            for(int i=-6;i<=6;++i)
+            {
+                float x=float(i);
+                yard.box(x,7.5f,12.46f,.9f,1.52f,.1f,glass);
+                yard.beam({x-.5f,6.32f,12.3f},{x+.5f,8.66f,12.3f},.12f,iron);
+            }
+            for(float x : {-5.6f,5.6f})
+            {
+                yard.box(x,3.15f,14,.32f,6.3f,.5f,iron);
+                yard.beam({x,4,14},{x*.62f,6.3f,14},.23f,iron);
+                yard.box(x,.45f,14,.9f,.92f,.9f,cement);
+            }
+            for(float x : {-1.02f,1.02f})
+                yard.box(x,.034f,0,.1f,.075f,56,iron);
+            for(int i=0;i<3;++i)
+            {
+                float x=5.1f+.5f*float(i), z=-9+6.6f*float(i);
+                steel.box(x,1.24f,z,2.5f,2.5f,5.9f,iron);
+                yard.box(x,2.53f,z,2.54f,.1f,5.94f,snow);
+                for(float dx : {-1.22f,-.21f,.21f,1.22f})
+                    yard.box(x+dx,1.25f,z-2.99f,.064f,2.47f,.08f,iron);
+                for(int j=0;j<20;++j) yard.box(x-1.25f,1.26f,z-2.8f+.29f*float(j),.105f,2.44f,.06f,iron);
+            }
+            for(int i=0;i<4;++i)
+            {
+                float z=-11+12*float(i);
+                yard.box(-4.3f,3.45f,z,.14f,6.9f,.14f,iron);
+                yard.box(-4.3f,6.44f,z,1.68f,.11f,.15f,iron);
+                yard.beam({-4.3f,4.7f,z},{-3.1f,5.3f,z},.095f,iron);
+                yard.box(-3.1f,5.32f,z,.75f,.14f,.38f,iron);
+                windows.box(-3.1f,5.22f,z,.65f,.085f,.32f,amber*3);
+                if(i==3) break;
+                for(float x : {-5.f,-3.6f}) for(int j=0;j<12;++j)
+                {
+                    auto cable=[=](float t){return V{x,6.48f-2.6f*t*(1-t),z+t*12};};
+                    yard.beam(cable(float(j)/12),cable(float(j+1)/12),.027f,iron);
+                }
+            }
+        }
+    };
+}

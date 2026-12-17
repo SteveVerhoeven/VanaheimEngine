@@ -2,6 +2,7 @@
 #include "Scene_ObjectLoading.h"
 
 #include "Material_Basic.h"
+#include "District.h"
 
 Scene_ObjectLoading::Scene_ObjectLoading()
 		   : Scene()
@@ -11,51 +12,56 @@ Scene_ObjectLoading::~Scene_ObjectLoading()
 
 void Scene_ObjectLoading::Initialize()
 {
-	GameObject* pGameObject{ new GameObject("Coldwatch Lighting Benchmark") };
-	ModelComponent* pModelComponent{ new ModelComponent("../VanaheimEngine/Resources/Meshes/ColdwatchBenchmark.obj")};
-	pModelComponent->AddMaterial(new Material_Basic());
-	auto* material = dynamic_cast<Material_Basic*>(pModelComponent->GetMaterial());
-	if (material && material->GetEffect() && material->GetEffect()->IsValid())
-	{
-		auto* concrete = material->GetEffect()->GetVariableByName("gUseConcrete")->AsScalar();
-		if (concrete->IsValid()) concrete->SetBool(true);
-		material->SetSurfaceProperties(0.82f, 0.0f);
-	}
-	pGameObject->AddComponent(pModelComponent);
-	AddGameObject(pGameObject);
+    const District::Yard district;
+    auto build = [this](const char* name, const District::Batch& batch, float roughness, float metallic)
+    {
+        std::vector<Vertex_Input> vertices;
+        vertices.reserve(batch.vertices.size());
+        for(const auto& v : batch.vertices)
+        {
+            Vertex_Input vertex{};
+            vertex.Position = {v.p.x,v.p.y,v.p.z};
+            vertex.Color = {v.color.x,v.color.y,v.color.z};
+            vertex.Normal = {v.n.x,v.n.y,v.n.z};
+            vertex.UV = {v.u,v.v};
+            vertices.push_back(vertex);
+        }
+        auto* mesh = new Mesh();
+        mesh->Initialize(vertices,batch.indices);
+        Locator::GetResourceManagerService()->Store3DMesh(mesh,name);
+        auto* mat = new Material_Basic();
+        mat->SetName(name);
+        Create3DObject(name, {0,0,0}, mesh, mat);
+        auto* surface = static_cast<Material_Basic*>(GetObjectByName(name)->GetComponent<ModelComponent>()->GetMaterial());
+        const HRESULT hr = surface->SetSurfaceProperties(roughness,metallic);
+        LOG_HRESULT(hr, "District surface", __FILE__, std::to_string(__LINE__));
+        return surface;
+    };
+    build("Foundry and transfer bridge",district.yard,.72f,.08f);
+    build("Glass and lamps",district.windows,.24f,0)->SetEmission(1.f);
+    build("Rail bed",district.ground,.9f,0)->SetWeathering(1.f);
+    auto* steel = build("Freight",district.steel,1,1);
+    const HRESULT maps = steel->LoadPBRTextures("../Game/Assets/Textures/BenchmarkSteelBase.bmp",
+        "../Game/Assets/Textures/BenchmarkSteelMR.bmp","../Game/Assets/Textures/BenchmarkSteelNormal.bmp");
+    LOG_HRESULT(maps, "District textures", __FILE__, std::to_string(__LINE__));
 
-	// A separate material instance exercises the complete PBR asset path.
-	auto* steelObject = new GameObject("Weathered steel loading bay");
-	auto* steelModel = new ModelComponent("../Game/Assets/Meshes/BenchmarkSteel.obj");
-	auto* steel = new Material_Basic();
-	steel->SetName("Benchmark weathered steel");
-	steelModel->AddMaterial(steel);
-	steel = dynamic_cast<Material_Basic*>(steelModel->GetMaterial());
-	if (steel)
-	{
-		HRESULT hr = steel->LoadPBRTextures("../Game/Assets/Textures/BenchmarkSteelBase.bmp",
-			"../Game/Assets/Textures/BenchmarkSteelMR.bmp", "../Game/Assets/Textures/BenchmarkSteelNormal.bmp");
-		LOG_HRESULT(hr, "Benchmark steel textures", __FILE__, std::to_string(__LINE__));
-		steel->SetSurfaceProperties(1.0f, 1.0f);
-	}
-	steelObject->AddComponent(steelModel);
-	AddGameObject(steelObject);
-
-	// Exercise the integrated shadow pipeline in the existing object-loading demo.
-	LightingSettings lighting;
-	lighting.exposure = 0.95f;
-	lighting.fogDensity = 0.0018f;
-	lighting.intensity = 3.2f;
-	lighting.ambient[0] = 0.20f;
-	lighting.ambient[1] = 0.22f;
-	lighting.ambient[2] = 0.24f;
-	SetLighting(lighting);
-	EnableShadows(true);
-	ActivateScene();
-	Scene::Initialize();
-	auto* transform = GetSceneCamera()->GetComponent<TransformComponent>();
-	transform->Translate(0.0f, 5.0f, -34.0f);
-	transform->Rotate(6.0f, 0.0f, 0.0f);
+    LightingSettings light;
+    light.exposure = 1.12f;
+    light.fogDensity = .009f;
+    light.intensity = 2.8f;
+    light.direction[0]=-.68f; light.direction[1]=.52f; light.direction[2]=-.35f;
+    light.color[0]=1.f; light.color[1]=.73f; light.color[2]=.50f;
+    light.ambient[0]=.145f; light.ambient[1]=.205f; light.ambient[2]=.30f;
+    light.fogColor[0]=.44f; light.fogColor[1]=.48f; light.fogColor[2]=.55f;
+    light.skyZenith[0]=.055f; light.skyZenith[1]=.105f; light.skyZenith[2]=.19f;
+    light.shadowCenter[2]=12;
+    SetLighting(light);
+    EnableShadows(true);
+    ActivateScene();
+    Scene::Initialize();
+    auto* transform = GetSceneCamera()->GetComponent<TransformComponent>();
+    transform->Translate(-.5f, 2.6f, -21.0f);
+    transform->Rotate(-4.f, 1.4f, 0.f);
 }
 void Scene_ObjectLoading::PostInitialize()
 { Scene::PostInitialize(); }

@@ -4,6 +4,8 @@ float4x4 gWorld;
 float3 gCameraPosition;
 float gRoughness = 0.65f;
 float gMetallic = 0.0f;
+float gEmission = 0;
+float gWeathering = 0;
 bool gUseConcrete = false;
 float3 gSunDirection = float3(-0.45f, 0.8f, -0.35f);
 float3 gSunColor = float3(1.0f, 0.96f, 0.88f);
@@ -144,7 +146,17 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
 		rough = clamp(0.78f+0.18f*grain,0.045f,1.0f);
 		metal = 0.0f;
 	}
-	float a2 = rough * rough * rough * rough;
+	if (gWeathering > 0)
+    {
+        float3 p = input.WorldPosition;
+        float grain = ConcreteNoise(p * 17);
+        float drift = ConcreteNoise(p * .61);
+        float track = abs(abs(p.x) - .98f);
+        float worn = 1 - smoothstep(.20, .54, track + (drift-.5)*.49 + .19*(grain-.5));
+        base *= lerp(1, (.76+.12*grain+.24*drift)*(1-.82*worn), gWeathering);
+        rough = lerp(rough,.31,worn);
+    }
+    float a2 = rough * rough * rough * rough;
 	float d = nh * nh * (a2 - 1.0f) + 1.0f;
 	float distribution = a2 / max(3.14159265f * d * d, 0.000001f);
 	float k = (rough + 1.0f) * (rough + 1.0f) / 8.0f;
@@ -154,6 +166,7 @@ float4 PS(VS_OUTPUT input) : SV_TARGET
 	float3 specular = distribution * geometry * fresnel / max(4.0f*nv*nl,0.001f);
 	float3 diffuse = (1.0f-fresnel)*(1.0f-metal)*base/3.14159265f;
 	float3 radiance = max(base*gAmbientColor + (diffuse+specular)*nl*gSunColor*gSunIntensity*ShadowVisibility(input.WorldPosition,nl), 0.0f);
+	radiance += gEmission * input.Color;
 	float distanceToCamera = length(gCameraPosition - input.WorldPosition);
 	float transmittance = exp(-max(gFogDensity, 0.0f) * distanceToCamera);
 	radiance = lerp(max(gFogColor, 0.0f), radiance, transmittance);
