@@ -7,6 +7,7 @@
 #include "PhysicsBodyComponent.h"
 #include "PlayerControllerComponent.h"
 #include "InteractionComponent.h"
+#include "HealthComponents.h"
 #include <memory>
 #include <type_traits>
 #include <cmath>
@@ -232,12 +233,42 @@ inline constexpr Schema<Interactive,5> interaction={"interaction","Interaction",
         [](const Interactive& c){return c.settings.action==Gameplay::Action::Door;}}
 }};
 
+using Health=PlayerHealthComponent;
+inline constexpr Schema<Health,2> health={"playerHealth","Player health",1,{
+    {"enabled",{"Enabled",0,1,1,1},true,
+        [](const Health& h){return float(h.enabled);},
+        [](Health& h,float v){h.enabled=v!=0;}},
+    {"maximum",{"Max health",1,10000,1,100},false,
+        [](const Health& h){return float(h.maximum);},
+        [](Health& h,float v){h.maximum=static_cast<int>(v);},nullptr,nullptr,nullptr,true}
+}};
+
+using Area=EffectZoneComponent;
+inline bool HasAmount(const Area& a){return a.settings.effect!=Gameplay::Effect::Checkpoint;}
+inline constexpr Schema<Area,4> zone={"effectZone","Effect zone",1,{
+    {"enabled",{"Enabled",0,1,1,1},true,
+        [](const Area& a){return float(a.settings.enabled);},
+        [](Area& a,float v){a.settings.enabled=v!=0;}},
+    {"effect",{"Effect",0,2,1,0},false,
+        [](const Area& a){return static_cast<float>(a.settings.effect);},
+        [](Area& a,float v){a.settings.effect=static_cast<Gameplay::Effect>(static_cast<int>(v));},
+        nullptr,nullptr,"Damage\0Heal\0Checkpoint\0"},
+    {"amount",{"Amount",1,10000,1,25},false,
+        [](const Area& a){return float(a.settings.amount);},
+        [](Area& a,float v){a.settings.amount=static_cast<int>(v);},HasAmount,nullptr,nullptr,true},
+    {"interval",{"Repeat (s)",0,120,.05f,1},false,
+        [](const Area& a){return a.settings.interval;},
+        [](Area& a,float v){a.settings.interval=v;},HasAmount}
+}};
+
 // Register a new schema here once. All consumers visit this same list.
 template<class Visitor> void Visit(Visitor&& visit){
     visit(spin);
     visit(physicsBody);
     visit(controller);
     visit(interaction);
+    visit(health);
+    visit(zone);
 }
 
 struct Snapshot {

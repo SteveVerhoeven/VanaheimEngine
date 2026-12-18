@@ -2,7 +2,7 @@
 #include "HierarchyUI.h"
 #include "EditorHistory.h"
 #include "PhysicsFixture.h"
-#include "InteractionBay.h"
+#include "RecoveryCourse.h"
 #include "Scene.h"
 #include "Vanir.h"
 #include "Glyph.h"
@@ -89,18 +89,21 @@ void HierarchyUI::Draw()
             const auto* part=Components::controller.Find(*obj);
             return part && part->enabled && !obj->GetToBeRemoved();
         });
-        if(ImGui::MenuItem("Interaction bay",nullptr,false,!hasPlayer)){
+        auto course=[&](const char* title,const char* label,auto build){
+            if(!ImGui::MenuItem(title,nullptr,false,!hasPlayer))return;
             const auto origin=m_pScene->GetSceneCamera()->GetComponent<TransformComponent>()->GetPosition();
             auto& history=m_pInspectorUI->History();
             history.Commit();
             try{
-                auto* start=AddInteractionBay(*m_pScene,{origin.x,origin.y-1.6f,origin.z});
+                auto* start=build(*m_pScene,{origin.x,origin.y-1.6f,origin.z});
                 m_pInspectorUI->SetHighlightedGameObject(start);
-                history.Label("Create interaction bay");
+                history.Label(label);
                 history.Commit();
                 status.clear();
             }catch(const std::exception& ex){status=ex.what();}
-        }
+        };
+        course("Interaction bay","Create interaction bay",AddInteractionBay);
+        course("Recovery course","Create recovery course",AddRecoveryCourse);
         if(ImGui::MenuItem("Player movement course",nullptr,false,!hasPlayer)){
             const auto origin=m_pScene->GetSceneCamera()->GetComponent<TransformComponent>()->GetPosition();
             auto& history=m_pInspectorUI->History();

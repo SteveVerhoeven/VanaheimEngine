@@ -354,6 +354,16 @@ void InspectorUI::DrawComponents()
             ImGui::TextWrapped("Enable Trigger only for a pressure plate.");
         ImGui::TextWrapped("Use F in Play with a player. Door channel 0 allows direct use. Link controls to doors with matching positive channels.");
     }
+    if(auto* hp=Components::health.Find(*m_pGameObject);hp && hp->enabled){
+        auto* motor=Components::controller.Find(*m_pGameObject);
+        if(!motor || !motor->enabled)ImGui::TextWrapped("Enable a Player controller here to use Player health.");
+    }
+    if(auto* area=Components::zone.Find(*m_pGameObject);area && area->settings.enabled){
+        if(!physicsPart || !physicsPart->settings.enabled || !physicsPart->settings.trigger ||
+           physicsPart->settings.movable || !(physicsPart->settings.mask&1))
+            ImGui::TextWrapped("Effect zones need a static Physics body with Trigger enabled and player mask bit 1.");
+        ImGui::TextWrapped("Add Player health on the player. Repeat 0 applies once per entry. Checkpoints require ground contact.");
+    }
     static ImGuiTextFilter filter;
     filter.Draw("Properties",-ImGui::GetFontSize()*5.6f);
     if(ImGui::IsItemHovered())ImGui::SetTooltip("Filter component properties. Right-click a value to reset it.");

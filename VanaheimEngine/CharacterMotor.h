@@ -18,6 +18,8 @@ struct Command {
 class CharacterMotor {
     Id id;
     Pose spawn;
+    std::optional<Pose> checkpoint;
+    float checkpointYaw=0;
     Movement movement;
     float initialYaw,yaw,pitch=0;
     bool grounded=false;
@@ -40,13 +42,23 @@ public:
     float Pitch() const {return pitch;}
     bool Grounded() const {return grounded;}
     void ClearSupport(){grounded=false;}
-    void Drive(World& world,const Command& cmd){
-        if(cmd.reset || world.GetPose(id).position.y<spawn.position.y-20.f){
-            world.Teleport(id,spawn);
-            yaw=initialYaw;
-            pitch=0;
-            grounded=false;
-            return;
+    void SaveCheckpoint(const World& world){
+        checkpoint=world.GetPose(id);
+        checkpointYaw=yaw;
+    }
+    void Respawn(World& world){
+        world.Teleport(id,checkpoint?*checkpoint:spawn);
+        yaw=checkpoint?checkpointYaw:initialYaw;
+        pitch=0;
+        grounded=false;
+    }
+    // Return true for a manual reset or fall recovery.
+    bool Drive(World& world,const Command& cmd){
+        if(cmd.reset)checkpoint.reset();
+        const auto& start=checkpoint?*checkpoint:spawn;
+        if(cmd.reset || world.GetPose(id).position.y<start.position.y-20.f){
+            Respawn(world);
+            return true;
         }
         yaw=std::remainder(yaw+cmd.turn*1.6f*static_cast<float>(World::Interval)+cmd.lookX,6.28318531f);
         pitch=std::clamp(pitch+cmd.lookY,-1.45f,1.45f);
@@ -55,6 +67,7 @@ public:
         const float c=std::cos(yaw),s=std::sin(yaw);
         const float vy=grounded && cmd.jump?movement.jumpSpeed:world.Velocity(id).y;
         world.SetVelocity(id,{(cmd.forward*s+cmd.side*c)*speed,vy,(cmd.forward*c-cmd.side*s)*speed});
+        return false;
     }
     void AfterStep(const World& world){
         grounded=false;

@@ -58,12 +58,14 @@ class PlaySession final {
         world.FixedUpdate(step);
         world.LateUpdate();
         ++ticks;
-        const auto& feedback=physics->Actions().Feedback();
-        if(!feedback.empty()){
+        auto show=[&](const std::string& feedback){
+            if(feedback.empty())return;
             notice=feedback;
             noticeUntil=ticks+120;
             Log(notice.c_str());
-        }
+        };
+        show(physics->Actions().Feedback());
+        show(physics->Health().Feedback());
         if(selected && physics->Actions().Active(selected) && !physics->Simulation().GetSettings(selected))selected=0;
         for(const auto& event:physics->Simulation().Events()){
             if(event.phase==Physics::Phase::Stay)continue;

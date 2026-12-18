@@ -45,14 +45,29 @@ inline bool DrawPlayControls(PlaySession& play){
     ImGui::Image(gfx->GetShaderResourceView_Game(),{width,height});
     if(play.drawColliders && play.Bodies().Count())DrawPhysicsOverlay(play,ImGui::GetItemRectMin(),width,height);
     const auto& actions=play.Bodies().Actions();
-    if(player && !actions.Empty() && !play.Paused()){
+    const auto& health=play.Bodies().Health();
+    if(player && (!actions.Empty() || health.Enabled()) && !play.Paused()){
         auto* draw=ImGui::GetWindowDrawList();
         const auto corner=ImGui::GetItemRectMin();
         const float cx=corner.x+width*.5f,cy=corner.y+height*.5f;
         draw->PushClipRect(corner,ImGui::GetItemRectMax(),true);
         const auto ink=actions.Focus()?IM_COL32(105,255,194,255):IM_COL32(235,245,255,240);
-        draw->AddCircleFilled({cx,cy},4.f,IM_COL32(7,15,24,200));
-        draw->AddCircleFilled({cx,cy},2.f,ink);
+        if(!actions.Empty()){
+            draw->AddCircleFilled({cx,cy},4.f,IM_COL32(7,15,24,200));
+            draw->AddCircleFilled({cx,cy},2.f,ink);
+        }
+        if(health.Enabled()){
+            const float hp=float(health.Current())/float(health.Maximum());
+            const float x=corner.x+18,y=corner.y+18;
+            const float w=(std::min)(210.f,width*.42f);
+            const auto bar=hp>.3f?IM_COL32(67,224,172,255):IM_COL32(255,97,77,255);
+            draw->AddRectFilled({x-8,y-7},{x+w+8,y+ImGui::GetFontSize()+16},IM_COL32(9,20,31,230),5);
+            const auto label="HP  "+std::to_string(health.Current())+" / "+std::to_string(health.Maximum());
+            draw->AddText({x,y},IM_COL32_WHITE,label.c_str());
+            const float top=y+ImGui::GetFontSize()+4;
+            draw->AddRectFilled({x,top},{x+w,top+5},IM_COL32(60,79,90,255));
+            draw->AddRectFilled({x,top},{x+w*hp,top+5},bar);
+        }
         if(actions.Focus())draw->AddCircle({cx,cy},8.f,ink,24,1.5f);
         auto banner=[&](const std::string& msg,float y){
             if(msg.empty())return;
@@ -94,6 +109,10 @@ inline bool DrawPlayControls(PlaySession& play){
     ImGui::SameLine();
     ImGui::BeginChild("Runtime inspector",{0,0});
     ImGui::TextUnformatted("Runtime inspector");
+    if(health.Enabled()){
+        ImGui::Text("Health  %d / %d    Deaths  %u",health.Current(),health.Maximum(),health.Deaths());
+        ImGui::Text("Respawn  %s",health.Checkpoint()?"Checkpoint":"Start");
+    }
     ImGui::TextWrapped("Changes here are discarded on Stop.");
     if(player){
         const auto v=play.Bodies().Simulation().Velocity(player->Body());

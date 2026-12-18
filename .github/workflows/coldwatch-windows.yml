@@ -121,6 +121,8 @@ jobs:
             Get-Content "$dir/smoke-floor.txt"
             if (!(Test-Path "$dir/smoke-interaction.txt")) { throw 'No interaction smoke result' }
             Get-Content "$dir/smoke-interaction.txt"
+            if (!(Test-Path "$dir/smoke-health.txt")) { throw 'No health smoke result' }
+            Get-Content "$dir/smoke-health.txt"
             if (Test-Path "$dir/smoke-errors.txt") {
               Get-Content "$dir/smoke-errors.txt"
               throw 'Engine reported runtime errors'

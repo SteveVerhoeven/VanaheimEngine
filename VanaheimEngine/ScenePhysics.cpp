@@ -6,6 +6,7 @@
 #include "SpinComponent.h"
 #include "PlayerControllerComponent.h"
 #include "InteractionComponent.h"
+#include "HealthComponents.h"
 #include "NameComponent.h"
 #include <algorithm>
 #include <stdexcept>
@@ -61,6 +62,17 @@ ScenePhysics::ScenePhysics(Scene& scene){
         const bool controlled=controller && controller->enabled;
         const bool body=component && component->settings.enabled;
         if(obj->GetToBeRemoved())continue;
+        if(auto* part=obj->GetComponent<PlayerHealthComponent>();part && part->enabled){
+            if(!controlled)throw std::runtime_error(obj->GetComponent<NameComponent>()->GetName()+
+                " needs an enabled Player controller for Player health.");
+            health.Enable(part->maximum);
+        }
+        if(auto* zone=obj->GetComponent<EffectZoneComponent>();zone && zone->settings.enabled){
+            if(!body || !component->settings.trigger || component->settings.movable || !(component->settings.mask&1))
+                throw std::runtime_error(obj->GetComponent<NameComponent>()->GetName()+
+                    " needs a static Physics body with Trigger enabled and player mask bit 1.");
+            health.Add(obj->ObjectId(),zone->settings);
+        }
         if(auto* action=obj->GetComponent<InteractionComponent>();action && action->settings.enabled){
             const auto& spec=action->settings;
             const auto& label=obj->GetComponent<NameComponent>()->GetName();
@@ -97,6 +109,8 @@ ScenePhysics::ScenePhysics(Scene& scene){
             throw std::runtime_error(name+" has invalid physics dimensions or properties.");
         links.push_back({obj,obj->Lifetime(),obj->ObjectId(),settings.movable});
     }
+    if(health.HasZones() && !health.Enabled())
+        throw std::runtime_error("Effect zones require Player health on the Player controller.");
 }
 void ScenePhysics::Interact(Scene& scene,GameObject& camera,bool use){
     if(interactions.Empty())return;
@@ -106,7 +120,7 @@ void ScenePhysics::Interact(Scene& scene,GameObject& camera,bool use){
     const auto basis=XMMatrixRotationRollPitchYawFromVector(XMLoadFloat4(&view->GetLocalRotationRadians()));
     XMFLOAT3 dir;
     XMStoreFloat3(&dir,basis.r[2]);
-    interactions.Tick(simulation,player?player->Body():0,{p.x,p.y,p.z},{dir.x,dir.y,dir.z},use);
+    interactions.Tick(simulation,player && !health.Respawned()?player->Body():0,{p.x,p.y,p.z},{dir.x,dir.y,dir.z},use);
     if(interactions.changed.empty())return;
     for(auto* obj:scene.GetObjects()){
         const auto id=obj->ObjectId();
@@ -164,9 +178,12 @@ void ScenePhysics::SyncEdits(GameObject* moved){
 void ScenePhysics::Step(const Physics::Command& command){
     if(links.empty())return;
     SyncEdits();
-    if(player)player->Drive(simulation,command);
+    const bool recovered=player && player->Drive(simulation,command);
     simulation.Step();
-    if(player)player->AfterStep(simulation);
+    if(player){
+        player->AfterStep(simulation);
+        health.Tick(simulation,*player,recovered,command.reset);
+    }
     for(const auto& link:links)if(link.movable){
         auto* transform=link.object->GetComponent<TransformComponent>();
         WritePose(*transform,simulation.GetPose(link.id));

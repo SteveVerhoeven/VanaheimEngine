@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.8.3 DX11 editor)
+# VanaheimEngine Windows test instructions (v0.8.4 DX11 editor)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,16 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 12 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## v0.8.4 player health and effect zones
+
+1. Move the editor camera to open space in a scene with no active player. Use **Hierarchy → + → Recovery course**. The course extends 12.5 m along world +Z. Save and reopen to check the component values. Press F5 and hover the viewport. Turn off Show colliders for a clearer view.
+2. Walk forward with W. Blue saves a checkpoint while grounded. Orange removes 25 HP on entry and every second. Stand still and use P to pause. Only a deliberate F10 step should advance a paused timer.
+3. Walk on green to regain 25 HP every half second, up to 100. Red deals 100 damage. Release W and check the return to blue with full health. Falling 20 m below the active spawn also returns you there. R clears the checkpoint and restores health at the original start. Esc and F5 start a fresh run, including the death count.
+4. To build your own course, add **Player health** to the enabled Player controller. Add **Effect zone** to each static Physics body with Trigger enabled. Use filters that admit the player (category bit 1). Choose Damage, Heal or Checkpoint. Set Repeat to 0 for one pulse per entry, or use a positive interval rounded to a physics tick. Keep spawn locations clear of obstacles.
+5. Checkpoints store the grounded player position and facing on activation. A simultaneous damage overlap blocks saving. A lethal hit takes priority over healing. Health and checkpoints last for one Play run. Existing scenes without these components keep their previous behavior.
+
+Windows CI walks the generated course, checks component restoration and runs Play twice. See smoke-health.txt. The portable tests/HealthTests.cpp covers reversed body order, overlap priority, timers, falls and resets with the pinned physics solver.
 
 ## v0.8.3 interaction bay
 
