@@ -73,7 +73,8 @@ struct World::Impl final : rp::EventListener {
             const auto pair=data.getContactPair(i);
             const auto type=pair.getEventType();
             events.push_back({Identify(pair.getBody1()),Identify(pair.getBody2()),false,
-                type==Type::ContactStart?Phase::Begin:type==Type::ContactExit?Phase::End:Phase::Stay});
+                type==Type::ContactStart?Phase::Begin:type==Type::ContactExit?Phase::End:Phase::Stay,
+                type!=Type::ContactExit && pair.getNbContactPoints()?pair.getContactPoint(0).getWorldNormal().y:0.f});
         }
     }
     void onTrigger(const rp::OverlapCallback::CallbackData& data) override {
@@ -109,6 +110,10 @@ bool World::Add(Id id,const Settings& s,const Pose& pose){
     collider->getMaterial().setFrictionCoefficient(s.friction);
     collider->getMaterial().setBounciness(s.bounce);
     if(s.movable){
+        if(s.upright){
+            body->setAngularLockAxisFactor({0,0,0});
+            body->setIsAllowedToSleep(false);
+        }
         body->setMass(s.mass);
         body->setLocalInertiaTensor(shape->getLocalInertiaTensor(s.mass));
         body->enableGravity(s.gravity);

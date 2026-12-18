@@ -15,13 +15,13 @@ struct Pose {
 enum class Shape { Box, Sphere, Capsule };
 struct Settings {
     Shape shape=Shape::Box;
-    bool enabled=true, movable=false, trigger=false, gravity=true;
+    bool enabled=true, movable=false, trigger=false, gravity=true, upright=false;
     float halfX=.5f, halfY=.5f, halfZ=.5f, radius=.5f, height=1.f;
     float mass=1.f, friction=.5f, bounce=0.f;
     std::uint16_t category=1, mask=65535;
 };
 enum class Phase { Begin, Stay, End };
-struct Event { Id a,b; bool trigger; Phase phase; };
+struct Event { Id a,b; bool trigger; Phase phase; float normalY=0; };
 struct Hit { Id id; Vec3 point,normal; float fraction; };
 
 class World final {

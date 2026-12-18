@@ -12,6 +12,7 @@ inline void DrawPhysicsOverlay(PlaySession& play,ImVec2 origin,float width,float
     unsigned count=0;
     for(const auto* obj:play.World().GetObjects()){
         const auto id=obj->ObjectId();
+        if(play.Bodies().Player() && play.Bodies().Player()->Body()==id)continue;
         auto* s=simulation.GetSettings(id);
         if(!s)continue;
         if(++count>64)break;
@@ -36,6 +37,25 @@ inline void DrawPhysicsOverlay(PlaySession& play,ImVec2 origin,float width,float
                 line({-s->halfX,i*s->halfY,j*s->halfZ},{s->halfX,i*s->halfY,j*s->halfZ});
                 line({i*s->halfX,-s->halfY,j*s->halfZ},{i*s->halfX,s->halfY,j*s->halfZ});
                 line({i*s->halfX,j*s->halfY,-s->halfZ},{i*s->halfX,j*s->halfY,s->halfZ});
+            }
+            // Surface marks keep a close wall or a floor underfoot visible in first person.
+            if(play.Bodies().Player() && !s->trigger && !s->movable){
+                const auto tint=IM_COL32(95,188,255,110);
+                auto stripe=[&](XMFLOAT3 a,XMFLOAT3 b){
+                    ImVec2 p,q;
+                    if(project(a,p) && project(b,q))draw->AddLine(p,q,tint,1.f);
+                };
+                for(int n=-7;n<=7;++n){
+                    const float t=float(n)/8.f;
+                    stripe({-s->halfX,s->halfY,t*s->halfZ},{s->halfX,s->halfY,t*s->halfZ});
+                    if(s->halfY>=1.f){
+                        for(float sign:{-1.f,1.f}){
+                            const float z=sign*s->halfZ;
+                            stripe({t*s->halfX,-s->halfY,z},{t*s->halfX,s->halfY,z});
+                            stripe({-s->halfX,t*s->halfY,z},{s->halfX,t*s->halfY,z});
+                        }
+                    }
+                }
             }
             continue;
         }

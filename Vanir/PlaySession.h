@@ -33,12 +33,12 @@ class PlaySession final {
     void Tick(){
         constexpr float step=static_cast<float>(interval);
         auto* eye=camera.GetComponent<TransformComponent>();
-        if(input.turn){
+        if(!physics->Player() && input.turn){
             auto rotation=eye->GetLocalRotationRadians();
             rotation.y=std::remainder(rotation.y+input.turn*step*1.6f,DirectX::XM_2PI);
             eye->SetLocalRotation(rotation);
         }
-        if(input.forward || input.side){
+        if(!physics->Player() && (input.forward || input.side)){
             const auto forward=eye->GetForward(),right=eye->GetRight();
             const auto speed=step*9.f/(std::max)(1.f,std::hypot(input.forward,input.side));
             auto pos=eye->GetPosition();
@@ -49,7 +49,10 @@ class PlaySession final {
         }
         for(auto* obj:world.GetObjects())if(!obj->GetToBeRemoved())obj->RuntimeUpdate(step);
         world.Update(step);
-        physics->Step();
+        physics->Step(input);
+        input.jump=input.reset=false;
+        input.lookX=input.lookY=0;
+        FollowPlayer();
         world.FixedUpdate(step);
         world.LateUpdate();
         ++ticks;
@@ -89,13 +92,25 @@ class PlaySession final {
         if(!reader.RestoreSnapshot(bytes,world))throw std::runtime_error(reader.error);
         world.ActivateScene();
         physics=std::make_unique<ScenePhysics>(world);
+        if(physics->Player()){
+            FollowPlayer();
+            camera.FixedUpdate(0.f);
+        }
         scenes->SetPlayScene(&world);
         graphics->gameView=true;
         graphics->editorView=0;
         Log("Play started");
     }
 public:
-    struct Controls {float forward=0,side=0,turn=0;} input;
+    Physics::Command input;
+    void FollowPlayer(){
+        if(const auto* player=physics->Player()){
+            const auto pos=physics->Simulation().GetPose(player->Body()).position;
+            auto* eye=camera.GetComponent<TransformComponent>();
+            eye->SetLocalPosition({pos.x,pos.y+.72f,pos.z});
+            eye->SetLocalRotation({player->Pitch(),player->Yaw(),0,1});
+        }
+    }
     std::deque<std::string> events;
     GameObject::Id selected=0;
     PlaySession(const PlaySession&)=delete;

@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.8.1 DX11 editor)
+# VanaheimEngine Windows test instructions (v0.8.2 DX11 editor)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,16 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 12 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## v0.8.2 first-person movement
+
+1. Choose **Hierarchy → + → Player movement course** in an open area or empty scene. Press Play. The course is built from collider outlines, so keep **Show colliders** enabled. The camera starts facing +Z.
+2. Hover the viewport. Move with WASD, sprint with Shift, turn with Q/E or drag the right mouse button to look. Press Space to jump, P to pause, F10 to step, R to reset and Esc to stop. Scenes without a player keep free camera controls and Space to pause.
+3. Walk through the first amber gate. Check the trigger log and try to walk through the tall blue wall. Sidestep around it, jump over the low hurdle and cross the finish gate. Watch the inspector for speed and grounded state. Falling 20 units below spawn resets the player.
+4. Stop and edit **Player start → Player controller**. Try a different speed, sprint multiplier or jump speed. Save, reopen and check the values. Undo the course creation in one action before making other edits.
+5. For a custom level, add **Player controller** to one empty root with unit scale, yaw only and no enabled Spin or Physics body. Place its center about one unit above a static floor collider. The controller supplies an upright capsule 1.8 units tall with a radius of 0.35. Only authored colliders block movement. The camera follows at 0.72 units above the capsule center.
+
+The motor runs at 60 Hz. It uses contact normals for ground support and allows horizontal air steering. There is no automatic stair stepping, crouching or continuous collision detection. See smoke-player.txt in CI diagnostics for the simulated Play test. Check real keyboard and mouse focus, the overlay and hardware rendering separately.
 
 ## v0.8.1 physics in Play
 

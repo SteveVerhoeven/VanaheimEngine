@@ -18,7 +18,9 @@ inline bool DrawPlayControls(PlaySession& play){
     ImGui::TextColored(play.Paused()?ImVec4{1,.76f,.37f,1}:ImVec4{.3f,.9f,.72f,1},
         "%s",play.Paused()?"PAUSED":"PLAYING");
     ImGui::SameLine(0,18);
-    if(ImGui::Button(play.Paused()?"Resume  Space":"Pause  Space") || pressed(ImGuiKey_Space))
+    const auto* player=play.Bodies().Player();
+    const char* pauseLabel=player?(play.Paused()?"Resume  P":"Pause  P"):(play.Paused()?"Resume  Space":"Pause  Space");
+    if(ImGui::Button(pauseLabel) || pressed(player?ImGuiKey_P:ImGuiKey_Space))
         play.Pause(!play.Paused());
     ImGui::SameLine();
     ImGui::BeginDisabled(!play.Paused());
@@ -33,7 +35,8 @@ inline bool DrawPlayControls(PlaySession& play){
     const auto room=ImGui::GetContentRegionAvail();
     const float panel=(std::min)(room.x*.36f,ImGui::GetFontSize()*20.f);
     ImGui::BeginChild("Runtime viewport",{(std::max)(room.x-panel-8.f,1.f),0},false,ImGuiWindowFlags_NoScrollbar);
-    ImGui::TextDisabled("WASD  Move    Q / E  Turn    Click a mesh to inspect");
+    if(player)ImGui::TextDisabled("WASD  Move    Shift  Sprint    Space  Jump    RMB / Q E  Look    R  Reset");
+    else ImGui::TextDisabled("WASD  Move    Q / E  Turn    Click a mesh to inspect");
     const auto space=ImGui::GetContentRegionAvail();
     const float width=(std::max)(1.f,(std::min)(space.x,space.y*16.f/9.f)),height=width*9.f/16.f;
     auto pos=ImGui::GetCursorPos();
@@ -41,15 +44,28 @@ inline bool DrawPlayControls(PlaySession& play){
     auto* gfx=Locator::GetGraphicsService();
     ImGui::Image(gfx->GetShaderResourceView_Game(),{width,height});
     if(play.drawColliders && play.Bodies().Count())DrawPhysicsOverlay(play,ImGui::GetItemRectMin(),width,height);
-    play.input={};
+    // Keep unconsumed button edges and mouse deltas across sub-tick frames.
+    const bool active=ImGui::IsItemHovered() && keys && !play.Paused() && !io.KeyCtrl && !io.KeyAlt;
+    if(!active)play.input={};
     if(ImGui::IsItemHovered()){
         if(ImGui::IsMouseClicked(0)){
             const auto corner=ImGui::GetItemRectMin();
             play.Inspect(gfx->Pick((io.MousePos.x-corner.x)/width,(io.MousePos.y-corner.y)/height));
         }
-        if(keys && !play.Paused() && !io.KeyCtrl && !io.KeyAlt){
+        if(active){
             auto axis=[](ImGuiKey plus,ImGuiKey minus){return float(ImGui::IsKeyDown(plus))-float(ImGui::IsKeyDown(minus));};
-            play.input={axis(ImGuiKey_W,ImGuiKey_S),axis(ImGuiKey_D,ImGuiKey_A),axis(ImGuiKey_E,ImGuiKey_Q)};
+            play.input.forward=axis(ImGuiKey_W,ImGuiKey_S);
+            play.input.side=axis(ImGuiKey_D,ImGuiKey_A);
+            play.input.turn=axis(ImGuiKey_E,ImGuiKey_Q);
+            if(player){
+                play.input.sprint=io.KeyShift;
+                play.input.jump|=pressed(ImGuiKey_Space);
+                play.input.reset|=pressed(ImGuiKey_R);
+                if(ImGui::IsMouseDown(ImGuiMouseButton_Right)){
+                    play.input.lookX+=io.MouseDelta.x*.004f;
+                    play.input.lookY+=io.MouseDelta.y*.004f;
+                }
+            }
         }
     }
     ImGui::EndChild();
@@ -57,6 +73,10 @@ inline bool DrawPlayControls(PlaySession& play){
     ImGui::BeginChild("Runtime inspector",{0,0});
     ImGui::TextUnformatted("Runtime inspector");
     ImGui::TextWrapped("Changes here are discarded on Stop.");
+    if(player){
+        const auto v=play.Bodies().Simulation().Velocity(player->Body());
+        ImGui::Text("Player   %s   %.1f m/s",player->Grounded()?"Grounded":"Airborne",std::hypot(v.x,v.z));
+    }
     if(play.Bodies().Count()){
         ImGui::Checkbox("Show colliders",&play.drawColliders);
         ImGui::SameLine();
@@ -82,6 +102,7 @@ inline bool DrawPlayControls(PlaySession& play){
         if(ImGui::DragFloat3("##position",&p.x,.05f,-100000.f,100000.f,"%.2f",ImGuiSliderFlags_AlwaysClamp)){
             t->Translate(p);
             play.Bodies().SyncEdits(selected);
+            play.FollowPlayer();
             play.World().FixedUpdate(0.f);
         }
         ImGui::Text("Yaw  %.1f deg",DirectX::XMConvertToDegrees(t->GetLocalRotationRadians().y));

@@ -5,6 +5,7 @@
 #include "TransformComponent.h"
 #include "SpinComponent.h"
 #include "PhysicsBodyComponent.h"
+#include "PlayerControllerComponent.h"
 #include <memory>
 #include <type_traits>
 #include <cmath>
@@ -188,10 +189,27 @@ inline constexpr Schema<Body,15> physicsBody={"physics","Physics body",1,{
     BodyField<&BodySettings::mask>("mask",{"Collide mask",0,65535,1,65535})
 }};
 
+using Player=PlayerControllerComponent;
+inline constexpr Schema<Player,4> controller={"player","Player controller",1,{
+    {"enabled",{"Enabled",0,1,1,1},true,
+        [](const Player& p){return float(p.enabled);},
+        [](Player& p,float n){p.enabled=n!=0;}},
+    {"speed",{"Walk speed",.5f,10,.1f,4},false,
+        [](const Player& p){return p.movement.speed;},
+        [](Player& p,float n){p.movement.speed=n;}},
+    {"sprint",{"Sprint multiplier",1,2.5f,.05f,1.6f},false,
+        [](const Player& p){return p.movement.sprintFactor;},
+        [](Player& p,float n){p.movement.sprintFactor=n;}},
+    {"jump",{"Jump speed",0,10,.1f,5},false,
+        [](const Player& p){return p.movement.jumpSpeed;},
+        [](Player& p,float n){p.movement.jumpSpeed=n;}}
+}};
+
 // Register a new schema here once. All consumers visit this same list.
 template<class Visitor> void Visit(Visitor&& visit){
     visit(spin);
     visit(physicsBody);
+    visit(controller);
 }
 
 struct Snapshot {

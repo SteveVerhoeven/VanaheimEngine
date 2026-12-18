@@ -402,6 +402,7 @@ try
     const auto saved=ReadPlayFixture();
     check(!saved.empty() && !selection.empty(),"Missing scene or selection");
     TestPhysicsPlay(*eye);
+    TestPlayerMovement(*eye);
     Scene sample;
     auto* rotor=new GameObject("Test rotor");
     sample.AddGameObject(rotor);

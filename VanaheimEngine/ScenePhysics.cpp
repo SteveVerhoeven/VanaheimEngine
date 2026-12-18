@@ -4,6 +4,7 @@
 #include "GameObject.h"
 #include "PhysicsBodyComponent.h"
 #include "SpinComponent.h"
+#include "PlayerControllerComponent.h"
 #include "NameComponent.h"
 #include <algorithm>
 #include <stdexcept>
@@ -40,8 +41,11 @@ void WritePose(TransformComponent& transform,const Physics::Pose& p){
 ScenePhysics::ScenePhysics(Scene& scene){
     for(auto* obj:scene.GetObjects()){
         auto* component=obj->GetComponent<PhysicsBodyComponent>();
-        if(!component || !component->settings.enabled || obj->GetToBeRemoved())continue;
-        auto settings=component->settings;
+        auto* controller=obj->GetComponent<PlayerControllerComponent>();
+        const bool controlled=controller && controller->enabled;
+        const bool body=component && component->settings.enabled;
+        if((!controlled && !body) || obj->GetToBeRemoved())continue;
+        auto settings=controlled?Physics::CharacterMotor::Capsule():component->settings;
         const auto name=obj->GetComponent<NameComponent>()->GetName();
         if(settings.movable && obj->Parent())
             throw std::runtime_error(name+" needs to be at the scene root for dynamic physics.");
@@ -52,6 +56,17 @@ ScenePhysics::ScenePhysics(Scene& scene){
         DirectX::XMFLOAT3 scale;
         if(!ReadPose(*obj,pose,scale))
             throw std::runtime_error(name+" needs a positive, unsheared physics transform.");
+        if(controlled){
+            if(player)throw std::runtime_error("Only one Player controller can be enabled in Play.");
+            if(body)throw std::runtime_error(name+" already has a player capsule. Disable Physics body.");
+            auto* transform=obj->GetComponent<TransformComponent>();
+            const auto rotation=transform->GetLocalRotationRadians();
+            const auto size=transform->GetScale();
+            if(std::abs(rotation.x)>.0001f || std::abs(rotation.z)>.0001f ||
+               std::abs(size.x-1)>.0001f || std::abs(size.y-1)>.0001f || std::abs(size.z-1)>.0001f)
+                throw std::runtime_error(name+" needs unit scale and yaw-only rotation for player movement.");
+            player.emplace(obj->ObjectId(),pose,rotation.y,controller->movement);
+        }
         settings.halfX*=scale.x;
         settings.halfY*=scale.y;
         settings.halfZ*=scale.z;
@@ -66,11 +81,15 @@ ScenePhysics::ScenePhysics(Scene& scene){
 void ScenePhysics::SyncEdits(GameObject* moved){
     for(auto it=links.begin();it!=links.end();){
         auto* obj=it->object;
-        if(it->lifetime.expired() || obj->GetToBeRemoved() || !obj->HasComponent<PhysicsBodyComponent>()){
+        const bool controlled=player && player->Body()==it->id;
+        if(it->lifetime.expired() || obj->GetToBeRemoved() ||
+           (controlled?!obj->HasComponent<PlayerControllerComponent>():!obj->HasComponent<PhysicsBodyComponent>())){
+            if(controlled)player.reset();
             simulation.Remove(it->id);
             it=links.erase(it);
             continue;
         }
+        if(controlled && obj==moved)player->ClearSupport();
         // Dynamic bodies own their poses until the runtime inspector teleports one.
         if(!it->movable || obj==moved){
             Physics::Pose pose;
@@ -87,10 +106,15 @@ void ScenePhysics::SyncEdits(GameObject* moved){
         ++it;
     }
 }
-void ScenePhysics::Step(){
+void ScenePhysics::Step(const Physics::Command& command){
     if(links.empty())return;
     SyncEdits();
+    if(player)player->Drive(simulation,command);
     simulation.Step();
-    for(const auto& link:links)if(link.movable)
-        WritePose(*link.object->GetComponent<TransformComponent>(),simulation.GetPose(link.id));
+    if(player)player->AfterStep(simulation);
+    for(const auto& link:links)if(link.movable){
+        auto* transform=link.object->GetComponent<TransformComponent>();
+        WritePose(*transform,simulation.GetPose(link.id));
+        if(player && link.id==player->Body())transform->SetLocalRotation({0,player->Yaw(),0,1});
+    }
 }

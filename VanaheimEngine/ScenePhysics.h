@@ -1,5 +1,5 @@
 #pragma once
-#include "PhysicsWorld.h"
+#include "CharacterMotor.h"
 class Scene;
 class GameObject;
 
@@ -13,9 +13,11 @@ class ScenePhysics final {
     };
     std::vector<Link> links;
     Physics::World simulation;
+    std::optional<Physics::CharacterMotor> player;
 public:
     explicit ScenePhysics(Scene& scene);
-    void Step();
+    void Step(const Physics::Command& command={});
+    const Physics::CharacterMotor* Player() const {return player?&*player:nullptr;}
     void SyncEdits(GameObject* moved=nullptr);
     Physics::World& Simulation(){return simulation;}
     std::size_t Count() const {return links.size();}

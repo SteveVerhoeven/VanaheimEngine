@@ -5,6 +5,7 @@
 #include "Scene.h"
 #include "Vanir.h"
 #include "Glyph.h"
+#include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
 #include <functional>
@@ -82,6 +83,19 @@ void HierarchyUI::Draw()
     if(ImGui::BeginPopup("Create")){
         if(ImGui::MenuItem("Empty object")) m_pScene->AddEmptyGameObject();
         if(ImGui::MenuItem("Camera")) m_pScene->AddCamera();
+        const bool hasPlayer=std::any_of(objects.begin(),objects.end(),[](const auto* obj){
+            const auto* part=Components::controller.Find(*obj);
+            return part && part->enabled && !obj->GetToBeRemoved();
+        });
+        if(ImGui::MenuItem("Player movement course",nullptr,false,!hasPlayer)){
+            const auto origin=m_pScene->GetSceneCamera()->GetComponent<TransformComponent>()->GetPosition();
+            auto& history=m_pInspectorUI->History();
+            history.Commit();
+            auto* start=AddMovementCourse(*m_pScene,{origin.x,origin.y-1.6f,origin.z});
+            m_pInspectorUI->SetHighlightedGameObject(start);
+            history.Label("Create player movement course");
+            history.Commit();
+        }
         if(ImGui::MenuItem("Physics drop test")){
             auto* eye=m_pScene->GetSceneCamera()->GetComponent<TransformComponent>();
             const auto origin=eye->GetPosition(),forward=eye->GetForward();
