@@ -59,6 +59,8 @@ class EditorSession final {
         };
     }
 public:
+    bool CanWrite() const {return lock && lock!=INVALID_HANDLE_VALUE;}
+    bool Ready() const {return started;}
     bool settings=false;
     std::string notice;
     ~EditorSession(){if(lock && lock!=INVALID_HANDLE_VALUE)CloseHandle(lock);}

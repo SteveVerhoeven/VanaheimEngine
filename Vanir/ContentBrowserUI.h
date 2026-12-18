@@ -1,6 +1,7 @@
 #pragma once
 #include "UI.h"
 #include "MeshPreview.h"
+#include "AssetCatalog.h"
 #include <memory>
 #include <filesystem> // C++17
 
@@ -91,6 +92,7 @@ struct CachedFile
 {
     std::shared_ptr<Texture> thumbnail;
     std::string displayPath;
+    unsigned long long id=0,bytes=0;
 	std::string FileName;
 	std::filesystem::path Path;
 	bool IsDirectory;
@@ -114,6 +116,15 @@ private:
     ImGuiTextFilter m_search;
     int m_type=0;
     bool m_project=false;
+    AssetCatalog catalog;
+    bool indexed=false,favorites=false,bySize=false;
+    std::string collection;
+    std::vector<std::filesystem::path> backward,forward;
+    std::filesystem::path details;
+    std::vector<std::string> references;
+    char tag[100]{};
+    void Navigate(const std::filesystem::path& path);
+    void InspectAsset(const std::filesystem::path& path);
     std::filesystem::path m_delete,m_moving;
     char m_target[512]{};
     bool m_treeDirty=true;

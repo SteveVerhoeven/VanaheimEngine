@@ -227,9 +227,24 @@ void Smoke(Scene& scene)
             fs::create_directories("Recovery");
             auto tmp=fs::path("../Game/Assets")/("preview-"+std::to_string(GetCurrentProcessId())+".bmp");
             auto dst=tmp.parent_path()/("moved-"+tmp.filename().string());
-            if(!fs::copy_file(sample,tmp) || !AssetLinks::Move(tmp,dst) || !fs::equivalent(AssetLinks::Resolve(tmp.string()),dst) ||
-               AssetLinks::Move(dst,sample) || !fs::remove(dst))throw std::runtime_error("Asset move and redirect");
-            std::ofstream("smoke-asset-move.txt")<<"Asset move, reference lookup and overwrite guard: pass"<<std::endl;
+            const auto index="Recovery/fixture-"+std::to_string(GetCurrentProcessId())+".index";
+            AssetCatalog catalog;
+            catalog.Start(index,true);
+            if(!fs::copy_file(sample,tmp))throw std::runtime_error("Asset fixture");
+            auto id=catalog.Track(tmp);
+            catalog.Tag(tmp,true,"Foundry");
+            if(!AssetLinks::Move(tmp,dst) || !fs::equivalent(AssetLinks::Resolve(tmp.string()),dst) ||
+               AssetLinks::Move(dst,sample))throw std::runtime_error("Asset move and redirect");
+            catalog.Moved(tmp,dst);
+            AssetCatalog reopened;reopened.Start(index,true);
+            if(!id || reopened.Track(dst)!=id || !reopened.Star(dst) || reopened.Collection(dst)!="Foundry")
+                throw std::runtime_error("Asset index round trip");
+            auto manifest=tmp;manifest.replace_extension(".prefab");
+            if(fs::exists(manifest))throw std::runtime_error("Fixture conflict");
+            std::ofstream(manifest)<<dst.filename().string();
+            if(AssetCatalog::References(dst).empty())throw std::runtime_error("Asset reference scan");
+            fs::remove(manifest);fs::remove(dst);fs::remove(index);
+            std::ofstream("smoke-asset-move.txt")<<"Catalog ID, favorite, collection, reference scan, move and overwrite guard: pass"<<std::endl;
         }
         auto binary=std::async(std::launch::async,[]{return Assets::Decode("../Game/Assets/Workshop/Barrier.glb");});
         auto gltf=Assets::Decode("../Game/Assets/Workshop/Marker.prefab");
