@@ -401,6 +401,7 @@ try
     const auto position=eye->GetComponent<TransformComponent>()->GetPosition();
     const auto saved=ReadPlayFixture();
     check(!saved.empty() && !selection.empty(),"Missing scene or selection");
+    TestFloors(*source,*eye);
     TestPhysicsPlay(*eye);
     TestPlayerMovement(*eye);
     Scene sample;

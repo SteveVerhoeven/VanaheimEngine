@@ -120,3 +120,52 @@ inline void TestPlayerMovement(GameObject& eye){
     std::ofstream("smoke-player.txt")<<"Player capsule stopped at Z="<<stop
         <<"\nGround, sprint, trigger, wall, pause, jump, air jump rejection, landing, reset, camera and Stop passed.\n";
 }
+
+inline void TestFloors(Scene& document,GameObject& eye){
+    auto require=[](bool pass,const char* why){if(!pass)throw std::runtime_error(why);};
+    auto* ground=document.GetObjectByName("Rail bed");
+    require(ground && Components::physicsBody.Find(*ground),"Default yard lost its floor collider");
+    // Run a probe in a separate solver built from the reloaded document. Never step the editor.
+    ScenePhysics yard(document);
+    auto& sim=yard.Simulation();
+    const auto hit=sim.Raycast({130,3,155},{130,-1,155});
+    require(hit && hit->id==ground->ObjectId() && std::abs(hit->point.y+.01f)<.002f,"Yard coverage");
+    require(!sim.Raycast({0,3,-100},{0,-1,-100}),"Floor extended beyond the visible slab");
+    Physics::Settings sphere;
+    sphere.shape=Physics::Shape::Sphere;
+    sphere.movable=true;
+    constexpr Physics::Id probe=0xffffffffffffffffULL;
+    require(sim.Add(probe,sphere,{{2,3,-18}}),"Yard drop setup");
+    for(int i=0;i<180;++i)sim.Step();
+    const float yardY=sim.GetPose(probe).position.y;
+    require(std::abs(yardY-.49f)<.03f,"Fell through default yard");
+
+    Scene sample;
+    auto* ball=new GameObject("Floor probe");
+    sample.AddGameObject(ball);
+    ball->GetComponent<TransformComponent>()->SetLocalPosition({12,4,-8});
+    Components::physicsBody.Attach(*ball,false)->settings=sphere;
+    require(ScenePhysics(sample).MissingStaticSupport(),"Missing floor warning");
+    auto* platform=new GameObject("Rotated platform");
+    sample.AddGameObject(platform);
+    auto* t=platform->GetComponent<TransformComponent>();
+    t->SetLocalScale({3,2,2});
+    t->SetLocalPosition({10,1,0});
+    t->SetLocalRotation({0,DirectX::XM_PIDIV2,0,1});
+    auto& box=Components::physicsBody.Attach(*platform,false)->settings;
+    box.trigger=true;
+    box.mask=0;
+    require(Physics::FitBox(box,{2,0,0},{1,0,2},true),"Fit flat mesh");
+    const auto bytes=SceneSerializer{}.Snapshot(sample);
+    auto session=PlaySession::Start(bytes,eye);
+    require(!session->Bodies().MissingStaticSupport(),"False missing floor warning");
+    for(int i=0;i<180;++i)session->Advance(1.f/60.f);
+    auto& runtime=session->Bodies().Simulation();
+    const float scaledY=runtime.GetPose(ball->ObjectId()).position.y;
+    require(std::abs(scaledY-1.5f)<.03f,"Scaled floor failed after snapshot");
+    require(!runtime.Raycast({10,3,0},{10,-1,0}),"Offset floor incorrectly centered at pivot");
+    session.reset();
+    require(SceneSerializer{}.Snapshot(sample)==bytes,"Floor test modified original");
+    std::ofstream("smoke-floor.txt")<<"Yard sphere Y="<<yardY<<" scaled platform sphere Y="<<scaledY
+        <<"\nYard bounds, missing support, offset, scale, rotation, planar fit and Stop passed.\n";
+}

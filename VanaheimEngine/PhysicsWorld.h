@@ -17,9 +17,12 @@ struct Settings {
     Shape shape=Shape::Box;
     bool enabled=true, movable=false, trigger=false, gravity=true, upright=false;
     float halfX=.5f, halfY=.5f, halfZ=.5f, radius=.5f, height=1.f;
+    float offsetX=0, offsetY=0, offsetZ=0;
     float mass=1.f, friction=.5f, bounce=0.f;
     std::uint16_t category=1, mask=65535;
 };
+// Mesh bounds and collider offsets are in object space, before transform scale.
+bool FitBox(Settings& settings,Vec3 center,Vec3 extents,bool solidFloor);
 enum class Phase { Begin, Stay, End };
 struct Event { Id a,b; bool trigger; Phase phase; float normalY=0; };
 struct Hit { Id id; Vec3 point,normal; float fraction; };

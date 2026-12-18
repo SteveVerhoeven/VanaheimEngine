@@ -1,6 +1,7 @@
 #include "VanirPCH.h"
 #include "ViewportUI.h"
 #include "EditorHistory.h"
+#include "ColliderPreview.h"
 
 #include <Graphics.h>
 #include <Mesh.h>
@@ -225,6 +226,11 @@ void ViewportUI::ShowWindow()
     if(!ImGui::IsMouseDown(0))m_axis=-1;
     const bool overCube=!graphics->gameView && Orientation(imageOrigin,imageSize);
     if(!overCube)Navigate(imageOrigin,imageSize);
+    if(!graphics->gameView){
+        auto* selectionPanel=Locator::GetEditorService()->GetUI<InspectorUI>();
+        DrawSelectedCollider(selectionPanel->GetHighlightedCameraGameobject(),
+            Locator::GetSceneCameraService(),imageOrigin,imageSize);
+    }
     if(m_MouseInWindow && !overCube && !graphics->gameView && !ImGui::IsMouseDown(0) && !ImGui::IsMouseDown(1)
         && !GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)){
         static double next=0;

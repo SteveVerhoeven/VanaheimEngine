@@ -169,7 +169,7 @@ constexpr Property<Body> BodyField(const char* key,Scalar range,
 }
 inline bool BoxBody(const Body& b){return b.settings.shape==Physics::Shape::Box;}
 inline bool MovingBody(const Body& b){return b.settings.movable;}
-inline constexpr Schema<Body,15> physicsBody={"physics","Physics body",1,{
+inline constexpr Schema<Body,18> physicsBody={"physics","Physics body",1,{
     BodyField<&BodySettings::enabled>("enabled",{"Enabled",0,1,1,1}),
     BodyField<&BodySettings::movable>("dynamic",{"Dynamic",0,1,1,0}),
     BodyField<&BodySettings::gravity>("gravity",{"Gravity",0,1,1,1},MovingBody),
@@ -183,6 +183,9 @@ inline constexpr Schema<Body,15> physicsBody={"physics","Physics body",1,{
         [](const Body& b){return !BoxBody(b);}),
     BodyField<&BodySettings::height>("height",{"Cylinder height",.001f,100000,.05f,1},
         [](const Body& b){return b.settings.shape==Physics::Shape::Capsule;}),
+    BodyField<&BodySettings::offsetX>("offsetX",{"Center X",-100000,100000,.05f,0}),
+    BodyField<&BodySettings::offsetY>("offsetY",{"Center Y",-100000,100000,.05f,0}),
+    BodyField<&BodySettings::offsetZ>("offsetZ",{"Center Z",-100000,100000,.05f,0}),
     BodyField<&BodySettings::friction>("friction",{"Friction",0,10,.01f,.5f}),
     BodyField<&BodySettings::bounce>("bounce",{"Bounciness",0,1,.01f,0}),
     BodyField<&BodySettings::category>("category",{"Category bits",1,65535,1,1}),

@@ -27,6 +27,7 @@ rp::Transform Native(const Pose& p){
 }
 bool Valid(const Settings& s){
     const auto size=[](float v){return v>=.001f && v<=100000.f;};
+    if(!Valid(Vec3{s.offsetX,s.offsetY,s.offsetZ}))return false;
     if(!s.enabled || !s.category || !size(s.mass) || !(s.friction>=0 && s.friction<=10) ||
        !(s.bounce>=0 && s.bounce<=1))return false;
     switch(s.shape){
@@ -55,6 +56,24 @@ struct Closest final : rp::RaycastCallback {
         return result->fraction;
     }
 };
+}
+
+bool FitBox(Settings& settings,Vec3 center,Vec3 extents,bool solidFloor){
+    if(!Valid(center) || !Valid(extents) || extents.x<0 || extents.y<0 || extents.z<0)return false;
+    if(solidFloor && (extents.x<.001f || extents.z<.001f))return false;
+    if(extents.x+extents.y+extents.z<.001f)return false;
+    Settings box=solidFloor?Settings{}:settings;
+    box.shape=Shape::Box;
+    box.halfX=extents.x<.001f?.001f:extents.x;
+    box.halfY=solidFloor && extents.y<.125f?.125f:(extents.y<.001f?.001f:extents.y);
+    box.halfZ=extents.z<.001f?.001f:extents.z;
+    box.offsetX=center.x;
+    box.offsetY=solidFloor?center.y+extents.y-box.halfY:center.y;
+    box.offsetZ=center.z;
+    if(std::abs(box.offsetX)>100000 || std::abs(box.offsetY)>100000 || std::abs(box.offsetZ)>100000 ||
+       box.halfX>100000 || box.halfY>100000 || box.halfZ>100000)return false;
+    settings=box;
+    return true;
 }
 
 struct World::Impl final : rp::EventListener {
@@ -103,7 +122,8 @@ bool World::Add(Id id,const Settings& s,const Pose& pose){
     auto it=impl->entries.emplace(id,Entry{id,s,body,shape}).first;
     body->setUserData(&it->second);
     body->setType(s.movable?rp::BodyType::DYNAMIC:rp::BodyType::STATIC);
-    auto* collider=body->addCollider(shape,rp::Transform::identity());
+    const rp::Vector3 offset{s.offsetX,s.offsetY,s.offsetZ};
+    auto* collider=body->addCollider(shape,rp::Transform(offset,rp::Quaternion::identity()));
     collider->setIsTrigger(s.trigger);
     collider->setCollisionCategoryBits(s.category);
     collider->setCollideWithMaskBits(s.mask);
@@ -114,6 +134,7 @@ bool World::Add(Id id,const Settings& s,const Pose& pose){
             body->setAngularLockAxisFactor({0,0,0});
             body->setIsAllowedToSleep(false);
         }
+        body->setLocalCenterOfMass(offset);
         body->setMass(s.mass);
         body->setLocalInertiaTensor(shape->getLocalInertiaTensor(s.mass));
         body->enableGravity(s.gravity);

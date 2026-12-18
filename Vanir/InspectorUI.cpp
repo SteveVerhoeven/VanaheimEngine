@@ -310,6 +310,44 @@ void InspectorUI::DrawComponents()
         }
     }
     AddComponent();
+    auto* playerPart=Components::controller.Find(*m_pGameObject);
+    auto* physicsPart=Components::physicsBody.Find(*m_pGameObject);
+    auto* meshPart=m_pGameObject->GetComponent<ModelComponent>();
+    if(!(playerPart && playerPart->enabled)){
+        if(physicsPart){
+            const auto& s=physicsPart->settings;
+            if(!s.enabled)ImGui::TextWrapped("Physics is disabled. This object cannot stop falling bodies.");
+            else if(s.trigger)ImGui::TextWrapped("Trigger only. Objects can pass through this shape.");
+            else if(s.mask==0)ImGui::TextWrapped("An empty collision mask prevents all contacts.");
+            else ImGui::TextDisabled("%s collider  /  %s",s.movable?"Dynamic":"Static",
+                s.shape==Physics::Shape::Box?"Box":s.shape==Physics::Shape::Sphere?"Sphere":"Capsule");
+        }
+        if(auto* modelMesh=meshPart?meshPart->GetMesh():nullptr){
+            if(!physicsPart)ImGui::TextWrapped("No collider. This mesh is visual only in Play.");
+            const auto& bounds=modelMesh->Bounds();
+            auto fit=[&](const char* label,bool floorPreset){
+                Physics::Settings next=physicsPart?physicsPart->settings:Physics::Settings{};
+                const auto& c=bounds.Center;
+                const auto& e=bounds.Extents;
+                const bool valid=Physics::FitBox(next,{c.x,c.y,c.z},{e.x,e.y,e.z},floorPreset);
+                ImGui::BeginDisabled(!valid);
+                if(ImGui::SmallButton(label)){
+                    History().Commit();
+                    if(!physicsPart && Components::physicsBody.Add(*m_pGameObject))
+                        physicsPart=Components::physicsBody.Find(*m_pGameObject);
+                    if(physicsPart)physicsPart->settings=next;
+                    History().Label(label);
+                    History().Commit();
+                }
+                if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",floorPreset?
+                    "Replace this object's physics with a static solid box. Restores default filters and material. Undo with Ctrl+Z.":
+                    "Fit one local box to this mesh. Keeps existing body type and filters. Gaps will be solid.");
+                ImGui::EndDisabled();
+            };
+            fit("Fit box to mesh",false);
+            fit("Make solid floor",true);
+        }
+    }
     static ImGuiTextFilter filter;
     filter.Draw("Properties",-ImGui::GetFontSize()*5.6f);
     if(ImGui::IsItemHovered())ImGui::SetTooltip("Filter component properties. Right-click a value to reset it.");

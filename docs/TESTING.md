@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.8.2 DX11 editor)
+# VanaheimEngine Windows test instructions (v0.8.2a DX11 editor)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,18 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 12 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## v0.8.2a floor collision
+
+The default yard now includes a solid static box on **Rail bed**. The box follows the 280 × 260 m slab centered at (0, −0.26, 32). Its top is at −0.01 m. The smaller rails, sleepers and decorative objects are still visual geometry.
+
+1. For an older save, select **Rail bed** in Hierarchy, click **Make solid floor** in Inspector, then save a copy. Existing saves keep their original colliders until edited. This action replaces the selected object's body with a solid static box and resets material and filters. Ctrl+Z reverses it.
+2. Select another mesh and use **Fit box to mesh** to match its local bounds while preserving body settings. Enable Dynamic and Gravity for a falling object. Start fully above the floor, away from edges. Press F5 and check it comes to rest. Verify the scene again after saving and reopening.
+3. Check the selected collider outline in Edit and use **Show colliders** in Play. Blue means static, green dynamic, amber trigger and white runtime selection. Center X/Y/Z are local coordinates. Transform scale applies once to both the center offset and dimensions.
+4. For a flat horizontal plane, **Make solid floor** extends the box downward to at least 0.25 local units, keeping the top at the mesh's highest point. A single fitted box fills holes and gaps. Use separate boxes for complex levels. Physics still uses discrete steps, so extremely fast objects may tunnel.
+5. The Inspector flags visual-only meshes, triggers, disabled bodies and empty masks. The Play warning reports the absence of any solid static body. It cannot guarantee that a given object is above a compatible collider.
+
+Check smoke-floor.txt for a probe dropped on the reloaded yard and a second drop on a rotated, scaled platform with an offset pivot. The standalone tests/FloorTests.cpp runs with the same compiler command as PhysicsWorldTests.cpp below, changing the test filename.
 
 ## v0.8.2 first-person movement
 
@@ -28,7 +40,7 @@ The motor runs at 60 Hz. It uses contact normals for ground support and allows h
 3. Press Space to pause. Drag the sphere’s position upward in the inspector. F10 advances one 60 Hz tick. Resume and check that it lands again. Toggle **Show colliders** to hide the outlines. The overlay displays the first 64 bodies.
 4. Esc stops Play. Confirm the editor still has the original heights. Undo removes the group. Redo, save a copy, reopen and repeat Play to check persistence.
 5. For your own meshes use **Inspector → Add component → Physics body**. Default bodies are static. Enable Dynamic for falling objects. Use a scene root with Spin disabled for dynamic bodies. A trigger reports overlaps without pushing the other body. Both category and mask must permit a collision. Category 2 with mask 1 interacts with category 1 if that body's mask includes 2. A zero mask disables contacts.
-6. Shapes are centered on the object. Box values are half extents. A sphere uses the largest scale axis. A capsule uses the largest horizontal scale for radius and local Y for cylinder height, excluding the two caps. Use positive scale without shear. Stop Play before changing shapes, scale or filters. This milestone uses discrete primitive collision. Fast bodies can tunnel through thin geometry. Mesh colliders, character movement and continuous collision remain open.
+6. Shapes default to the object origin and support a local center offset. Box values are half extents. A sphere uses the largest scale axis. A capsule uses the largest horizontal scale for radius and local Y for cylinder height, excluding the two caps. Use positive scale without shear. Stop Play before changing shapes, scale or filters. This milestone uses discrete primitive collision. Fast bodies can tunnel through thin geometry. Mesh colliders, character movement and continuous collision remain open.
 
 The engine wraps [ReactPhysics3D v0.10.2](https://github.com/DanielChappuis/reactphysics3d/tree/cd958bbc0c6e84a869388cba6613f10cc645b3cb) behind PhysicsWorld.h. It builds from source for both architectures, supplies the three primitive shapes, overlap and contact callbacks, and filtered ray queries. Fetch-Physics.ps1 generates a separate MSVC-compatible logger header with explicit standard includes and a byte conversion. The pinned checkout stays intact. The bundled PhysX binaries target Win32. ReactPhysics3D-LICENSE.txt travels with each packaged editor. Existing scenes stay on format 3 with optional versioned physics records. Use the new editor to open scenes with those records.
 

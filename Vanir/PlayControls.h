@@ -77,6 +77,8 @@ inline bool DrawPlayControls(PlaySession& play){
         const auto v=play.Bodies().Simulation().Velocity(player->Body());
         ImGui::Text("Player   %s   %.1f m/s",player->Grounded()?"Grounded":"Airborne",std::hypot(v.x,v.z));
     }
+    if(play.Bodies().MissingStaticSupport())
+        ImGui::TextWrapped("No solid static collider. Stop and select a floor mesh, then choose Make solid floor.");
     if(play.Bodies().Count()){
         ImGui::Checkbox("Show colliders",&play.drawColliders);
         ImGui::SameLine();

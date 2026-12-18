@@ -3,6 +3,7 @@
 
 #include "Material_Basic.h"
 #include "District.h"
+#include "PhysicsBodyComponent.h"
 
 Scene_ObjectLoading::Scene_ObjectLoading()
 		   : Scene()
@@ -39,6 +40,15 @@ void Scene_ObjectLoading::Initialize()
     };
     build("Track",district.yard,.72f,.08f,{})->SetWeathering(.65f);
     build("Rail bed",district.ground,.9f,0,{})->SetWeathering(1.f);
+    auto* ground=new PhysicsBodyComponent();
+    auto& slab=ground->settings;
+    slab.halfX=District::slabSize.x*.5f;
+    slab.halfY=District::slabSize.y*.5f;
+    slab.halfZ=District::slabSize.z*.5f;
+    slab.offsetX=District::slabCenter.x;
+    slab.offsetY=District::slabCenter.y;
+    slab.offsetZ=District::slabCenter.z;
+    GetObjectByName("Rail bed")->AddComponent(ground);
     for(const auto& part:district.items)
     {
         const bool steel=part.name.find("Freight ")==0;

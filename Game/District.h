@@ -59,6 +59,8 @@ namespace District
     };
     constexpr V snow{.68f,.78f,.88f}, iron{.036f,.052f,.066f}, brick{.22f,.093f,.055f};
     constexpr V glass{.038f,.075f,.096f}, amber{3.4f,1.22f,.32f}, cement{.22f,.232f,.225f};
+    // Shared local-space geometry for the visible slab and its physics body.
+    constexpr V slabCenter{0,-.26f,32},slabSize{280,.5f,260};
     struct Yard
     {
         Batch yard, ground;
@@ -192,7 +194,7 @@ namespace District
         Yard()
         {
             edgeDetails();
-            ground.box(0,-.26f,32,280,.5f,260,snow);
+            ground.box(slabCenter.x,slabCenter.y,slabCenter.z,slabSize.x,slabSize.y,slabSize.z,snow);
             for(float x : {-1.02f,1.02f})
             {
                 ground.box(x,-.011f,0,.68f,.022f,56,cement*.64f);

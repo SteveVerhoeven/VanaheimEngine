@@ -38,6 +38,21 @@ void WritePose(TransformComponent& transform,const Physics::Pose& p){
 }
 }
 
+bool ScenePhysics::Describe(GameObject& obj,Physics::Settings& settings,Physics::Pose& pose){
+    DirectX::XMFLOAT3 scale;
+    if(!ReadPose(obj,pose,scale))return false;
+    settings.offsetX*=scale.x;
+    settings.offsetY*=scale.y;
+    settings.offsetZ*=scale.z;
+    settings.halfX*=scale.x;
+    settings.halfY*=scale.y;
+    settings.halfZ*=scale.z;
+    settings.radius*=settings.shape==Physics::Shape::Sphere?
+            (std::max)({scale.x,scale.y,scale.z}):(std::max)(scale.x,scale.z);
+    settings.height*=scale.y;
+    return true;
+}
+
 ScenePhysics::ScenePhysics(Scene& scene){
     for(auto* obj:scene.GetObjects()){
         auto* component=obj->GetComponent<PhysicsBodyComponent>();
@@ -53,8 +68,7 @@ ScenePhysics::ScenePhysics(Scene& scene){
         if(settings.movable && spin && spin->enabled)
             throw std::runtime_error(name+" has two rotation drivers. Disable Spin or Dynamic.");
         Physics::Pose pose;
-        DirectX::XMFLOAT3 scale;
-        if(!ReadPose(*obj,pose,scale))
+        if(!Describe(*obj,settings,pose))
             throw std::runtime_error(name+" needs a positive, unsheared physics transform.");
         if(controlled){
             if(player)throw std::runtime_error("Only one Player controller can be enabled in Play.");
@@ -67,17 +81,22 @@ ScenePhysics::ScenePhysics(Scene& scene){
                 throw std::runtime_error(name+" needs unit scale and yaw-only rotation for player movement.");
             player.emplace(obj->ObjectId(),pose,rotation.y,controller->movement);
         }
-        settings.halfX*=scale.x;
-        settings.halfY*=scale.y;
-        settings.halfZ*=scale.z;
-        settings.radius*=settings.shape==Physics::Shape::Sphere?
-            (std::max)({scale.x,scale.y,scale.z}):(std::max)(scale.x,scale.z);
-        settings.height*=scale.y;
         if(!simulation.Add(obj->ObjectId(),settings,pose))
             throw std::runtime_error(name+" has invalid physics dimensions or properties.");
         links.push_back({obj,obj->Lifetime(),obj->ObjectId(),settings.movable});
     }
 }
+bool ScenePhysics::MissingStaticSupport() const {
+    bool falling=false;
+    for(const auto& link:links){
+        const auto* s=simulation.GetSettings(link.id);
+        if(!s)continue;
+        if(!s->movable && !s->trigger && s->mask)return false;
+        if(s->movable && s->gravity)falling=true;
+    }
+    return falling;
+}
+
 void ScenePhysics::SyncEdits(GameObject* moved){
     for(auto it=links.begin();it!=links.end();){
         auto* obj=it->object;

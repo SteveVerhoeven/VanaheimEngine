@@ -16,9 +16,11 @@ class ScenePhysics final {
     std::optional<Physics::CharacterMotor> player;
 public:
     explicit ScenePhysics(Scene& scene);
+    static bool Describe(GameObject& obj,Physics::Settings& settings,Physics::Pose& pose);
     void Step(const Physics::Command& command={});
     const Physics::CharacterMotor* Player() const {return player?&*player:nullptr;}
     void SyncEdits(GameObject* moved=nullptr);
     Physics::World& Simulation(){return simulation;}
+    bool MissingStaticSupport() const;
     std::size_t Count() const {return links.size();}
 };
