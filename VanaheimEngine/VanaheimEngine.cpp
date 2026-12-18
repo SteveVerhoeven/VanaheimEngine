@@ -17,6 +17,41 @@
 #include "RenderComponent.h"
 #include <fstream>
 #include <iterator>
+#include "OBJParser.h"
+#include <array>
+#include <cstring>
+
+// Fixture uses the original Win32 .vemeta3 layout independently of size_t.
+namespace
+{
+    bool CheckMeshCacheLayout()
+    {
+        constexpr char cache[] = "smoke-compat.obj.vemeta3";
+        std::array<unsigned char, 100> expected{};
+        expected[0] = 1; // 1 vertex, 88 bytes
+        expected[92] = 1; // 1 index, value 0
+        constexpr float position = 1.25f;
+        std::memcpy(expected.data() + 4, &position, sizeof(position));
+        {
+            std::ofstream out(cache, std::ios::binary);
+            if (!out.write(reinterpret_cast<const char*>(expected.data()), sizeof(expected))) return false;
+        }
+        OBJParser parser;
+        std::vector<Vertex_Input> vertices;
+        std::vector<uint32_t> indices;
+        parser.LoadOBJModel("smoke-compat.obj", vertices, indices);
+        if (vertices.size() != 1 || vertices.front().Position.x != position ||
+            indices.size() != 1 || indices.front() != 0) return false;
+        constexpr char saved[] = "smoke-written.obj.vemeta3";
+
+        parser.ConvertToBinFormat(saved, vertices, indices);
+        std::array<unsigned char, 100> actual{};
+        std::ifstream in(saved, std::ios::binary);
+        return in.read(reinterpret_cast<char*>(actual.data()), sizeof(actual)) &&
+            in.peek() == std::char_traits<char>::eof() && actual == expected;
+    }
+}
+
 
 VanaheimEngine::VanaheimEngine()
 			   : m_pTimer(nullptr)
@@ -70,6 +105,16 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
 	const float timeEachUpdate{ m_pTimer->GetMsEachUpdate() };
 
 	const bool smoke = GetEnvironmentVariableA("VANAHEIM_SMOKE", nullptr, 0) != 0;
+    if (smoke)
+    {
+        const auto window = m_pWindow->GetWindowHandle();
+        const bool pointerOK = GetWindowLongPtrW(window, GWLP_USERDATA) == reinterpret_cast<LONG_PTR>(m_pWindow);
+        const bool cacheOK = CheckMeshCacheLayout();
+        std::ofstream trace("smoke-architecture.txt");
+        trace << "pointerBytes=" << sizeof(void*) << "\nwindowPointer=" << pointerOK
+              << "\nwin32MeshCache=" << cacheOK << '\n';
+        if (!pointerOK || !cacheOK || !trace) return 20;
+    }
 	unsigned int frames = 0;
     DirectX::XMFLOAT3 originalEye{};
     DirectX::XMFLOAT4 originalAngles{};

@@ -154,11 +154,7 @@ void Voxel::CreateVoxelIndices(std::vector<uint32_t>& indices, const std::vector
 	// +---------+
 	// i + w	 i + w + 1
 
-	indices.push_back(vertices.size() - 4);
-	indices.push_back(vertices.size() - 1);
-	indices.push_back(vertices.size() - 3);
-
-	indices.push_back(vertices.size() - 1);
-	indices.push_back(vertices.size() - 4);
-	indices.push_back(vertices.size() - 2);
+	if (vertices.size() < 4 || vertices.size() > UINT32_MAX / sizeof(Vertex_Input)) return;
+	const auto first = static_cast<uint32_t>(vertices.size() - 4);
+	indices.insert(indices.end(), { first, first + 3, first + 1, first + 3, first, first + 2 });
 }

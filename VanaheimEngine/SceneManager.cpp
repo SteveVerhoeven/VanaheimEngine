@@ -225,7 +225,8 @@ void SceneManager::DestroyOldGameScene(Scene* pScene)
 
 void SceneManager::ActivateNewScene(Scene* pToActivateScene)
 {
-	SetActiveGameSceneIndex(m_pGameScenes.size() - 1);
+	if (!pToActivateScene || m_pGameScenes.empty() || m_pGameScenes.size() - 1 > INT_MAX) return;
+	SetActiveGameSceneIndex(static_cast<int>(m_pGameScenes.size() - 1));
 	pToActivateScene->ActivateScene();
 }
 

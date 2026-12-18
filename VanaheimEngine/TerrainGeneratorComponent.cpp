@@ -284,7 +284,8 @@ void TerrainGeneratorComponent::GenerateColorMap(const std::vector<float>& noise
 
 void TerrainGeneratorComponent::GenerateOffsets(std::vector<DirectX::XMFLOAT3>& offsets, const DirectX::XMFLOAT3& personalOffset)
 {
-	srand(m_Seed);
+	// Preserve the Win32 seed sequence on x64. The CRT seed is 32 bits.
+	srand(static_cast<unsigned int>(m_Seed));
 	for (size_t i{}; i < m_Octaves; ++i)
 	{
 		DirectX::XMFLOAT3 offset{};

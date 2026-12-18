@@ -50,6 +50,8 @@ project "VanaheimEngine"
 	includedirs { "%{IncludeDir.IMGUI}", "%{IncludeDir.yaml_cpp}" }
 	links { "IMGUI", "yaml-cpp" }
 	graphicsDependencies()
+	filter "action:vs*"
+		buildoptions { "/MP2" }
 	filter "configurations:Debug"
 		runtime "Debug"
 		symbols "on"
