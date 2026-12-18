@@ -39,7 +39,7 @@ void ContentBrowserUI::Update()
 {
     auto& session=EditorSession::Get();
     if(!indexed && session.Ready()){
-        catalog.Start("Recovery/asset-index.txt",session.CanWrite());
+        catalog.Start(AssetLinks::IndexFile(),session.CanWrite());
         indexed=true;m_UIChanged=m_treeDirty=true;
     }
     if(indexed && catalog.Changed()){m_UIChanged=m_treeDirty=true;m_previews.Clear();}
@@ -97,12 +97,15 @@ void ContentBrowserUI::Navigate(const std::filesystem::path& path)
 void ContentBrowserUI::InspectAsset(const std::filesystem::path& path)
 {
     details=path;references=AssetCatalog::References(path);
+    if(Shelf::References(path))references.push_back("Live import or pending dependency scan");
     strncpy_s(tag,sizeof(tag),catalog.Collection(path).c_str(),_TRUNCATE);
     auto* scene=Locator::GetSceneManagerService()->GetActiveGameScene();
     if(!scene)return;
     const auto key=AssetLinks::Key(path);
     for(auto* obj:scene->GetObjects()){
         auto* model=obj->GetComponent<ModelComponent>();
+        if(model && !model->GetFilePath().empty() && AssetLinks::Key(AssetLinks::Resolve(model->GetFilePath()))==key)
+            references.push_back("Scene / "+obj->GetComponent<NameComponent>()->GetName()+" / mesh");
         auto* mat=model?dynamic_cast<Material_Basic*>(model->GetMaterial()):nullptr;
         if(!mat)continue;
         const auto& s=mat->GetSurface();
@@ -147,6 +150,9 @@ void ContentBrowserUI::ShowWindow()
         ImGui::SameLine();
         if(ImGui::SmallButton((favorites || !collection.empty())?"Filter *":"Filter"))ImGui::OpenPopup("Asset filters");
         if(ImGui::BeginPopup("Asset filters")){
+            if(ImGui::Selectable("Find missing assets...")){
+                missingAssets=catalog.Missing();showMissing=true;
+            }
             if(ImGui::Checkbox("Favorites only",&favorites)){m_UIChanged=true;if(favorites)m_project=true;}
             if(ImGui::Checkbox("Largest first",&bySize))m_UIChanged=true;
             if(!collection.empty() && ImGui::Button("Clear collection")){collection.clear();m_UIChanged=true;}
@@ -166,6 +172,34 @@ void ContentBrowserUI::ShowWindow()
             ImGui::EndPopup();
         }
     }
+    if(showMissing){ImGui::OpenPopup("Missing assets");showMissing=false;}
+    if(ImGui::BeginPopupModal("Missing assets",nullptr,ImGuiWindowFlags_AlwaysAutoResize)){
+        ImGui::TextWrapped("Restore copies a matching file to the missing path. Existing files are never replaced.");
+        ImGui::BeginChild("Missing list",{480,200});
+        if(missingAssets.empty())ImGui::TextDisabled("All indexed assets are present.");
+        for(auto& path:missingAssets){
+            ImGui::PushID(path.c_str());
+            if(path.empty())ImGui::TextDisabled("Restored");
+            else{
+                ImGui::BeginDisabled(!EditorSession::Get().CanWrite());
+                if(ImGui::SmallButton("Restore...")){
+                    const auto src=WindowsUtils::FileDialogs::OpenFile("Project assets\0*.*\0");
+                    if(!src.empty()){
+                        if(catalog.RestoreMissing(path,src)){
+                            m_treeDirty=m_UIChanged=true;
+                            m_previews.Clear();path.clear();
+                        }else MessageBoxA(nullptr,"Check file type, destination folder and permissions.","Restore failed",MB_OK);
+                    }
+                }
+                ImGui::EndDisabled();
+                ImGui::SameLine();ImGui::TextUnformatted(path.c_str());
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndChild();
+        if(ImGui::Button("Close"))ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
     if(!catalog.warning.empty())ImGui::TextWrapped("%s",catalog.warning.c_str());
     const bool demo=GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)!=0;
     if(demo && ImGui::GetFrameCount()==7)InspectAsset(s_GameAssetPath/"Textures/BenchmarkSteelBase.bmp");
@@ -181,7 +215,7 @@ void ContentBrowserUI::ShowWindow()
             collection=tag;favorites=false;m_project=m_UIChanged=true;m_type=0;m_search.Clear();
             details.clear();ImGui::CloseCurrentPopup();
         }
-        ImGui::Separator();ImGui::TextDisabled("POSSIBLE REFERENCES   /   PROJECT AND LIVE TEXTURES");
+        ImGui::Separator();ImGui::TextDisabled("REFERENCES   /   SAVED FILES AND OPEN SCENE");
         if(references.empty())ImGui::TextDisabled("No matches in scanned files");
         ImGui::BeginChild("Refs",{380,125});
         for(const auto& item:references)ImGui::TextUnformatted(item.c_str());
@@ -205,8 +239,7 @@ void ContentBrowserUI::ShowWindow()
                 if(!target.empty() && !target.has_root_path() && !strchr(m_target,':'))
                     {
                     auto dest=(s_GameAssetPath/target).lexically_normal();
-                    moved=Shelf::MoveAsset(m_moving,dest);
-                    if(moved)catalog.Moved(m_moving,dest);
+                    moved=Shelf::MoveAsset(catalog,m_moving,dest);
                 }
             }catch(const std::exception&){}
             if(moved){m_moving.clear();m_previews.Clear();m_UIChanged=m_treeDirty=true;ImGui::CloseCurrentPopup();}
@@ -422,7 +455,7 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
                         MessageBoxA(nullptr,"DDS already exists or dimensions must be multiples of four up to 4096.","Texture bake",MB_OK);
                     else m_UIChanged=true;
                 }
-                if(!file.IsDirectory && file.Icon!=m_pSceneIcon && ImGui::MenuItem("Move or rename...")){
+                if(!file.IsDirectory && file.Icon!=m_pSceneIcon && EditorSession::Get().CanWrite() && ImGui::MenuItem("Move or rename...")){
                     m_moving=file.Path;m_moveError.clear();
                     auto path=file.Path.lexically_relative(s_GameAssetPath).generic_string();
                     strncpy_s(m_target,sizeof(m_target),path.c_str(),_TRUNCATE);

@@ -171,6 +171,29 @@ public:
         for(auto* obj:objects)isolated.insert(obj->ObjectId());
         UpdateIsolation();
     }
+    // A project move applies across the undo stack. Keep unchanged records shared.
+    void Relink(const std::filesystem::path& oldPath,const std::filesystem::path& newPath){
+        const auto key=AssetLinks::Key(oldPath);
+        auto matches=[&](const std::string& p){return !p.empty() && AssetLinks::Key(p)==key;};
+        std::unordered_map<Entry,Entry> visited;
+        for(auto& step:steps)for(auto& row:step.rows){
+            auto& current=visited[row];
+            if(!current){
+                current=row;
+                if(matches(row->albedo) || matches(row->mr) || matches(row->normal)){
+                    auto copy=std::make_shared<Record>(*row);
+                    for(auto* path:{&copy->albedo,&copy->mr,&copy->normal})
+                        if(matches(*path))*path=newPath.generic_string();
+                    current=copy;
+                }
+            }
+            row=current;
+        }
+        for(auto& node:parked){
+            auto* model=node.second->GetComponent<ModelComponent>();
+            if(model && matches(model->GetFilePath()))model->RelinkSource(newPath.generic_string());
+        }
+    }
     void Label(const char* label){hint=label;}
     bool Can(bool redo) const {return !contents.expired() && (redo?cursor+1<steps.size():cursor>0);}
     void Observe(){

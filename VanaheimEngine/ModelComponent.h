@@ -24,7 +24,8 @@ class ModelComponent final : public Component
 		void AddMaterial(Material* pMaterial);
 		void SetMesh(Mesh* pMesh) { m_pMesh = pMesh; };
 
-		const std::string& GetFilePath() const { return m_FilePath; }
+		void RelinkSource(const std::string& path){m_FilePath=path;}
+        const std::string& GetFilePath() const { return m_FilePath; }
 		Mesh* GetMesh() const { return m_pMesh; }
 		Material* GetMaterial() const { return m_pMaterial; }
 

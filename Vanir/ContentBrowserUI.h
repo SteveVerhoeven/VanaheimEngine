@@ -117,6 +117,8 @@ private:
     int m_type=0;
     bool m_project=false;
     AssetCatalog catalog;
+    std::vector<std::string> missingAssets;
+    bool showMissing=false;
     bool indexed=false,favorites=false,bySize=false;
     std::string collection;
     std::vector<std::filesystem::path> backward,forward;

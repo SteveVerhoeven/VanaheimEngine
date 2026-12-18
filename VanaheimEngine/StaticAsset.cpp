@@ -1,5 +1,6 @@
 #include "VanaheimPCH.h"
 #include "StaticAsset.h"
+#include "AssetIndex.h"
 #include "Scene.h"
 #include "Mesh.h"
 #include "Graphics.h"
@@ -240,7 +241,11 @@ Package Decode(const fs::path& input)
     {
         Require(fs::file_size(path)<65536,"Prefab too large");
         prefab=YAML::LoadFile(path.string());
-        path=Checked(path.parent_path()/prefab["source"].as<std::string>());
+        AssetLinks::Index index;
+        index.Load();
+        const auto fallback=(path.parent_path()/prefab["source"].as<std::string>()).generic_string();
+        const auto source=index.Lookup(prefab["sourceId"].as<std::string>(""),fallback);
+        path=Checked(AssetLinks::Resolve(source));
         result.dependencies.push_back(path);
     }
     if(path.extension()==".obj") result.parts.push_back(Obj(path));

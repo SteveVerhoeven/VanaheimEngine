@@ -2,6 +2,7 @@
 #include <stdexcept>
 #include <string>
 #include <functional>
+#include "AssetIndex.h"
 #include <unordered_map>
 
 namespace YAML
@@ -48,6 +49,7 @@ class SceneSerializer final
 
 	protected:
 	private:
+        AssetLinks::Index assets;
 		// --------------------
 		// Serializing
 		// --------------------

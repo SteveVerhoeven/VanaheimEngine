@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.7.8 DX11 editor)
+# VanaheimEngine Windows test instructions (v0.7.9 DX11 editor)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,13 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 12 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## Vanir v0.7.9
+
+- Keep Recovery with the project. Back up your project before upgrading. The first writable scan backs up a legacy index as asset-index.txt.v1. New scene and prefab saves pair a project ID and local number with a readable path. Old path-only files use redirects until resaved. Save a copy before reusing a legacy path.
+- Use Move or rename inside the editor. Moves journal both the index and redirects. A restart rolls an unfinished move back if exactly one endpoint exists. If both or neither exist, preserve Recovery and repair the conflict manually.
+- Choose Filter > Find missing assets > Restore to copy a matching file into a missing slot. Its folder must exist. Reload the affected scene. The source keeps its own ID.
+- Verify two scenes with a shared texture, a same-named unrelated file and a moved prefab source. Inspect smoke-asset-identity.txt and smoke-asset-move.txt. These tests run only in the disposable Windows package.
 
 ## v0.7.8 — Registered components
 
@@ -55,7 +62,7 @@ The optional format 3 Components map stores a version per registered type. Unkno
 
 - Rotate a spot or directional light to aim along its local forward axis. The first enabled visible directional light replaces the scene sun for the frame. The eight local light slots include the scene lights. Object lights fill remaining slots in scene order. Disable unused lights before adding more. Each object supports one light and one camera.
 - Local project IDs, favorites and one collection per file are written to Recovery/asset-index.txt. Use Move or rename inside the editor to preserve identity. Explorer renames may create new identities. Keep the Recovery folder with the matching project. Concurrent editing of a project is discouraged.
-- The references panel searches current scene texture slots and text manifests under Assets by filename. External scenes, binary references and dependencies outside the project may be missing. The search stops at 32 MiB. A file with known matches or an incomplete scan stays in place. Move to trash archives eligible files under Recovery/Trash. Restore by moving the file back and removing the timestamp prefix.
+- The references panel checks live models, imports, scene and prefab fields under Assets. External mesh manifests use conservative filename matches. External scenes, encoded URIs and dependencies outside the project can be missed. The search stops at 32 MiB. A file with known matches or an incomplete scan stays in place. Move to trash archives eligible files under Recovery/Trash. Restore by moving the file back and removing the timestamp prefix.
 - Existing format 3 scenes load with optional object light and camera preview fields. Older editor versions can discard new fields on save. Keep originals.
 
 ### Validation and handover

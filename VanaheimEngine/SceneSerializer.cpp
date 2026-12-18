@@ -348,6 +348,7 @@ bool SceneSerializer::Serialize(const std::string& filePath, const Scene* pScene
 try
 {
     if (!pScene || filePath.empty()) return false;
+    assets.Load();
     YAML::Emitter out;
     out.SetFloatPrecision(9);
     out << YAML::BeginMap << YAML::Key << "Scene" << YAML::Value << pScene->m_Name;
@@ -473,6 +474,7 @@ bool SceneSerializer::Deserialize(const std::string& filePath, Scene* pScene, Su
 try
 {
     replacements.clear();
+    assets.Load();
     error="Scene validation failed. Check file size, version and object links.";
     if (!pScene) return false;
     std::ifstream stream(filePath,std::ios::binary | std::ios::ate);
@@ -563,6 +565,7 @@ std::string SceneSerializer::CopyBranch(Scene& scene,GameObject* root)
 try
 {
     if(!root || root->GetParentScene()!=&scene || root->GetToBeRemoved())return {};
+    assets.Load();
     std::vector<GameObject*> originals{root};
     std::unordered_map<GameObject*,std::vector<GameObject*>> children;
     for(auto* node:scene.GetObjects())if(node->Parent() && !node->GetToBeRemoved())children[node->Parent()].push_back(node);
@@ -589,6 +592,7 @@ GameObject* SceneSerializer::PasteBranch(Scene& scene,const std::string& payload
 try
 {
     if(payload.empty())return {};
+    assets.Load();
     auto data=YAML::Load(payload);
     if(!data.IsSequence() || !data.size())return {};
     SceneLoadScope resources;
@@ -792,7 +796,11 @@ void SceneSerializer::SerializeMesh(YAML::Emitter& out, ModelComponent* pModelCo
 	}
 	else
 	{
-		out << YAML::Key << "FilePath" << YAML::Value << pMesh->m_FilePath;
+        const auto& source=pModelComponent->GetFilePath();
+        const auto current=AssetLinks::Resolve(source.empty()?pMesh->m_FilePath:source);
+        out << YAML::Key << "FilePath" << YAML::Value << current;
+        const auto id=assets.Token(current);
+        if(!id.empty())out<<YAML::Key<<"MeshId"<<YAML::Value<<id;
 	}
 
 	out << YAML::EndMap;
@@ -814,9 +822,15 @@ void SceneSerializer::SerializeMaterial(YAML::Emitter& out, ModelComponent* pMod
         entry["Water"]=v.water;
         entry["Coarse"]=v.coarseIndices;
         for (auto point:v.scatter) entry["Scatter"].push_back(std::vector<float>{point.x,point.y,point.z,point.w});
-        entry["BaseMap"]=v.baseColor;
-        entry["MRMap"]=v.metallicRoughness;
-        entry["NormalMap"]=v.normal;
+        auto texture=[&](const std::string& slot,const std::string& path){
+            const auto current=AssetLinks::Resolve(path);
+            entry[slot]=current;
+            auto id=assets.Token(current);
+            if(!id.empty())entry[slot+"Id"]=id;
+        };
+        texture("BaseMap",v.baseColor);
+        texture("MRMap",v.metallicRoughness);
+        texture("NormalMap",v.normal);
         out << YAML::Key << "Material" << YAML::Value << entry;
         return;
     }
@@ -1049,7 +1063,7 @@ void SceneSerializer::DeserializeModelComponent(const YAML::detail::iterator_val
     }
     else
     {
-        const auto path=ResolvePath(geo["FilePath"].as<std::string>(),false);
+        const auto path=ResolvePath(assets.Lookup(geo["MeshId"].as<std::string>(""),geo["FilePath"].as<std::string>()),false);
         if (path.empty()) throw std::runtime_error("Empty asset path");
         component=std::make_unique<ModelComponent>(path);
     }
@@ -1079,9 +1093,12 @@ void SceneSerializer::DeserializeModelComponent(const YAML::detail::iterator_val
         if(coarse%3 || (coarse && (!component->GetMesh() || coarse>component->GetMesh()->GetAmountIndices())) ||
            FAILED(surface->SetLandscape(scatter,coarse,spec["Water"].as<bool>(false),geo["Grid33"].as<bool>(false))))
             throw std::runtime_error("Invalid landscape");
-        const auto base=ResolvePath(spec["BaseMap"].as<std::string>(),true);
-        const auto mr=ResolvePath(spec["MRMap"].as<std::string>(),true);
-        const auto normal=ResolvePath(spec["NormalMap"].as<std::string>(),true);
+        auto texture=[&](const std::string& key){
+            return ResolvePath(assets.Lookup(spec[key+"Id"].as<std::string>(""),spec[key].as<std::string>()),true);
+        };
+        const auto base=texture("BaseMap");
+        const auto mr=texture("MRMap");
+        const auto normal=texture("NormalMap");
         if ((!base.empty() || !mr.empty() || !normal.empty()) && FAILED(surface->LoadPBRTextures(base,mr,normal)))
             throw std::runtime_error("Material textures");
     }
@@ -1148,4 +1165,40 @@ Material* SceneSerializer::CreateMaterial(const std::string& name, const std::ve
 	}
 
 	return nullptr;
+}
+std::vector<std::string> AssetLinks::Index::ReferencesIn(const fs::path& document,
+        const std::string& bytes,const fs::path& target) const
+{
+    const YAML::Node root=YAML::Load(bytes);
+    if(!root.IsMap())throw std::runtime_error("Invalid document");
+    std::vector<std::string> result;
+    const auto wanted=Fold(Key(target).generic_string());
+    auto check=[&](const std::string& slot,const std::string& token,const std::string& fallback){
+        if(fallback.empty() && token.empty())return;
+        const auto path=Resolve(Lookup(token,fallback));
+        if(Fold(Key(path).generic_string())==wanted)result.push_back(slot);
+    };
+    if(Fold(document.extension().string())==".prefab"){
+        check("Source",root["sourceId"].as<std::string>(""),
+            (document.parent_path()/root["source"].as<std::string>()).generic_string());
+        return result;
+    }
+    const auto objects=root["GameObjects"];
+    if(!objects.IsSequence() || (root["Format"] && root["Format"].as<int>()!=3))
+        throw std::runtime_error("Unknown scene format");
+    for(const auto& item:objects){
+        const auto model=item["ModelComponent"];
+        if(!model)continue;
+        const auto name=item["NameComponent"]["Name"].as<std::string>();
+        const auto mesh=model["Mesh"];
+        if(mesh && mesh["FilePath"])check(name+" / Mesh",mesh["MeshId"].as<std::string>(""),mesh["FilePath"].as<std::string>());
+        const auto material=model["Material"];
+        if(material["MaterialType"].as<std::string>()=="Basic"){
+            for(const std::string slot:{"BaseMap","MRMap","NormalMap"})
+                check(name+" / "+slot,material[slot+"Id"].as<std::string>(""),material[slot].as<std::string>());
+        }else if(model["Textures"] && model["Textures"].IsSequence()){
+            for(const auto& path:model["Textures"])check(name+" / Texture","",path.as<std::string>());
+        }else throw std::runtime_error("Unsupported material");
+    }
+    return result;
 }

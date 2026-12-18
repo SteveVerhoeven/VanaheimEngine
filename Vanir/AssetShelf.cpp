@@ -83,9 +83,20 @@ static fs::file_time_type Stamp(const fs::path& file)
     return fs::last_write_time(file,ec);
 }
 
-bool MoveAsset(const fs::path& path,const fs::path& destination)
+bool References(const fs::path& path){
+    if(pending.valid())return true; // Dependencies are still being decoded.
+    const auto key=AssetLinks::Key(path);
+    for(const auto& entry:instances){
+        if(!entry.Valid())continue;
+        if(AssetLinks::Key(entry.path)==key)return true;
+        for(const auto& item:entry.files)if(AssetLinks::Key(item)==key)return true;
+    }
+    return false;
+}
+
+bool MoveAsset(AssetCatalog& catalog,const fs::path& path,const fs::path& destination)
 {
-    if(pending.valid() || !AssetLinks::Move(path,destination))return false;
+    if(pending.valid() || !catalog.Move(path,destination))return false;
     auto old=AssetLinks::Key(path);
     auto update=[&](fs::path& value){if(AssetLinks::Key(value)==old)value=destination;};
     for(auto& entry:instances){
@@ -97,6 +108,8 @@ bool MoveAsset(const fs::path& path,const fs::path& destination)
     auto* scene=Locator::GetSceneManagerService()->GetActiveGameScene();
     for(auto* obj:scene->GetObjects()){
         auto* model=obj->GetComponent<ModelComponent>();
+        if(model && !model->GetFilePath().empty() && AssetLinks::Key(model->GetFilePath())==old)
+            model->RelinkSource(destination.generic_string());
         auto* surface=model?dynamic_cast<Material_Basic*>(model->GetMaterial()):nullptr;
         if(!surface)continue;
         auto s=surface->GetSurface();
@@ -106,7 +119,7 @@ bool MoveAsset(const fs::path& path,const fs::path& destination)
         }
         if(changed)surface->LoadPBRTextures(s.baseColor,s.metallicRoughness,s.normal);
     }
-    Locator::GetEditorService()->GetUI<InspectorUI>()->History().Label("Relink asset");
+    Locator::GetEditorService()->GetUI<InspectorUI>()->History().Relink(path,destination);
     return true;
 }
 
@@ -176,6 +189,12 @@ static void WritePrefab(const Instance& entry)
     data<<"source: "<<std::quoted(entry.path.filename().string())<<"\nroughness: "<<s.roughness
         <<"\nmetallic: "<<s.metallic<<"\nweathering: "<<s.weathering<<"\nemission: "<<s.emission
         <<"\nopacity: "<<s.opacity<<"\n";
+    try{
+        AssetLinks::Index index;
+        index.Load();
+        const auto id=index.Token(entry.path);
+        if(!id.empty())data<<"sourceId: "<<std::quoted(id)<<"\n";
+    }catch(const std::exception&){status="Check the project asset index before saving.";return;}
     auto out=entry.path;
     out.replace_extension(".prefab");
     HANDLE file=CreateFileW(out.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
@@ -210,6 +229,76 @@ void Draw()
     }
 }
 
+// Exercise identity and material loading in the disposable CI package only.
+static void CheckAssetIdentity(const fs::path& texture){
+    auto require=[](bool pass,const char* message){if(!pass)throw std::runtime_error(message);};
+    struct IsolatedResources {
+        ResourceManager* original=Locator::GetResourceManagerService();
+        ResourceManager assets;
+        IsolatedResources(){Locator::ProvideResourceService(&assets);}
+        ~IsolatedResources(){Locator::ProvideResourceService(original);}
+    } isolated;
+    const auto root=fs::path("../Game/Assets")/("Identity-"+std::to_string(GetCurrentProcessId()));
+    require(fs::create_directory(root),"Asset test directory");
+    fs::create_directory(root/"Other");
+    const auto source=root/"Shared.bmp",moved=root/"Other/Renamed.bmp";
+    const auto other=root/"Other/Shared.bmp";
+    const auto mesh=root/"Test.obj",nextMesh=root/"Other/New.obj";
+    const auto prefab=root/"Rotor.prefab";
+    fs::copy_file(texture,source);
+    fs::copy_file(texture,other);
+    fs::copy_file("../Game/Assets/Workshop/Wedge.obj",mesh);
+    AssetCatalog catalog;
+    catalog.Start(AssetLinks::IndexFile(),true);
+    catalog.Discover();
+    AssetLinks::Index before;
+    before.Load();
+    const auto token=before.Token(source);
+    require(!token.empty() && token!=before.Token(other) && !before.Token(mesh).empty(),"Distinct asset identities");
+    std::ofstream(prefab)<<"source: Test.obj\nsourceId: "<<std::quoted(before.Token(mesh))<<"\n";
+    auto part=Assets::Decode(prefab).parts.at(0);
+    part.base=source.generic_string();
+    Scene scene;
+    require(Assets::Place(scene,part,{0,0,0})!=nullptr,"Create referenced object");
+    SceneSerializer serializer;
+    const auto first=root/"First.Vanaheim",second=root/"Second.Vanaheim";
+    require(serializer.Serialize(first.string(),&scene) && serializer.Serialize(second.string(),&scene),"Write two scenes");
+    require(catalog.Move(source,moved) && catalog.Move(mesh,nextMesh),"Move referenced source and map");
+    // A different file at each old path must not hijack an identity.
+    std::ofstream(source)<<"replacement";
+    std::ofstream(mesh)<<"replacement";
+    catalog.Discover();
+    AssetLinks::Index reopened;
+    reopened.Load();
+    require(token==reopened.Token(moved) && token!=reopened.Token(source),"ID after path reuse");
+    require(Assets::Decode(prefab).parts.size()==1,"Reopen moved prefab source");
+    for(const auto& saved:{first,second}){
+        require(serializer.Deserialize(saved.string(),&scene,nullptr),"Reopen referenced scene");
+        auto* model=scene.GetObjects().at(0)->GetComponent<ModelComponent>();
+        auto* material=dynamic_cast<Material_Basic*>(model->GetMaterial());
+        require(material && fs::equivalent(material->GetSurface().baseColor,moved),"Material followed identity");
+    }
+    const auto refs=AssetCatalog::References(moved);
+    require(std::count_if(refs.begin(),refs.end(),[](const auto& text){return text.find(" / BaseMap")!=std::string::npos;})==2,
+        "Expected two typed asset references");
+    const auto broken=root/"Broken.Vanaheim";
+    std::ofstream(broken)<<"Scene: [incomplete";
+    auto unknown=AssetCatalog::References(other);
+    require(std::any_of(unknown.begin(),unknown.end(),[](const auto& text){return text.find("scan incomplete")!=std::string::npos;}),
+        "Incomplete dependency scan must prevent trash");
+    fs::remove(broken);
+    fs::remove(moved);
+    const auto original=scene.GetObjects().at(0);
+    require(!serializer.Deserialize(first.string(),&scene,nullptr) && scene.GetObjects().at(0)==original,
+        "Missing identity must keep active scene");
+    require(catalog.RestoreMissing(AssetLinks::Key(moved).generic_string(),other) &&
+        !catalog.RestoreMissing(AssetLinks::Key(moved).generic_string(),other) &&
+        serializer.Deserialize(first.string(),&scene,nullptr),"Explicit relink without overwrite");
+    require(before.Token(other)==reopened.Token(other),"Independent same-name texture");
+    fs::remove_all(root);
+    std::ofstream("smoke-asset-identity.txt")<<"Two scenes, reused paths, moved prefab, typed dependencies, incomplete scan and relink: pass"<<std::endl;
+}
+
 void Smoke(Scene& scene)
 {
     try
@@ -233,17 +322,23 @@ void Smoke(Scene& scene)
             if(!fs::copy_file(sample,tmp))throw std::runtime_error("Asset fixture");
             auto id=catalog.Track(tmp);
             catalog.Tag(tmp,true,"Foundry");
-            if(!AssetLinks::Move(tmp,dst) || !fs::equivalent(AssetLinks::Resolve(tmp.string()),dst) ||
+            if(catalog.Move(tmp,dst,true) || !fs::exists(dst))throw std::runtime_error("Simulated move interruption");
+            AssetCatalog recovered;
+            recovered.Start(index,true);
+            if(!fs::exists(tmp) || fs::exists(dst) || recovered.Track(tmp)!=id || !recovered.Star(tmp))
+                throw std::runtime_error("Incomplete asset move recovery");
+            if(!recovered.Move(tmp,dst) || !fs::equivalent(AssetLinks::Resolve(tmp.string()),dst) ||
                AssetLinks::Move(dst,sample))throw std::runtime_error("Asset move and redirect");
-            catalog.Moved(tmp,dst);
+
             AssetCatalog reopened;reopened.Start(index,true);
             if(!id || reopened.Track(dst)!=id || !reopened.Star(dst) || reopened.Collection(dst)!="Foundry")
                 throw std::runtime_error("Asset index round trip");
             auto manifest=tmp;manifest.replace_extension(".prefab");
             if(fs::exists(manifest))throw std::runtime_error("Fixture conflict");
-            std::ofstream(manifest)<<dst.filename().string();
+            std::ofstream(manifest)<<"source: "<<std::quoted(dst.filename().string());
             if(AssetCatalog::References(dst).empty())throw std::runtime_error("Asset reference scan");
             fs::remove(manifest);fs::remove(dst);fs::remove(index);
+            CheckAssetIdentity(sample);
             std::ofstream("smoke-asset-move.txt")<<"Catalog ID, favorite, collection, reference scan, move and overwrite guard: pass"<<std::endl;
         }
         auto binary=std::async(std::launch::async,[]{return Assets::Decode("../Game/Assets/Workshop/Barrier.glb");});
