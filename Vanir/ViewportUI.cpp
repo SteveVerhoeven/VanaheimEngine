@@ -13,6 +13,8 @@
 #include "OpenSceneCommand.h"
 #include "Vanir.h"
 #include "AssetShelf.h"
+#include <algorithm>
+#include <iomanip>
 #include <cmath>
 #include <fstream>
 
@@ -29,6 +31,29 @@ void ViewportUI::Update()
 {}
 void ViewportUI::FixedUpdate()
 {}
+void ViewportUI::ReadPreferences(std::istream& in)
+{
+    std::string version;
+    int snap=0,local=0;
+    float move=0,angle=0,scale=0,speed=0;
+    // Parse the optional extension as a unit. Old files stop after the accent.
+    if(!(in>>version) || version!="viewport1" || !(in>>snap>>local>>move>>angle>>scale>>speed))return;
+    if((snap!=0 && snap!=1) || (local!=0 && local!=1) ||
+       !std::isfinite(move) || !std::isfinite(angle) || !std::isfinite(scale) || !std::isfinite(speed))return;
+    m_snap=snap!=0;
+    m_local=local!=0;
+    m_moveStep=std::clamp(move,.01f,5.f);
+    m_angleStep=std::clamp(angle,1.f,90.f);
+    m_scaleStep=std::clamp(scale,.01f,1.f);
+    MoveCameraCommand::speedFactor=std::clamp(speed,.1f,8.f);
+}
+
+void ViewportUI::WritePreferences(std::ostream& out) const
+{
+    out<<"viewport1 "<<int(m_snap)<<' '<<int(m_local)<<' '<<std::setprecision(9)
+       <<m_moveStep<<' '<<m_angleStep<<' '<<m_scaleStep<<' '<<MoveCameraCommand::speedFactor;
+}
+
 void ViewportUI::ShowWindow()
 {
 	if (!m_RenderUI)
@@ -86,6 +111,11 @@ void ViewportUI::ShowWindow()
         ImGui::SliderFloat("Move step",&m_moveStep,.01f,5.f);
         ImGui::SliderFloat("Degrees",&m_angleStep,1.f,90.f);
         ImGui::SliderFloat("Scale step",&m_scaleStep,.01f,1.f);
+        if(ImGui::Button("Reset snapping and axes")){
+            m_snap=false;m_local=false;
+            m_moveStep=.5f;m_angleStep=15.f;m_scaleStep=.1f;
+        }
+        ImGui::TextDisabled("Saved on normal editor exit");
         ImGui::EndPopup();
     }
     ImGui::SameLine();

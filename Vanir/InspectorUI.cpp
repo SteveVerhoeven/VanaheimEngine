@@ -64,6 +64,29 @@ std::vector<GameObject*> InspectorUI::Selection() const
     }
     return result;
 }
+InspectorUI::MeshSelection InspectorUI::SelectedMeshes() const
+{
+    MeshSelection meshes;
+    for(auto* obj:Selection()){
+        if(!obj->HasComponent<ModelComponent>()) continue;
+        if(obj->locked){++meshes.locked;continue;}
+        auto* renderer=obj->GetComponent<RenderComponent>();
+        meshes.editable.push_back(renderer);
+        if(renderer->GetCanRenderComponent()) ++meshes.enabled;
+    }
+    return meshes;
+}
+
+void InspectorUI::SetMeshRendering(bool enabled)
+{
+    const auto meshes=SelectedMeshes();
+    if(meshes.editable.empty())return;
+    History().Commit();
+    for(auto* renderer:meshes.editable)renderer->SetCanRenderComponent(enabled);
+    History().Label(enabled?"Enable mesh rendering":"Disable mesh rendering");
+    History().Commit();
+}
+
 bool InspectorUI::Selected(GameObject* obj) const
 {
     if(obj==GetHighlightedCameraGameobject()) return true;
@@ -130,7 +153,31 @@ void InspectorUI::Draw()
     ImGui::BeginDisabled(m_pGameObject->locked);
     DrawComponents();
     ImGui::EndDisabled();
+    // A locked primary object must not disable edits to other unlocked meshes.
+    if(!m_life.expired())DrawMeshRendering();
     if(pinned){m_pGameObject=selection.object;m_life=selection.life;m_others.swap(extra);}
+}
+
+void InspectorUI::DrawMeshRendering()
+{
+    const auto meshes=SelectedMeshes();
+    if(!meshes.editable.empty() || meshes.locked){
+        DrawSingleComponent<RenderComponent>("Renderer", [this,&meshes](RenderComponent* renderer){
+            bool render=meshes.editable.empty()?renderer->GetCanRenderComponent():
+                meshes.enabled==int(meshes.editable.size());
+            ImGui::BeginDisabled(meshes.editable.empty());
+            ImGui::PushItemFlag(ImGuiItemFlags_MixedValue,meshes.Mixed());
+            const bool changed=ImGui::Checkbox("Render mesh",&render);
+            ImGui::PopItemFlag();
+            if(ImGui::IsItemHovered())
+                ImGui::SetTooltip("Affects colour and shadows. Mixed selection clicks enable all unlocked meshes.");
+            ImGui::EndDisabled();
+            if(changed)SetMeshRendering(render);
+            if(meshes.editable.size()>1 || meshes.locked)
+                ImGui::TextDisabled("%d of %d editable meshes on, %d locked",
+                    changed?(render?int(meshes.editable.size()):0):meshes.enabled,int(meshes.editable.size()),meshes.locked);
+        });
+    }
 }
 
 void InspectorUI::DrawComponents()
@@ -432,19 +479,7 @@ void InspectorUI::DrawComponents()
             }
         }
     });
-    DrawSingleComponent<RenderComponent>("Renderer", [this](auto* pComponent)
-	{
-		ModelComponent* pModelComponent{ pComponent->GetParentObject()->GetComponent<ModelComponent>() };
-		if (!pModelComponent)
-			return;
-
-		bool renderComponent{ pComponent->GetCanRenderComponent() };
-
-		if (ImGui::Checkbox("Render mesh", &renderComponent))
-			for(auto* obj:Selection())if(!obj->locked && obj->HasComponent<ModelComponent>())
-                obj->GetComponent<RenderComponent>()->SetCanRenderComponent(renderComponent);
-	});
-	DrawSingleComponent<TerrainGeneratorComponent>("Terrain Generator", [this](auto* pComponent)
+    DrawSingleComponent<TerrainGeneratorComponent>("Terrain Generator", [this](auto* pComponent)
 	{
 		bool rebuildLandscape{ false };
 

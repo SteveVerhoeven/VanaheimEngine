@@ -3,6 +3,7 @@
 #include <string>
 #include <memory>
 class CameraComponent;
+class RenderComponent;
 class LightComponent;
 class Texture;
 class EditorHistory;
@@ -30,6 +31,13 @@ class InspectorUI final : public UI, public Subject
         void Select(GameObject* object,bool extend);
         bool Selected(GameObject* object) const;
         std::vector<GameObject*> Selection() const;
+        struct MeshSelection {
+            std::vector<RenderComponent*> editable;
+            int enabled=0,locked=0;
+            bool Mixed() const { return enabled>0 && enabled<int(editable.size()); }
+        };
+        MeshSelection SelectedMeshes() const;
+        void SetMeshRendering(bool enabled);
         bool CanRestore(bool redo) const;
         EditorHistory& History() const { return *m_history; }
         void Restore(bool redo);
@@ -59,6 +67,7 @@ class InspectorUI final : public UI, public Subject
 		bool DrawXMINT2Controlls(const std::string& label, int* values, const float columnWidth = 100.f, const int resetValue = 0, const int min = 0.f, const int max = 0.f);
 		bool DrawXMINT3Controlls(const std::string& label, int* values, const float columnWidth = 100.f, const int resetValue = 10, const int min = 0.f, const int max = 0.f);
 		void DrawComponents();
+        void DrawMeshRendering();
 		void AddComponent();
 
 		template<typename T, typename UIFunction>

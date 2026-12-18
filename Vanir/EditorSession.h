@@ -11,6 +11,7 @@
 // keeps its recovery ring alongside Vanir.exe and never writes autosaves over a scene.
 class EditorSession final {
     InspectorUI* panel=nullptr;
+    ViewportUI* viewport=nullptr;
     std::string file,dir="Recovery";
     ULONGLONG due=0;
     unsigned long long checkpoint=0,externalCheckpoint=0;
@@ -118,6 +119,7 @@ public:
         Write(dir+"/next",std::to_string(nextSlot));
         checkpoint=h.RevisionId();externalCheckpoint=h.ExternalId();notice="Autosaved "+Slot(n);Schedule();return true;
     }
+    void BindViewport(ViewportUI* ui){viewport=ui;}
     void Start(InspectorUI* ui,bool initialize=true){
         panel=ui;
         if(!initialize || started || !Active())return;
@@ -133,7 +135,10 @@ public:
         std::ifstream preferences(dir+"/preferences");
         if(preferences>>interval>>count>>capacity>>automatic){
             int choice=0;
-            if(preferences>>choice)accent=std::clamp(choice,0,3);
+            if(preferences>>choice){
+                accent=std::clamp(choice,0,3);
+                if(viewport)viewport->ReadPreferences(preferences);
+            }
             seconds=std::clamp(interval,15,1800);slots=std::clamp(count,2,12);
             History().limit=std::clamp(capacity,4,256);enabled=automatic!=0;
         }
@@ -162,9 +167,17 @@ public:
         }
     }
     void Preferences(){
-        if(lock && lock!=INVALID_HANDLE_VALUE)
-            Write(dir+"/preferences",std::to_string(seconds)+" "+std::to_string(slots)+" "+
-                std::to_string(History().limit)+" "+std::to_string(int(enabled))+" "+std::to_string(accent));
+        if(!CanWrite())return;
+        std::ostringstream values;
+        values<<seconds<<' '<<slots<<' '<<History().limit<<' '<<int(enabled)<<' '<<accent;
+        if(viewport){
+            values<<'\n';
+            viewport->WritePreferences(values);
+        }
+        if(!Write(dir+"/preferences",values.str())){
+            notice="Could not save preferences. Check the recovery folder.";
+            settings=true;
+        }
     }
     void Draw(){
         if(!settings)return;
@@ -217,6 +230,34 @@ public:
         if(code!=81)return false;
         std::ofstream("smoke-interruption.txt")<<"Writer exit 81 after flush. Verifying previous checkpoint."<<std::endl;
         return true;
+    }
+    bool TestViewportPreferences(){
+        if(!Smoke() || !viewport || !CanWrite())return false;
+        std::ostringstream original;
+        viewport->WritePreferences(original);
+        auto apply=[this](const std::string& text){
+            std::istringstream input(text);
+            viewport->ReadPreferences(input);
+        };
+        auto current=[this](){
+            std::ostringstream output;
+            viewport->WritePreferences(output);
+            return output.str();
+        };
+        const std::string example="viewport1 1 1 2 45 0.25 3";
+        apply(example);
+        Preferences();
+        apply(original.str());
+        std::ifstream saved(dir+"/preferences");
+        int interval,count,capacity,automatic,choice;
+        bool valid=bool(saved>>interval>>count>>capacity>>automatic>>choice);
+        viewport->ReadPreferences(saved);
+        valid=valid && current()==example;
+        apply("");
+        apply("viewport1 0 0 1");
+        valid=valid && current()==example;
+        apply(original.str());
+        return valid && current()==original.str();
     }
     bool TestRecovery(){
         // Run only in the packaged WARP probe. Exercise the real writer and reader.

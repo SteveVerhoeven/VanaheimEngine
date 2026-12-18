@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.7.5 DX11 editor)
+# VanaheimEngine Windows test instructions (v0.7.7 DX11 editor)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,19 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 12 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## Shared v0.7.6 and v0.7.7 verification
+
+### v0.7.6 — Mesh visibility
+
+- In a copy of the benchmark, parent Barrier 1 to Track. Disable **Render mesh** on the child. Duplicate Track and reopen a saved copy. Both children should stay off, with their parents still on. Check colour and shadows, then try hiding the parent and isolating the selection. Neither should edit the mesh checkbox.
+- The smoke test checks the disabled child after duplication, an older clipboard entry without renderer data and a real format 3 scene reload. It restores the original child before the existing final image comparison. Look for `meshVisibilityRoundTrip=1` in `smoke-roundtrip.txt` and a passing `smoke-visibility.txt`.
+
+### v0.7.7 — Editor workflow
+
+- Select an enabled and a disabled mesh, then add a locked mesh. The dash shows that the editable values differ. Click once to enable both editable meshes. Undo restores their individual values. Redo reapplies them. The locked mesh must stay unchanged, even if selected last.
+- In Viewport, change Snap, local axes (X), move, rotation and scale steps, and View > Fly speed. Rearrange the docked panels. Close normally and relaunch in the same writable directory. Confirm the settings and layout return. Options > Reset snapping and axes restores the gizmo defaults.
+- The optional `viewport1` record follows the existing recovery preferences. Older files use defaults. `smoke-viewport.txt` records a round trip in the isolated smoke directory. Manual desktop docking, relaunch and physical GPU checks are separate from CI.
 
 ## Editor workflows in v0.7.5
 

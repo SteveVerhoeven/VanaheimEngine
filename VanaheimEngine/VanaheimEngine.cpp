@@ -14,6 +14,7 @@
 #include "SceneSerializer.h"
 #include "Material_Basic.h"
 #include "ModelComponent.h"
+#include "RenderComponent.h"
 #include <fstream>
 #include <iterator>
 
@@ -165,6 +166,11 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
             const auto lighting=active->GetLighting();
             SceneSerializer serializer;
             trace << "initialObjects=" << objects << std::endl;
+            // Save a disabled child and an enabled parent, then restore the child after
+            // verification so the final frame can still be compared with the baseline.
+            auto* barrier=active->GetObjectByName("Barrier 1");
+            if(!barrier || !barrier->GetComponent<RenderComponent>()->GetCanRenderComponent())return 18;
+            barrier->GetComponent<RenderComponent>()->SetCanRenderComponent(false);
             if (!serializer.Serialize("smoke-roundtrip.Vanaheim",active)) return 7;
             trace << "saved=1" << std::endl;
             std::ofstream("smoke-broken.Vanaheim") << "Scene: invalid\nGameObjects: [{NameComponent: {Name: incomplete}}]";
@@ -175,6 +181,13 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
             if (active->GetObjects().size()!=objects || active->GetLighting().exposure!=lighting.exposure ||
                 active->GetLighting().environment!=lighting.environment ||
                 active->GetLighting().lights[0].intensity!=lighting.lights[0].intensity) return 10;
+            barrier=active->GetObjectByName("Barrier 1");
+            auto* track=active->GetObjectByName("Track");
+            if(!barrier || !track || barrier->Parent()!=track ||
+                barrier->GetComponent<RenderComponent>()->GetCanRenderComponent() ||
+                !track->GetComponent<RenderComponent>()->GetCanRenderComponent())return 19;
+            barrier->GetComponent<RenderComponent>()->SetCanRenderComponent(true);
+            trace << "meshVisibilityRoundTrip=1" << std::endl;
             trace << "reloaded=1" << std::endl;
         }
         if(smoke && (frames==7 || frames==9))

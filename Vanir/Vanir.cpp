@@ -101,6 +101,7 @@ void Vanir::PostInitialize()
     AddUI(m_pMenubarUI);
 
     InitializeUIs();
+    EditorSession::Get().BindViewport(pViewportUI);
     EditorSession::Get().Start(pInspectorUI,false);
 
     // Create editor commands
@@ -199,6 +200,34 @@ bool Vanir::PreSideCamRender()
 }
 namespace
 {
+    bool CheckMeshEdit(InspectorUI& panel,GameObject* track,GameObject* barrier,GameObject* copy)
+    {
+        auto renders=[](GameObject* obj){return obj->GetComponent<RenderComponent>()->GetCanRenderComponent();};
+        if(!copy || renders(copy) || renders(barrier) || !renders(track))return false;
+        copy->locked=true;
+        panel.SetHighlightedGameObject(track);
+        panel.Select(barrier,true);
+        panel.Select(copy,true);
+        const auto meshes=panel.SelectedMeshes();
+        bool valid=meshes.Mixed() && meshes.locked==1 && meshes.editable.size()==2;
+        panel.SetMeshRendering(true);
+        valid=valid && renders(track) && renders(barrier) && !renders(copy);
+        panel.Restore(false);
+        valid=valid && renders(track) && !renders(barrier) && !renders(copy);
+        panel.Restore(true);
+        valid=valid && renders(track) && renders(barrier) && !renders(copy);
+        panel.SetMeshRendering(false);
+        valid=valid && !renders(track) && !renders(barrier);
+        panel.Restore(false);
+        valid=valid && renders(track) && renders(barrier);
+        panel.History().ToggleIsolation({track});
+        valid=valid && copy->Hidden() && !renders(copy) && renders(barrier);
+        panel.History().ClearIsolation();
+        copy->locked=false;
+        panel.SetHighlightedGameObject(nullptr);
+        return valid;
+    }
+
     // Exercise history in an isolated scene, including a clipboard round trip.
     bool CheckLargeHistory(){
         using Clock=std::chrono::steady_clock;
@@ -306,6 +335,9 @@ void Vanir::Render()
 {
     if (ImGui::GetFrameCount()==2 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
     {
+        const bool preferences=EditorSession::Get().TestViewportPreferences();
+        std::ofstream(preferences?"smoke-viewport.txt":"smoke-errors.txt",std::ios::app)
+            <<"Viewport preferences round trip and legacy defaults: "<<preferences<<std::endl;
         const bool recovered=EditorSession::Get().TestRecovery();
         std::ofstream(recovered?"smoke-recovery.txt":"smoke-errors.txt",std::ios::app)<<"Autosave, blocked write, rotation, reopen, missing asset resolver, legacy and corrupt scene: "<<recovered<<std::endl;
         Landscape::Smoke(*Locator::GetSceneManagerService()->GetActiveGameScene());
@@ -357,6 +389,21 @@ void Vanir::Render()
             auto* track=world->GetObjectByName("Track");
             passed=passed && barrier && track && barrier->Reparent(track);
             if(track){track->customPivot=true;track->editorPivot={0,1.25f,0};}
+            if(passed){
+                barrier->GetComponent<RenderComponent>()->SetCanRenderComponent(false);
+                // Simulate older clipboard data with no renderer key. The model
+                // should use its default even though its source is disabled.
+                SceneSerializer serializer;
+                auto legacy=serializer.CopyBranch(*world,barrier);
+                const auto key=legacy.find("RenderComponent:");
+                if(key==std::string::npos)passed=false;
+                else{
+                    legacy.replace(key,15,"LegacyRenderer");
+                    Scene scratch;
+                    auto* pasted=serializer.PasteBranch(scratch,legacy);
+                    passed=pasted && pasted->GetComponent<RenderComponent>()->GetCanRenderComponent();
+                }
+            }
             const auto beforeCopy=world->GetObjects().size();
             auto* branch=passed?SceneSerializer{}.DuplicateBranch(*world,track):nullptr;
             if(branch){
@@ -371,6 +418,14 @@ void Vanir::Render()
                 passed=passed && world->GetObjects().size()==beforeCopy &&
                     std::find(world->GetObjects().begin(),world->GetObjects().end(),branch)==world->GetObjects().end();
                 timeline.Restore(true);
+                GameObject* childCopy=nullptr;
+                for(auto* obj:world->GetObjects())
+                    if(obj->Parent()==branch && obj->GetComponent<NameComponent>()->GetName().find("Barrier 1 copy ")==0)
+                        childCopy=obj;
+                const bool visibility=CheckMeshEdit(*panel,track,barrier,childCopy);
+                std::ofstream(visibility?"smoke-visibility.txt":"smoke-errors.txt",std::ios::app)
+                    <<"Disabled duplicate, mixed edit, locks, isolation, undo/redo: "<<visibility<<std::endl;
+                passed=passed && visibility;
                 branch->hidden=true;
                 branch->folder="Smoke copies";
                 bool linked=false;

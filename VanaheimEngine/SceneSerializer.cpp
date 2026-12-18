@@ -450,7 +450,6 @@ try
         DeserializeTransformComponent(yamlGO,pGO);
         DeserializeCameraComponent(yamlGO,pGO);
         ReadLight(yamlGO,pGO);
-        DeserializeRenderComponent(yamlGO,pGO);
         DeserializeModelComponent(yamlGO,pGO,&observers);
         DeserializeTerrainGeneratorComponent(yamlGO,pGO);
         candidate.AddGameObject(owned.release());
@@ -458,6 +457,8 @@ try
         if(DirectX::XMMatrixIsNaN(matrix)||DirectX::XMMatrixIsInfinite(matrix))return false;
         pGO->Initialize();
         pGO->PostInitialize();
+        // Model initialization enables new meshes. Explicit scene values take precedence.
+        DeserializeRenderComponent(yamlGO,pGO);
         if (auto* model=pGO->GetComponent<ModelComponent>())
         {
             auto* mesh=model->GetMesh();
@@ -544,11 +545,11 @@ try
         DeserializeTransformComponent(node,obj);
         DeserializeCameraComponent(node,obj);
         ReadLight(node,obj);
-        DeserializeRenderComponent(node,obj);
         DeserializeModelComponent(node,obj,nullptr);
         DeserializeTerrainGeneratorComponent(node,obj);
         if(!obj->Reparent(copies.empty()?parent:lookup.at(node["ParentId"].as<GameObject::Id>()),false))return {};
         obj->Initialize();obj->PostInitialize();
+        DeserializeRenderComponent(node,obj);
         if(auto* model=obj->GetComponent<ModelComponent>()){
             auto* mesh=model->GetMesh();
             if(!mesh || !mesh->GetIBuffer() || !mesh->GetVBuffer() || !model->GetMaterial()->GetEffect())return {};
@@ -944,23 +945,10 @@ void SceneSerializer::DeserializeCameraComponent(const YAML::detail::iterator_va
 }
 void SceneSerializer::DeserializeRenderComponent(const YAML::detail::iterator_value& yamlGO, GameObject* pGO)
 {
-	// ------------------------------------------------------------------------------------------------------------
-	// Render Component
-	// ------------------------------------------------------------------------------------------------------------
-	// ------------------------------------------------------------------------------------------------------------
-	/** Get */
-	YAML::Node renderComponent = yamlGO["RenderComponent"];
-	if (renderComponent)
-	{
-		/** Gather */
-		const int canRenderComponent = renderComponent["RenderComponent"].as<int>();
-
-		/** Create */
-		RenderComponent* pRenderComponent{ pGO->GetComponent<RenderComponent>() };
-
-		/** Add */
-		pRenderComponent->m_CanRenderComponent = bool(canRenderComponent);
-	}
+    // Older scenes without a renderer record keep their initialized default.
+    const auto render=yamlGO["RenderComponent"];
+    if(render)
+        pGO->GetComponent<RenderComponent>()->SetCanRenderComponent(render["RenderComponent"].as<int>()!=0);
 }
 void SceneSerializer::DeserializeModelComponent(const YAML::detail::iterator_value& yamlGO, GameObject* pGO, Subject* observerSource)
 {

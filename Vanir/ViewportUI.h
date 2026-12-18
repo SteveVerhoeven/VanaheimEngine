@@ -1,5 +1,6 @@
 #pragma once
 #include "UI.h"
+#include <iosfwd>
 
 class ViewportUI final : public UI
 {
@@ -16,6 +17,8 @@ class ViewportUI final : public UI
 		void Update() override;
 		void FixedUpdate() override;
 		void ShowWindow() override;
+        void ReadPreferences(std::istream& in);
+        void WritePreferences(std::ostream& out) const;
 		
 		bool GetIsMouseInViewport() const { return m_MouseInWindow; }
 
