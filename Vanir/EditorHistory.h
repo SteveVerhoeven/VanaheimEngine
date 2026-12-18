@@ -102,14 +102,15 @@ class EditorHistory final {
     size_t cursor=0;
     std::string hint;
     void Trim(){
-        bool changed=false;
         while(steps.size()>size_t(limit)+1){
             if(cursor){steps.pop_front();--cursor;}else steps.pop_back();
-            changed=true;
         }
-        if(changed || !parked.empty()){
+        if(!parked.empty()){
             std::unordered_set<Id> needed;
-            for(auto& step:steps)for(auto& row:step.rows)needed.insert(row->id);
+            for(auto& step:steps){
+                for(auto& row:step.rows)if(parked.count(row->id))needed.insert(row->id);
+                if(needed.size()==parked.size())return;
+            }
             for(auto i=parked.begin();i!=parked.end();)if(!needed.count(i->first))i=parked.erase(i);else ++i;
         }
     }
@@ -151,13 +152,25 @@ public:
         next.lights=scene->GetLighting();next.shadows=scene->AreShadowsEnabled();
         const auto& objects=scene->GetObjects();
         next.rows.reserve(objects.size());
+        
         bool changed=!old || old->rows.size()!=objects.size() || old->shadows!=next.shadows ||
             std::memcmp(&next.lights,&old->lights,sizeof(next.lights))!=0;
         std::string action=!old?"Scene opened":old->rows.size()<objects.size()?"Create":
             old->rows.size()>objects.size()?"Delete":"Lighting";
+        // Preserve shared rows when deletion or reordering shifts the remaining objects.
+        std::unordered_map<Id,Entry> byId;
         for(auto* obj:objects){
             const auto index=next.rows.size();
             auto prev=old && index<old->rows.size()?old->rows[index]:Entry{};
+            if(old && (!prev || prev->id!=obj->ObjectId())){
+                if(byId.empty() && !old->rows.empty()){
+                    byId.reserve(old->rows.size());
+                    for(auto& e:old->rows)byId.emplace(e->id,e);
+                }
+                auto match=byId.find(obj->ObjectId());
+                prev=match==byId.end()?Entry{}:match->second;
+                if(prev)changed=true;
+            }
             Record state(obj);
             if(prev && state.Same(*prev)){next.rows.push_back(prev);continue;}
             if(old && action=="Lighting"){
@@ -176,10 +189,10 @@ public:
     bool Erase(const std::vector<GameObject*>& roots){
         if(contents.expired() || roots.empty())return false;
         Commit();
-        std::unordered_set<GameObject*> group;
+        std::unordered_set<GameObject*> selected(roots.begin(),roots.end()),group;
         for(auto* obj:scene->GetObjects()){
-            for(auto* p=obj;p;p=p->Parent())if(std::find(roots.begin(),roots.end(),p)!=roots.end()){
-                if(obj->locked){message="Unlock the branch before deleting.";return false;}
+            for(auto* p=obj;p;p=p->Parent())if(selected.count(p)){
+                if(obj==scene->GetSceneCamera() || obj->locked){message="A locked object or the active camera cannot be deleted.";show=true;return false;}
                 group.insert(obj);break;
             }
         }

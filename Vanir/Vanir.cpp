@@ -11,6 +11,7 @@
 
 #include <Timer.h>
 #include <fstream>
+#include <chrono>
 
 // ImGui
 #include "backends\imgui_impl_dx11.h"
@@ -195,6 +196,41 @@ bool Vanir::PreSideCamRender()
 namespace
 {
     // Exercise history in an isolated scene, including a clipboard round trip.
+    bool CheckLargeHistory(){
+        using Clock=std::chrono::steady_clock;
+        Scene scene;
+        EditorHistory h;
+        h.limit=4;
+        for(int i=0;i<2048;++i){
+            auto* item=new GameObject("Probe");
+            scene.AddGameObject(item);
+            if(i%16 && !item->Reparent(scene.GetObjects()[i-1],false))return false;
+        }
+        h.Bind(&scene);
+        auto* root=scene.GetObjects().front();
+        const auto start=Clock::now();
+        for(int i=0;i<8;i++)h.Commit();
+        const auto scans=Clock::now();
+        if(!h.Erase({root}) || scene.GetObjects().size()!=2032)return false;
+        for(int i=0;i<3;i++){
+            h.Restore(false);
+            if(scene.GetObjects().size()!=2048 || scene.GetObjects()[1]->Parent()!=root)return false;
+            h.Restore(true);
+            if(scene.GetObjects().size()!=2032)return false;
+        }
+        const auto replay=Clock::now();
+        for(int i=1;i<=6;i++){
+            scene.GetObjects()[0]->folder=std::to_string(i);h.Commit();
+        }
+        for(int i=0;i<4;i++)h.Restore(false);
+        if(h.Can(false) || scene.GetObjects()[0]->folder!="2")return false;
+        scene.GetObjects()[0]->locked=true;h.Commit();
+        if(h.Can(true) || h.Erase({scene.GetObjects()[0]}))return false;
+        std::ofstream("smoke-stress.txt")<<"objects=2048 depth=16 idleScanMeanUs="
+            <<std::chrono::duration_cast<std::chrono::microseconds>(scans-start).count()/8
+            <<" deleteAndThreeUndoRedoMs="<<std::chrono::duration_cast<std::chrono::milliseconds>(replay-scans).count()<<std::endl;
+        return true;
+    }
     bool CheckTransformHistory(InspectorUI& inspector)
     {
         Scene sample;
@@ -243,10 +279,14 @@ void Vanir::Render()
     if (ImGui::GetFrameCount()==2 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
     {
         const bool recovered=EditorSession::Get().TestRecovery();
-        std::ofstream(recovered?"smoke-recovery.txt":"smoke-errors.txt",std::ios::app)<<"Rotation, recovery, legacy scene and invalid file rejection: "<<recovered<<std::endl;
+        std::ofstream(recovered?"smoke-recovery.txt":"smoke-errors.txt",std::ios::app)<<"Autosave, blocked write, rotation, reopen, missing asset resolver, legacy and corrupt scene: "<<recovered<<std::endl;
         Landscape::Smoke(*Locator::GetSceneManagerService()->GetActiveGameScene());
         Shelf::Smoke(*Locator::GetSceneManagerService()->GetActiveGameScene());
         bool passed = CheckTransformHistory(*GetUI<InspectorUI>());
+        if(!CheckLargeHistory()){
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"History stress failed"<<std::endl;
+            passed=false;
+        }
         {
             using namespace DirectX;
             Scene sample;
@@ -554,7 +594,7 @@ void Vanir::InitDockSpace(const bool drawCustomTitleBar)
     // Submit the DockSpace
     ImGuiStyle& style = ImGui::GetStyle();
     const float minWinSizeX{ style.WindowMinSize.x };
-    style.WindowMinSize.x = 120.f;
+    style.WindowMinSize.x = 8.f*ImGui::GetFontSize();
 
     ImGuiIO& io = ImGui::GetIO();
     if (io.ConfigFlags & ImGuiConfigFlags_DockingEnable)

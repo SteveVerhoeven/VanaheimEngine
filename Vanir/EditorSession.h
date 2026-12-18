@@ -110,7 +110,7 @@ public:
         if(!initialize || started || !Active())return;
         started=true;
         History().Bind(Active());
-        if(Smoke())dir="SmokeRecovery-"+std::to_string(GetCurrentProcessId());
+        if(Smoke())dir="SmokeRecovery-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64());
         CreateDirectoryA(dir.c_str(),nullptr);
         lock=CreateFileA((dir+"/session.lock").c_str(),GENERIC_WRITE,0,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
         if(lock==INVALID_HANDLE_VALUE){
@@ -130,14 +130,14 @@ public:
                 "Vanir recovery",MB_YESNO|MB_ICONQUESTION);
             if(response==IDYES){
                 ownsMarker=true;
-                if(!Load(Slot(n),true))settings=true;
+                if(!Load(Slot(n),true)){ownsMarker=false;settings=true;}
             }else DeleteFileA((dir+"/pending").c_str());
         }
     }
     void Tick(){
-        if(Smoke())return;
+        if(Smoke() && !probe)return;
         auto& h=History();
-        if(!h.Dirty() && ownsMarker)Retire();
+        if(!h.Dirty() && ownsMarker && checkpoint!=0)Retire();
         if(enabled && GetTickCount64()>=due && !ImGui::IsAnyItemActive() && !ImGui::IsMouseDown(0)){
             Schedule();
             h.Commit();
@@ -197,11 +197,23 @@ public:
         slots=2;
         auto* obj=Active()->GetObjectByName("Track");
         obj->folder="checkpoint-a";
-        if(!Snapshot())return false;
+        History().Bind(Active());
+        History().MarkRecovered();
+        due=0;Tick();
+        if(Pending()!=0)return false;
         obj->folder="checkpoint-b";
         if(!Snapshot())return false;
         obj->folder="checkpoint-c";
-        if(!Snapshot() || Pending()!=0 || !Load(Slot(Pending()),true))return false;
+        // Deny replacement of A at publication time. A failed save must leave B current.
+        HANDLE held=CreateFileA(Slot(0).c_str(),GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(held==INVALID_HANDLE_VALUE)return false;
+        const bool blocked=!Snapshot() && Pending()==1;
+        CloseHandle(held);settings=false;
+        if(!blocked || !Snapshot() || Pending()!=0)return false;
+        // Recreate the document controller with no retained checkpoint state.
+        EditorSession reopened;
+        reopened.dir=dir;reopened.panel=panel;reopened.probe=Active();
+        if(reopened.Pending()!=0 || !reopened.Load(reopened.Slot(0),true))return false;
         auto* restored=Active()->GetObjectByName("Track");
         bool valid=restored && restored->folder=="checkpoint-c" && History().Dirty();
         valid=valid && Load(Slot(1),true);
@@ -220,6 +232,12 @@ public:
         Write(dir+"/broken.Vanaheim","Scene: [broken");
         valid=valid && !Load(dir+"/broken.Vanaheim",true) && Active()->GetObjectByName("Track")==restored;
         if(restored)restored->folder.clear();
+        SceneSerializer assets;
+        const auto missing=dir+"/unavailable.obj";
+        bool rejected=false;
+        try{assets.ResolvePath(missing,false);}catch(const std::runtime_error&){rejected=true;}
+        assets.resolveMissing=[this](const std::string&,bool){return Slot(1);};
+        valid=valid && rejected && assets.ResolvePath(missing,false)==Slot(1);
         Retire();History().Commit();History().MarkSaved();return valid && Pending()==-1;
     }
 };
