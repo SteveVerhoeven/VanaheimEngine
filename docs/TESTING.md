@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.7.7 DX11 editor)
+# VanaheimEngine Windows test instructions (v0.7.8 DX11 editor)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,19 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 12 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## v0.7.8 — Registered components
+
+1. Open a copy of a format 3 scene. Select a mesh, then choose **Add component > Spin**. A second Spin on the same object is blocked. Set Degrees / second to -90. Right-click a value to restore its default. Spin only advances on runtime updates.
+2. Select two matching objects, lock one, and edit from the unlocked one. Copy and paste values, toggle Enabled, remove the component and undo/redo. The hierarchy component filter includes Spin.
+3. Save a copy, reload and duplicate the branch. Values must survive and both instances must remain independent. Camera projection controls and local light values use validated bindings. The original lens and light file keys remain unchanged.
+4. Check `smoke-components.txt` for current results. The packaged test checks rejected edits, duplicate registration, lifetime balance, undo/redo, copies, camera and light values, a real scene round trip, rejected future schemas and isolated spin updates.
+
+### Adding a registered behaviour
+
+Define a native Component and a `Components::Schema<T,N>` in ComponentRegistry.h. Give each property a stable key, type (toggle or scalar), bounds, reset value, getter and setter. Register the schema in `Components::Visit`. The Inspector, hierarchy filter, history, branch copy and scene I/O visit the same schema. Keep instance state in the registered fields. Constructors supply defaults for missing optional properties. A new component needs a transform and owns no editor state. RuntimeUpdate runs separately from authoring updates.
+
+The optional format 3 Components map stores a version per registered type. Unknown types, duplicate properties, invalid numbers and unsupported versions reject the candidate scene. Older builds may discard new records when saving. Keep original scenes.
 
 ## Shared v0.7.6 and v0.7.7 verification
 

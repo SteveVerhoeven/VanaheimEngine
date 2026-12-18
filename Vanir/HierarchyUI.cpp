@@ -70,6 +70,11 @@ void HierarchyUI::Draw()
     if(ImGui::BeginPopup("Component filter")){
         const char* labels[]={"All objects","Mesh","Camera","Terrain generator","Empty","Light"};
         for(int i=0;i<6;i++)if(ImGui::Selectable(labels[i],i==kind))kind=i;
+        int i=6;
+        Components::Visit([&](const auto& schema){
+            if(ImGui::Selectable(schema.name,i==kind))kind=i;
+            ++i;
+        });
         ImGui::EndPopup();
     }
     const bool searching=filter.IsActive() || kind!=0;
@@ -123,6 +128,15 @@ void HierarchyUI::Draw()
         if(kind==2 && !obj->HasComponent<CameraComponent>())return;
         if(kind==3 && !obj->HasComponent<TerrainGeneratorComponent>())return;
         if(kind==5 && !obj->HasComponent<LightComponent>())return;
+        if(kind==4 || kind>=6){
+            int index=6;
+            bool matched=false;
+            Components::Visit([&](const auto& schema){
+                if((kind==4 || kind==index) && schema.Find(*obj))matched=true;
+                ++index;
+            });
+            if(matched!=(kind!=4))return;
+        }
         if(kind==4 && (obj->HasComponent<LightComponent>() || obj->HasComponent<ModelComponent>() || obj->HasComponent<CameraComponent>() || obj->HasComponent<TerrainGeneratorComponent>()))return;
         ImGui::PushID(obj);
         const bool branch=!searching && children.count(obj)!=0;

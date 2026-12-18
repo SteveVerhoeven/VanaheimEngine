@@ -259,6 +259,70 @@ public:
         apply(original.str());
         return valid && current()==original.str();
     }
+    bool TestRegisteredComponents(){
+        // Called only inside TestRecovery's isolated resource manager.
+        Scene sample;
+        auto* obj=new GameObject("Rotor");
+        sample.AddGameObject(obj);
+        EditorHistory h;
+        h.Bind(&sample);
+        const auto& schema=Components::spin;
+        const auto& enabledField=schema.fields[0];
+        const auto& speed=schema.fields[1];
+        if(!schema.Add(*obj) || schema.Add(*obj) || speed.Edit(*obj,721) ||
+            !speed.Edit(*obj,-90) || !enabledField.Edit(*obj,0))return false;
+        obj->locked=true;
+        if(schema.Remove(*obj) || speed.Edit(*obj,0))return false;
+        obj->locked=false;
+        if(!Components::Add(*obj,Components::Kind::Camera) ||
+           !Components::Add(*obj,Components::Kind::Spot) ||
+           !Components::lens[1].Edit(*obj,.25f) || Components::lens[2].Edit(*obj,.2f) ||
+           !Components::illumination[1].Edit(*obj,33))return false;
+        h.Commit();
+        if(!schema.Remove(*obj))return false;
+        h.Commit();h.Restore(false);
+        auto matches=[&](GameObject* item){
+            if(!item)return false;
+            auto* spin=schema.Find(*item);
+            auto* camera=item->GetComponent<CameraComponent>();
+            auto* lamp=item->GetComponent<LightComponent>();
+            return spin && spin->GetParentObject()==item && !spin->enabled &&
+                spin->degreesPerSecond==-90 && camera && camera->GetNear()==.25f && lamp && lamp->data.power==33;
+        };
+        if(!matches(obj))return false;
+        h.Restore(true);
+        if(schema.Find(*obj))return false;
+        h.Restore(false);
+        if(!matches(obj))return false;
+        SceneSerializer io;
+        auto* copy=io.DuplicateBranch(sample,obj);
+        if(!matches(copy) || !speed.Edit(*copy,2) || !matches(obj))return false;
+        if(!Components::Assign(schema,*schema.Find(*copy),Components::Capture(schema,*schema.Find(*obj))) ||
+            !matches(copy))return false;
+        const auto path=dir+"/registered.Vanaheim";
+        if(!io.Serialize(path,&sample) || !io.Deserialize(path,&sample,nullptr))return false;
+        obj=sample.GetObjectByName("Rotor");
+        if(!matches(obj) || sample.GetObjects().size()!=2)return false;
+        // A bad file must never replace a good document.
+        std::ifstream input(path);
+        std::ostringstream bytes;bytes<<input.rdbuf();
+        auto reject=[&](const std::string& field,const std::string& replacement){
+            auto text=bytes.str();
+            auto pos=text.find(field);
+            if(pos==std::string::npos)return false;
+            text.replace(pos,field.size(),replacement);
+            const auto bad=dir+"/invalid-component.Vanaheim";
+            return Write(bad,text) && !io.Deserialize(bad,&sample,nullptr) &&
+                sample.GetObjectByName("Rotor")==obj && matches(obj);
+        };
+        if(!reject("speed: -90","speed: 900") || !reject("version: 1","version: 2") ||
+           !reject("spin:","unknown:"))return false;
+        auto* transform=obj->GetComponent<TransformComponent>();
+        obj->RuntimeUpdate(.5f);
+        if(transform->GetLocalRotationRadians().y!=0 || !enabledField.Edit(*obj,1))return false;
+        obj->RuntimeUpdate(.5f);
+        return std::abs(transform->GetLocalRotationRadians().y+DirectX::XM_PIDIV4)<.0001f;
+    }
     bool TestRecovery(){
         // Run only in the packaged WARP probe. Exercise the real writer and reader.
         // Isolate the small recovery fixture from the full GPU round trip later in this run.
@@ -274,6 +338,11 @@ public:
             }
             ~Isolation(){owner.probe=nullptr;Locator::ProvideResourceService(original);}
         } isolate(*this);
+        const auto before=GameObject::LiveCount();
+        const bool registered=TestRegisteredComponents() && GameObject::LiveCount()==before;
+        std::ofstream(registered?"smoke-components.txt":"smoke-errors.txt",std::ios::app)
+            <<"Registry, limits, locks, duplicate, history, format 3, rejected schema, runtime tick, lifetimes: "
+            <<registered<<std::endl;
         slots=2;
         auto* obj=Active()->GetObjectByName("Track");
         if(!Components::Add(*obj,Components::Kind::Point))return false;

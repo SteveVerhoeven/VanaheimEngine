@@ -26,6 +26,7 @@ class EditorHistory final {
     struct Record {
         Id id=0,parent=0;
         Values v{};
+        std::vector<Components::Snapshot> registered;
         std::string name,folder,albedo,mr,normal;
         static Material_Basic* Surface(GameObject* o){
             auto* model=o->GetComponent<ModelComponent>();
@@ -33,6 +34,7 @@ class EditorHistory final {
         }
         explicit Record(GameObject* o){
             id=o->ObjectId();
+            registered=Components::CaptureAll(*o);
             parent=o->Parent()?o->Parent()->ObjectId():0;
             name=o->GetComponent<NameComponent>()->GetName();folder=o->folder;
             v.custom=o->customPivot?1:0;v.pivot=o->editorPivot;
@@ -56,12 +58,13 @@ class EditorHistory final {
         }
         bool Same(const Record& r) const {
             return parent==r.parent && id==r.id && !std::memcmp(&v,&r.v,sizeof(v)) &&
-                name==r.name && folder==r.folder && albedo==r.albedo && mr==r.mr && normal==r.normal;
+                registered==r.registered && name==r.name && folder==r.folder && albedo==r.albedo && mr==r.mr && normal==r.normal;
         }
         void Apply(GameObject* o) const {
             o->GetComponent<NameComponent>()->SetName(name);
             o->customPivot=v.custom!=0;o->editorPivot=v.pivot;
             o->folder=folder;o->hidden=v.hidden;o->locked=v.locked;
+            Components::RestoreAll(*o,registered);
             auto* t=o->GetComponent<TransformComponent>();
             t->Translate(v.position);t->Scale(v.scale);t->SetLocalRotation(v.rotation);
             o->GetComponent<RenderComponent>()->SetCanRenderComponent(v.render);

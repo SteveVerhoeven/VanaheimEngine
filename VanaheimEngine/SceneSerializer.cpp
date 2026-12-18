@@ -8,6 +8,8 @@
 
 #include "Scene.h"
 #include "LightComponent.h"
+#include "ComponentRegistry.h"
+#include <unordered_set>
 #include "Mesh.h"
 #include "Graphics.h"
 
@@ -392,6 +394,64 @@ std::string SceneSerializer::ResolvePath(const std::string& path,bool texture)
     throw std::runtime_error("Missing asset: "+path);
 }
 
+// Optional versioned records extend format 3 without rewriting old native components.
+static void WriteRegistered(YAML::Emitter& out,const GameObject& obj)
+{
+    bool opened=false;
+    Components::Visit([&](const auto& schema){
+        auto* part=schema.Find(obj);
+        if(!part)return;
+        if(!opened){
+            out<<YAML::Key<<"Components"<<YAML::Value<<YAML::BeginMap;
+            opened=true;
+        }
+        out<<YAML::Key<<schema.key<<YAML::Value<<YAML::BeginMap
+           <<YAML::Key<<"version"<<YAML::Value<<schema.version;
+        for(const auto& prop:schema.fields){
+            const float n=prop.get(*part);
+            if(!prop.Valid(n))throw std::runtime_error(std::string("Invalid component property: ")+prop.key);
+            out<<YAML::Key<<prop.key<<YAML::Value;
+            if(prop.toggle)out<<(n!=0.f);else out<<n;
+        }
+        out<<YAML::EndMap;
+    });
+    if(opened)out<<YAML::EndMap;
+}
+
+static void ReadRegistered(const YAML::Node& node,GameObject& obj)
+{
+    const auto records=node["Components"];
+    if(!records)return;
+    if(!records.IsMap())throw std::runtime_error("Expected component map");
+    for(const auto& record:records){
+        const auto key=record.first.as<std::string>();
+        const YAML::Node data=record.second;
+        bool found=false;
+        Components::Visit([&](const auto& schema){
+            if(key!=schema.key)return;
+            if(found || schema.Find(obj) || !data.IsMap() || data["version"].as<int>()!=schema.version)
+                throw std::runtime_error("Duplicate or incompatible component: "+key);
+            found=true;
+            auto* part=schema.Attach(obj,false);
+            if(!part)throw std::runtime_error("Missing component dependency: "+key);
+            std::unordered_set<std::string> seen;
+            for(const auto& entry:data){
+                const auto name=entry.first.as<std::string>();
+                if(!seen.insert(name).second)throw std::runtime_error("Duplicate property: "+name);
+                if(name=="version")continue;
+                bool accepted=false;
+                for(const auto& prop:schema.fields)if(name==prop.key){
+                    const float n=prop.toggle?float(entry.second.as<bool>()):entry.second.as<float>();
+                    accepted=prop.Apply(*part,n);
+                    break;
+                }
+                if(!accepted)throw std::runtime_error("Unknown or invalid property: "+key+"."+name);
+            }
+        });
+        if(!found)throw std::runtime_error("Unsupported component: "+key);
+    }
+}
+
 static void ReadLight(const YAML::Node& node,GameObject* obj)
 {
     auto lamp=node["LightComponent"];
@@ -450,6 +510,7 @@ try
         DeserializeTransformComponent(yamlGO,pGO);
         DeserializeCameraComponent(yamlGO,pGO);
         ReadLight(yamlGO,pGO);
+        ReadRegistered(yamlGO,*pGO);
         DeserializeModelComponent(yamlGO,pGO,&observers);
         DeserializeTerrainGeneratorComponent(yamlGO,pGO);
         candidate.AddGameObject(owned.release());
@@ -545,6 +606,7 @@ try
         DeserializeTransformComponent(node,obj);
         DeserializeCameraComponent(node,obj);
         ReadLight(node,obj);
+        ReadRegistered(node,*obj);
         DeserializeModelComponent(node,obj,nullptr);
         DeserializeTerrainGeneratorComponent(node,obj);
         if(!obj->Reparent(copies.empty()?parent:lookup.at(node["ParentId"].as<GameObject::Id>()),false))return {};
@@ -570,6 +632,7 @@ void SceneSerializer::SerializeGameObject(YAML::Emitter& out, GameObject* pGameO
 {
 	out << YAML::BeginMap;
 	out << YAML::Key << "ObjectId" << YAML::Value << pGameObject->ObjectId();
+    WriteRegistered(out,*pGameObject);
     if(auto* light=pGameObject->GetComponent<LightComponent>()){
         const auto& d=light->data;
         out<<YAML::Key<<"LightComponent"<<YAML::Value<<YAML::BeginMap

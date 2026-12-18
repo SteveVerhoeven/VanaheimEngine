@@ -21,6 +21,8 @@ class Component
 		virtual void Initialize(Scene* pParentScene) = 0;
 		virtual void PostInitialize(Scene* pParentScene) = 0;
 		virtual void Update(const float elapsedSec) = 0;
+        // Gameplay behaviours are separate from editor and preview updates.
+        virtual void RuntimeUpdate(float /*seconds*/) {}
 		virtual void FixedUpdate(const float timeEachUpdate) = 0;
 			
 		// Parent GameObject

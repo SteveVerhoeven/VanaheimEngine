@@ -311,7 +311,7 @@ void InspectorUI::DrawComponents()
     AddComponent();
     static ImGuiTextFilter filter;
     filter.Draw("Properties",-ImGui::GetFontSize()*5.6f);
-    if(ImGui::IsItemHovered())ImGui::SetTooltip("Filter surface, camera and light values. Right-click a value to reset it.");
+    if(ImGui::IsItemHovered())ImGui::SetTooltip("Filter component properties. Right-click a value to reset it.");
     auto field=[&](Components::Scalar spec,float& number){
         if(!filter.PassFilter(spec.name))return false;
         ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x*.52f);
@@ -319,7 +319,51 @@ void InspectorUI::DrawComponents()
         if(ImGui::IsItemClicked(1)){number=std::clamp(spec.initial,spec.minimum,spec.maximum);edit=true;}
         return edit && std::isfinite(number);
     };
+    const auto selection=Selection();
+    auto properties=[&](auto& part,const auto& fields){
+        for(const auto& prop:fields){
+            if((prop.visible && !prop.visible(part)) || !filter.PassFilter(prop.range.name))continue;
+            float number=prop.get(part);
+            bool edited=false;
+            ImGui::PushID(prop.key);
+            if(prop.toggle){
+                bool value=number!=0.f;
+                edited=ImGui::Checkbox(prop.range.name,&value);
+                number=float(value);
+                if(ImGui::IsItemClicked(1)){number=prop.range.initial;edited=true;}
+            }else edited=field(prop.range,number);
+            ImGui::PopID();
+            if(edited)for(auto* obj:selection)prop.Edit(*obj,number);
+        }
+    };
     if(!m_others.empty())ImGui::TextDisabled("Edits apply to matching unlocked components");
+    static Components::Snapshot clipboard;
+    Components::Visit([&](const auto& schema){
+        auto* part=schema.Find(*m_pGameObject);
+        if(!part)return;
+        ImGui::PushID(schema.key);
+        if(ImGui::CollapsingHeader(schema.name,ImGuiTreeNodeFlags_DefaultOpen)){
+            properties(*part,schema.fields);
+            if(ImGui::SmallButton("Copy"))clipboard=Components::Capture(schema,*part);
+            ImGui::SameLine();
+            ImGui::BeginDisabled(clipboard.type!=schema.key);
+            const bool paste=ImGui::SmallButton("Paste");
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            const bool remove=ImGui::SmallButton("Remove");
+            if(paste || remove){
+                History().Commit();
+                for(auto* obj:selection){
+                    if(obj->locked || obj->GetToBeRemoved())continue;
+                    if(remove)schema.Remove(*obj);
+                    else if(auto* other=schema.Find(*obj))Components::Assign(schema,*other,clipboard);
+                }
+                History().Label(remove?"Remove component":"Paste properties");
+                History().Commit();
+            }
+        }
+        ImGui::PopID();
+    });
     auto* model = m_pGameObject->GetComponent<ModelComponent>();
     auto* surface = model ? dynamic_cast<Material_Basic*>(model->GetMaterial()) : nullptr;
     if (surface && ImGui::CollapsingHeader("Surface", ImGuiTreeNodeFlags_DefaultOpen))
@@ -433,8 +477,7 @@ void InspectorUI::DrawComponents()
         auto each=[&](auto apply){
             for(auto* obj:Selection())if(!obj->locked)if(auto* other=obj->GetComponent<LightComponent>())apply(other->data);
         };
-        bool on=current.enabled!=0;
-        if(ImGui::Checkbox("Enabled",&on))each([&](LightProperties& d){d.enabled=int(on);});
+
         ImGui::SetNextItemWidth(-1);
         int type=current.type;
         if(ImGui::Combo("##type",&type,"Point light\0Spot light\0Directional light\0"))each([&](LightProperties& d){d.type=type;});
@@ -449,35 +492,24 @@ void InspectorUI::DrawComponents()
         });
         if(filter.PassFilter("Tint") && ImGui::ColorEdit3("Tint",&current.color.x,ImGuiColorEditFlags_NoInputs))
             each([&](LightProperties& d){d.color=current.color;});
-        if(field(Components::illumination[0],current.power))each([&](LightProperties& d){d.power=current.power;});
-        if(type!=LightProperties::Directional && field(Components::illumination[1],current.radius))
-            each([&](LightProperties& d){d.radius=current.radius;});
-        if(type==LightProperties::Spot && field(Components::illumination[2],current.cone))
-            each([&](LightProperties& d){d.cone=current.cone;});
+        properties(*lamp,Components::illumination);
         ImGui::TextWrapped("One sun and eight local slots. Scene lamps reserve slots first.");
         ImGui::PopID();
     });
     DrawSingleComponent<CameraComponent>("Camera", [&](CameraComponent* camera){
-        bool on=camera->previewEnabled;
-        if(ImGui::Checkbox("Preview enabled",&on))
-            for(auto* obj:Selection())if(!obj->locked)if(auto* c=obj->GetComponent<CameraComponent>())c->previewEnabled=on;
-        float values[]={camera->GetNear(),camera->GetFar(),camera->GetFOV_Degrees()};
-        static float saved[3]{};
-        static bool copied=false;
-        if(ImGui::SmallButton("Copy lens")){std::copy_n(values,3,saved);copied=true;}
-        ImGui::SameLine();ImGui::BeginDisabled(!copied);
-        const bool paste=ImGui::SmallButton("Paste lens");
-        ImGui::EndDisabled();
-        for(int i=0;i<3;i++){
-            if(paste)values[i]=saved[i];
-            if(field(Components::lens[i],values[i]) || paste){
-                for(auto* obj:Selection())if(!obj->locked)if(auto* c=obj->GetComponent<CameraComponent>()){
-                    if(i==0 && (paste || values[i]<c->GetFar()))c->SetNear(values[i]);
-                    if(i==1 && values[i]>c->GetNear())c->SetFar(values[i]);
-                    if(i==2)c->SetFOV(DirectX::XMConvertToRadians(values[i]));
-                }
+        static float savedNear=0,savedFar=0,savedFov=0;
+        if(ImGui::SmallButton("Copy lens")){
+            savedNear=camera->GetNear();savedFar=camera->GetFar();savedFov=camera->GetFOV_Radians();
+        }
+        ImGui::SameLine();
+        ImGui::BeginDisabled(savedNear<=0 || savedFar<=savedNear);
+        if(ImGui::SmallButton("Paste lens")){
+            for(auto* obj:selection)if(!obj->locked)if(auto* other=obj->GetComponent<CameraComponent>()){
+                other->SetNear(savedNear);other->SetFar(savedFar);other->SetFOV(savedFov);
             }
         }
+        ImGui::EndDisabled();
+        properties(*camera,Components::lens);
     });
     DrawSingleComponent<TerrainGeneratorComponent>("Terrain Generator", [this](auto* pComponent)
 	{
@@ -568,6 +600,17 @@ void InspectorUI::AddComponent()
                 History().Label("Add component");History().Commit();
             }
         }
+        Components::Visit([&](const auto& schema){
+            if(!query.PassFilter(schema.name))return;
+            found=true;
+            const bool available=std::any_of(objects.begin(),objects.end(),
+                [&](GameObject* obj){return schema.Available(*obj);});
+            if(ImGui::MenuItem(schema.name,nullptr,false,available)){
+                History().Commit();
+                for(auto* obj:objects)schema.Add(*obj);
+                History().Label("Add component");History().Commit();
+            }
+        });
         if(!found)ImGui::TextDisabled("No addable component matches");
         ImGui::EndPopup();
 	}

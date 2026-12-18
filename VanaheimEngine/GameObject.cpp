@@ -73,6 +73,11 @@ void GameObject::FixedUpdate(const float timeEachUpdate)
 	for (Component* pComp : m_pComponents)
 		pComp->FixedUpdate(timeEachUpdate);
 }
+void GameObject::RuntimeUpdate(float seconds)
+{
+    for(auto* component:m_pComponents)component->RuntimeUpdate(seconds);
+}
+
 void GameObject::Render() const
 {
 	for (Component* pComp : m_pComponents)

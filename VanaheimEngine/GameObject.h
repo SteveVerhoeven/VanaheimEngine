@@ -31,7 +31,8 @@ class GameObject final
 		void PostInitialize();
 		void Update(const float elapsedSec);
 		void FixedUpdate(const float timeEachUpdate);
-		void Render() const;
+		void RuntimeUpdate(float seconds);
+        void Render() const;
 
 		void SetParentScene(Scene* const pParentScene) { m_pParentScene = pParentScene; }
 		Scene* GetParentScene() const { return m_pParentScene; }
@@ -51,7 +52,7 @@ class GameObject final
             return false;
         }
         void SetRemoveFlag() { m_ToBeRemoved = true; }
-		bool GetToBeRemoved() { return m_ToBeRemoved; }
+		bool GetToBeRemoved() const { return m_ToBeRemoved; }
 
 		void AddComponent(Component* pComponent);
 		template <class T>
