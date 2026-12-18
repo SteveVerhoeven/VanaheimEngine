@@ -38,7 +38,8 @@ group "Dependencies"
         files { ".deps/reactphysics3d/src/**.cpp" }
         includedirs { ".deps/reactphysics3d/include" }
         filter "action:vs*"
-            buildoptions { "/MP2" }
+            -- The upstream logger uses std::chrono without including the header.
+            buildoptions { "/MP2", "/FIchrono" }
         filter "configurations:Debug"
             runtime "Debug"
             symbols "on"
