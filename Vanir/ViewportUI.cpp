@@ -47,7 +47,17 @@ void ViewportUI::ShowWindow()
 	ImGuiWindowFlags window_flags{};
 	window_flags |= ImGuiWindowFlags_NoScrollbar;
 	window_flags |= ImGuiWindowFlags_NoScrollWithMouse;
-    BeginWindowBase(window_flags);
+    static bool maximized=false;
+    if(!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F11,false))maximized=!maximized;
+    if(maximized){
+        auto* screen=ImGui::GetMainViewport();
+        ImGui::SetNextWindowViewport(screen->ID);
+        ImGui::SetNextWindowPos(screen->WorkPos);
+        ImGui::SetNextWindowSize(screen->WorkSize);
+        ImGui::Begin("##Maximized viewport",nullptr,window_flags|ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoDocking|ImGuiWindowFlags_NoSavedSettings);
+        if(ImGui::Button("Restore  F11"))maximized=false;
+        ImGui::SameLine();
+    }else BeginWindowBase(window_flags);
     if(ImGui::GetCurrentWindow()->SkipItems){
         m_MouseInWindow=false;
         m_axis=-1;
@@ -59,7 +69,7 @@ void ViewportUI::ShowWindow()
     const char* modes[]={"W  Move","E  Rotate","R  Scale"};
     for(int i=0;i<3;i++){
         if(i) ImGui::SameLine();
-        if(i==m_mode) ImGui::PushStyleColor(ImGuiCol_Button,IM_COL32(29,102,178,255));
+        if(i==m_mode) ImGui::PushStyleColor(ImGuiCol_Button,ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
         const bool pressed=ImGui::Button(modes[i]);
         if(i==m_mode) ImGui::PopStyleColor();
         if(pressed){m_mode=i;m_axis=-1;}
@@ -70,7 +80,7 @@ void ViewportUI::ShowWindow()
     ImGui::SameLine();
     if(ImGui::Button("Options")) ImGui::OpenPopup("Gizmo");
     if(ImGui::BeginPopup("Gizmo")){
-        ImGui::Checkbox("Local move axes",&m_local);
+        ImGui::Checkbox("Local move axes   X",&m_local);
         ImGui::Checkbox("Handle at origin",&m_origin);
         ImGui::SliderFloat("Handle size",&m_size,.6f,2.f);
         ImGui::SliderFloat("Move step",&m_moveStep,.01f,5.f);
@@ -182,6 +192,25 @@ void ViewportUI::ShowWindow()
     if(!ImGui::IsMouseDown(0))m_axis=-1;
     const bool overCube=!graphics->gameView && Orientation(imageOrigin,imageSize);
     if(!overCube)Navigate(imageOrigin,imageSize);
+    if(m_MouseInWindow && !overCube && !graphics->gameView && !ImGui::IsMouseDown(0) && !ImGui::IsMouseDown(1)
+        && !GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)){
+        static double next=0;
+        static std::weak_ptr<int> life;
+        static GameObject* hit=nullptr;
+        if(ImGui::GetTime()>=next){
+            auto mouse=ImGui::GetMousePos();
+            hit=graphics->Pick((mouse.x-imageOrigin.x)/imageSize.x,(mouse.y-imageOrigin.y)/imageSize.y);
+            life=hit?hit->Lifetime():std::weak_ptr<int>{};
+            next=ImGui::GetTime()+.1;
+        }
+        if(!life.expired()){
+            auto* painter=ImGui::GetWindowDrawList();
+            const auto& title=hit->GetComponent<NameComponent>()->GetName();
+            ImVec2 pos{imageOrigin.x+8,imageOrigin.y+imageSize.y-ImGui::GetFontSize()-14};
+            painter->AddRectFilled(pos,{pos.x+ImGui::CalcTextSize(title.c_str()).x+16,pos.y+ImGui::GetFontSize()+8},IM_COL32(15,21,30,225),4);
+            painter->AddText({pos.x+8,pos.y+4},ImGui::GetColorU32(ImGuiCol_CheckMark),title.c_str());
+        }
+    }
     if(m_MouseInWindow && ImGui::GetIO().KeyShift && ImGui::IsMouseClicked(0) && !graphics->gameView){
         m_box=true;m_corner=ImGui::GetMousePos();
     }
@@ -389,6 +418,7 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
     const bool keys=(m_MouseInWindow || ImGui::IsWindowFocused()) && !io.WantTextInput &&
         !ImGui::IsMouseDown(1) && m_axis<0 && !io.KeyCtrl && !io.KeyAlt;
     if(keys){
+        if(ImGui::IsKeyPressed(ImGuiKey_X,false)) m_local=!m_local;
         if(ImGui::IsKeyPressed(ImGuiKey_W,false)) m_mode=0;
         if(ImGui::IsKeyPressed(ImGuiKey_E,false)) m_mode=1;
         if(ImGui::IsKeyPressed(ImGuiKey_R,false)) m_mode=2;

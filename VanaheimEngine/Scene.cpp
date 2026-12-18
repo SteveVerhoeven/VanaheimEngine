@@ -1,5 +1,6 @@
 #include "VanaheimPCH.h"
 #include "Scene.h"
+#include <unordered_set>
 #include "SceneRenderer.h"
 
 #include "Material.h"
@@ -101,14 +102,25 @@ unsigned int Scene::GetShadowDraws() const
     return m_renderer->GetShadowDraws();
 }
 
+static std::string AvailableName(const Scene& scene,const std::string& base)
+{
+    if(!scene.GetObjectByName(base))return base;
+    std::unordered_set<std::string> used;
+    for(auto* o:scene.GetObjects())used.insert(o->GetComponent<NameComponent>()->GetName());
+    for(unsigned n=2;;++n){
+        auto name=base+" "+std::to_string(n);
+        if(!used.count(name))return name;
+    }
+}
+
 void Scene::AddEmptyGameObject()
 {
-	GameObject* pGameObject{ new GameObject("Empty Game Object")};
+	GameObject* pGameObject{ new GameObject(AvailableName(*this,"Empty Game Object"))};
 	AddGameObject(pGameObject);
 }
 void Scene::AddCamera()
 {
-	GameObject* pGameObject{ new GameObject("Camera")};
+	GameObject* pGameObject{ new GameObject(AvailableName(*this,"Camera"))};
 	pGameObject->AddComponent(new CameraComponent());
 	AddGameObject(pGameObject);
 }

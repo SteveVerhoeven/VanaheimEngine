@@ -482,8 +482,12 @@ try
 {
     if(!root || root->GetParentScene()!=&scene || root->GetToBeRemoved())return {};
     std::vector<GameObject*> originals{root};
-    for(size_t i=0;i<originals.size();++i)
-        for(auto* node:scene.GetObjects())if(node->Parent()==originals[i] && !node->GetToBeRemoved())originals.push_back(node);
+    std::unordered_map<GameObject*,std::vector<GameObject*>> children;
+    for(auto* node:scene.GetObjects())if(node->Parent() && !node->GetToBeRemoved())children[node->Parent()].push_back(node);
+    for(size_t i=0;i<originals.size();++i){
+        auto found=children.find(originals[i]);
+        if(found!=children.end())originals.insert(originals.end(),found->second.begin(),found->second.end());
+    }
     YAML::Emitter out;
     out.SetFloatPrecision(9);
     out<<YAML::BeginSeq;

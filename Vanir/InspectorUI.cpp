@@ -81,13 +81,7 @@ void InspectorUI::Select(GameObject* obj,bool extend)
 }
 bool InspectorUI::Attach(GameObject* target)
 {
-    auto* obj=GetHighlightedCameraGameobject();
-    if(!obj || obj->locked || obj==target) return false;
-    if(obj->Parent()==target) return true;
-    History().Commit();
-    if(!obj->Reparent(target))return false;
-    History().Label(target?"Attach":"Detach");
-    History().Commit();return true;
+    return History().Attach(Selection(),target);
 }
 void InspectorUI::RecordTransform(){History().Label("Transform");}
 bool InspectorUI::CanRestore(bool redo) const {return History().Can(redo);}

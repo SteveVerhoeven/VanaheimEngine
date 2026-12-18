@@ -208,6 +208,13 @@ namespace
         }
         h.Bind(&scene);
         auto* root=scene.GetObjects().front();
+        auto* second=scene.GetObjects()[16];
+        auto* third=scene.GetObjects()[32];
+        if(!h.Attach({second,third},root) || second->Parent()!=root || third->Parent()!=root || h.Attach({root},third))return false;
+        h.Restore(false);
+        if(second->Parent() || third->Parent() || !h.Attach({third},root,true) || scene.GetObjects().front()!=third)return false;
+        h.Restore(false);
+        if(scene.GetObjects().front()!=root)return false;
         const auto start=Clock::now();
         for(int i=0;i<8;i++)h.Commit();
         const auto scans=Clock::now();

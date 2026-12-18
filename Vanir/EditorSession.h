@@ -16,6 +16,17 @@ class EditorSession final {
     unsigned long long checkpoint=0,externalCheckpoint=0;
     int seconds=120,slots=5,nextSlot=0;
     bool enabled=true,started=false,ownsMarker=false;
+    int accent=0;
+    void ApplyAccent(){
+        const ImVec4 palette[]={{.25f,.62f,1.f,1.f},{.13f,.81f,.68f,1.f},{1.f,.63f,.25f,1.f},{.71f,.55f,1.f,1.f}};
+        auto col=palette[accent];
+        auto* c=ImGui::GetStyle().Colors;
+        c[ImGuiCol_SliderGrab]=c[ImGuiCol_CheckMark]=c[ImGuiCol_PlotLines]=c[ImGuiCol_TabHovered]=col;
+        const ImVec4 deep{.045f+col.x*.35f,.07f+col.y*.35f,.09f+col.z*.4f,1};
+        c[ImGuiCol_HeaderActive]=c[ImGuiCol_TabActive]=c[ImGuiCol_TabUnfocusedActive]=c[ImGuiCol_ButtonActive]=deep;
+        c[ImGuiCol_HeaderHovered]=c[ImGuiCol_ButtonHovered]=c[ImGuiCol_FrameBgHovered]={.1f+.23f*col.x,.13f+.23f*col.y,.16f+.23f*col.z,1};
+        c[ImGuiCol_DockingPreview]={col.x,col.y,col.z,.55f};
+    }
     HANDLE lock=nullptr;
     Scene* probe=nullptr;
     Scene* Active(){return probe?probe:Locator::GetSceneManagerService()->GetActiveGameScene();}
@@ -117,10 +128,14 @@ public:
             enabled=false;notice="Recovery disabled. Folder unavailable or in use by another editor.";settings=true;return;
         }
         int interval=120,count=5,capacity=64,automatic=1;
-        if(std::ifstream(dir+"/preferences")>>interval>>count>>capacity>>automatic){
+        std::ifstream preferences(dir+"/preferences");
+        if(preferences>>interval>>count>>capacity>>automatic){
+            int choice=0;
+            if(preferences>>choice)accent=std::clamp(choice,0,3);
             seconds=std::clamp(interval,15,1800);slots=std::clamp(count,2,12);
             History().limit=std::clamp(capacity,4,256);enabled=automatic!=0;
         }
+        ApplyAccent();
         int n=0;
         if(std::ifstream(dir+"/next")>>n && n>=0 && n<slots)nextSlot=n;
         Schedule();
@@ -147,7 +162,7 @@ public:
     void Preferences(){
         if(lock && lock!=INVALID_HANDLE_VALUE)
             Write(dir+"/preferences",std::to_string(seconds)+" "+std::to_string(slots)+" "+
-                std::to_string(History().limit)+" "+std::to_string(int(enabled)));
+                std::to_string(History().limit)+" "+std::to_string(int(enabled))+" "+std::to_string(accent));
     }
     void Draw(){
         if(!settings)return;
@@ -156,6 +171,9 @@ public:
             ImGui::TextWrapped("%s",file.empty()?"Untitled scene":file.c_str());
             ImGui::Separator();
             ImGui::BeginDisabled(lock==INVALID_HANDLE_VALUE);
+            if(ImGui::Combo("Accent",&accent,"Fjord\0Spruce\0Amber\0Heather\0")){ApplyAccent();Preferences();}
+            ImGui::TextDisabled("Ctrl+P   Commands     F11   Maximize viewport");
+            ImGui::Separator();
             bool edited=ImGui::Checkbox("Autosave",&enabled);
             edited|=ImGui::SliderInt("Seconds",&seconds,15,1800,"%d",ImGuiSliderFlags_AlwaysClamp);
             edited|=ImGui::SliderInt("Backup slots",&slots,2,12,"%d",ImGuiSliderFlags_AlwaysClamp);

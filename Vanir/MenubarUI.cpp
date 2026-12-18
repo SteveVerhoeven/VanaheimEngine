@@ -131,7 +131,50 @@ bool MenubarUI::Toolbar()
     ImGui::SameLine();
     if(ImGui::SmallButton("Recovery"))EditorSession::Get().settings=true;
     ImGui::SameLine();
-    return ImGui::SmallButton("Reset layout");
+    bool reset=ImGui::SmallButton("Reset layout");
+    ImGui::SameLine(0,16);
+    const auto& io=ImGui::GetIO();
+    const bool shortcut=io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_P,false);
+    const bool demo=GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0) && ImGui::GetFrameCount()==5;
+    if(ImGui::SmallButton("Commands  Ctrl+P") || shortcut || demo)ImGui::OpenPopup("Command palette");
+    const auto* screen=ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos({screen->Pos.x+screen->Size.x*.5f,screen->Pos.y+screen->Size.y*.19f},ImGuiCond_Appearing,{.5f,0});
+    ImGui::SetNextWindowSize({ImGui::GetFontSize()*27,ImGui::GetFontSize()*20});
+    if(ImGui::BeginPopup("Command palette")){
+        static ImGuiTextFilter query;
+        if(ImGui::IsWindowAppearing()){query.Clear();ImGui::SetKeyboardFocusHere();}
+        if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0) && !demo)ImGui::CloseCurrentPopup();
+        ImGui::TextDisabled("COMMANDS     /     ENTER TO RUN     ESC TO CLOSE");
+        ImGui::SetNextItemWidth(-1);
+        if(ImGui::InputTextWithHint("##find","Search commands...",query.InputBuf,sizeof(query.InputBuf)))query.Build();
+        ImGui::Separator();
+        bool first=true;
+        auto action=[&](const char* title,auto run){
+            if(!query.PassFilter(title))return;
+            if(ImGui::Selectable(title,first) || (first && ImGui::IsKeyPressed(ImGuiKey_Enter,false))){
+                ImGui::CloseCurrentPopup();run();
+            }
+            first=false;
+        };
+        action("Edit    /    History",[&]{inspector->History().show=true;});
+        action("Editor    /    Recovery and preferences",[]{EditorSession::Get().settings=true;});
+        action("Scene    /    Save as...",[]{EditorSession::Get().Save(true);});
+        action("Add    /    Empty object",[&]{scene->AddEmptyGameObject();});
+        action("Add    /    Camera",[&]{scene->AddCamera();});
+        if(obj){
+            action("Selection    /    Duplicate branch",[&]{
+                if(auto* copy=SceneSerializer{}.DuplicateBranch(*scene,obj))inspector->SetHighlightedGameObject(copy);
+            });
+            if(obj->Parent())action("Selection    /    Detach from parent",[&]{inspector->Attach(nullptr);});
+        }
+        action("Window    /    Reset layout",[&]{reset=true;});
+        action("View    /    Toggle game view",[]{auto* g=Locator::GetGraphicsService();g->gameView=!g->gameView;});
+        action("View    /    Wireframe",[]{Locator::GetGraphicsService()->editorView=6;});
+        action("View    /    Lit",[]{Locator::GetGraphicsService()->editorView=0;});
+        if(first)ImGui::TextDisabled("No matching commands");
+        ImGui::EndPopup();
+    }
+    return reset;
 }
 void MenubarUI::MenuButtons()
 {

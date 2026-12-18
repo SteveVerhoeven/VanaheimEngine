@@ -56,13 +56,23 @@ void HierarchyUI::Draw()
     GameObject* duplicate=nullptr;
     GameObject* erase=nullptr;
     static int expand=0;
-    ImGui::SetNextItemWidth(-82.f);
+    static int kind=0;
+    ImGui::SetNextItemWidth(-ImGui::GetFontSize()*7.f);
     if(ImGui::InputTextWithHint("##Filter","Search objects",filter.InputBuf,sizeof(filter.InputBuf)))filter.Build();
     if(ImGui::IsItemHovered())ImGui::SetTooltip("Search by object name");
     ImGui::SameLine();
     if(ImGui::SmallButton("Clear"))filter.Clear();
     ImGui::SameLine();
     if(ImGui::SmallButton("+")) ImGui::OpenPopup("Create");
+    ImGui::SameLine();
+    if(ImGui::SmallButton(kind?"T*":"T"))ImGui::OpenPopup("Component filter");
+    if(ImGui::IsItemHovered())ImGui::SetTooltip("Filter by component");
+    if(ImGui::BeginPopup("Component filter")){
+        const char* labels[]={"All objects","Mesh","Camera","Terrain generator","Empty"};
+        for(int i=0;i<5;i++)if(ImGui::Selectable(labels[i],i==kind))kind=i;
+        ImGui::EndPopup();
+    }
+    const bool searching=filter.IsActive() || kind!=0;
     if(ImGui::BeginPopup("Create")){
         if(ImGui::MenuItem("Empty object")) m_pScene->AddEmptyGameObject();
         if(ImGui::MenuItem("Camera")) m_pScene->AddCamera();
@@ -76,8 +86,8 @@ void HierarchyUI::Draw()
         if(auto* data=ImGui::AcceptDragDropPayload("VANIR_OBJECT")){
             auto id=*static_cast<const GameObject::Id*>(data->Data);
             for(auto* obj:objects) if(obj->ObjectId()==id){
-                m_pInspectorUI->SetHighlightedGameObject(obj);
-                status=m_pInspectorUI->Attach(target)?"":"Cannot attach. Check locks, cycles or incompatible scales.";
+                if(!m_pInspectorUI->Selected(obj))m_pInspectorUI->SetHighlightedGameObject(obj);
+                status=m_pInspectorUI->History().Attach(m_pInspectorUI->Selection(),target,target && ImGui::GetIO().KeyCtrl)?"":"Cannot attach. Check locks, cycles or incompatible scales.";
                 break;
             }
         }
@@ -92,7 +102,7 @@ void HierarchyUI::Draw()
     if(!status.empty()){ImGui::TextWrapped("%s",status.c_str());if(ImGui::IsItemClicked())status.clear();}
     ImGui::BeginChild("Objects");
     std::unordered_map<GameObject*,std::vector<GameObject*>> children;
-    if(!filter.IsActive())for(auto* obj:objects)children[obj->Parent()].push_back(obj);
+    if(!searching)for(auto* obj:objects)children[obj->Parent()].push_back(obj);
     std::unordered_set<GameObject*> ancestors;
     if(reveal)for(auto* a=current->Parent();a;a=a->Parent())ancestors.insert(a);
     static GameObject::Id edit=0;
@@ -109,8 +119,12 @@ void HierarchyUI::Draw()
         auto title=name->GetName();
         if(title.empty())title="Unnamed";
         if(!filter.PassFilter(title.c_str()))return;
+        if(kind==1 && !obj->HasComponent<ModelComponent>())return;
+        if(kind==2 && !obj->HasComponent<CameraComponent>())return;
+        if(kind==3 && !obj->HasComponent<TerrainGeneratorComponent>())return;
+        if(kind==4 && (obj->HasComponent<ModelComponent>() || obj->HasComponent<CameraComponent>() || obj->HasComponent<TerrainGeneratorComponent>()))return;
         ImGui::PushID(obj);
-        const bool branch=!filter.IsActive() && children.count(obj)!=0;
+        const bool branch=!searching && children.count(obj)!=0;
         bool open=false;
         if(branch){
             if(expand) ImGui::SetNextItemOpen(expand>0);
@@ -145,14 +159,20 @@ void HierarchyUI::Draw()
             if(!obj->locked && ImGui::BeginDragDropSource()){
                 auto id=obj->ObjectId();
                 ImGui::SetDragDropPayload("VANIR_OBJECT",&id,sizeof(id));
-                ImGui::TextUnformatted(title.c_str());ImGui::EndDragDropSource();
+                ImGui::TextUnformatted(title.c_str());
+                ImGui::TextDisabled(ImGui::GetIO().KeyCtrl?"Insert before row":"Parent under row  /  Ctrl to reorder");
+                ImGui::EndDragDropSource();
             }
             receive(obj);
             if(ImGui::BeginPopupContextItem()){
+                if(ImGui::MenuItem(obj->locked?"Unlock branch":"Lock branch")){
+                    const bool state=!obj->locked;
+                    for(auto* item:objects)for(auto* p=item;p;p=p->Parent())if(p==obj){item->locked=state;break;}
+                }
                 if(ImGui::MenuItem("Duplicate branch","Ctrl+D"))duplicate=obj;
                 if(!obj->Parent() && !obj->locked && ImGui::BeginMenu("Folder")){
                     static char group[128]{};
-                    ImGui::InputTextWithHint("##group","Folder name",group,sizeof(group));
+                    ImGui::InputTextWithHint("##group","Group/Subgroup",group,sizeof(group));
                     if(ImGui::Button("Assign to selected roots")){
                         if(!m_pInspectorUI->Selected(obj))m_pInspectorUI->SetHighlightedGameObject(obj);
                         for(auto* member:m_pInspectorUI->Selection())if(!member->Parent() && !member->locked)member->folder=group;
@@ -194,23 +214,41 @@ void HierarchyUI::Draw()
         if(open){ImGui::Indent();for(auto* child:children.at(obj))row(child);ImGui::Unindent();}
         ImGui::PopID();
     };
-    if(filter.IsActive()){for(auto* obj:objects)row(obj);}
+    if(searching){for(auto* obj:objects)row(obj);}
     else if(children.count(nullptr)){
-        std::map<std::string,std::vector<GameObject*>> folders;
-        for(auto* obj:children.at(nullptr))folders[obj->folder].push_back(obj);
-        for(auto& group:folders){
-            if(group.first.empty()){for(auto* obj:group.second)row(obj);continue;}
-            if(expand) ImGui::SetNextItemOpen(expand>0);
-            if(reveal){
-                auto* root=current;
-                while(root->Parent())root=root->Parent();
-                if(root->folder==group.first)ImGui::SetNextItemOpen(true);
+        struct Folder {
+            std::map<std::string,Folder> children;
+            std::vector<GameObject*> items;
+            bool disclose=false;
+        } root;
+        auto* focusRoot=current;
+        while(focusRoot && focusRoot->Parent())focusRoot=focusRoot->Parent();
+        for(auto* obj:children.at(nullptr)){
+            auto* node=&root;
+            size_t start=0;
+            for(int depth=0;depth<16 && start<obj->folder.size();++depth){
+                auto end=depth==15?std::string::npos:obj->folder.find('/',start);
+                auto part=obj->folder.substr(start,end-start);
+                if(!part.empty()){
+                    node=&node->children[part];
+                    if(reveal && focusRoot==obj)node->disclose=true;
+                }
+                if(end==std::string::npos)break;
+                start=end+1;
             }
-            if(ImGui::TreeNodeEx(group.first.c_str(),ImGuiTreeNodeFlags_DefaultOpen,"%s",group.first.c_str())){
-                for(auto* obj:group.second)row(obj);
-                ImGui::TreePop();
-            }
+            node->items.push_back(obj);
         }
+        std::function<void(Folder&)> drawFolder=[&](Folder& folder){
+            for(auto* item:folder.items)row(item);
+            for(auto& child:folder.children){
+                if(expand || child.second.disclose)ImGui::SetNextItemOpen(expand>0 || child.second.disclose);
+                if(ImGui::TreeNodeEx(child.first.c_str(),ImGuiTreeNodeFlags_DefaultOpen,"%s",child.first.c_str())){
+                    drawFolder(child.second);
+                    ImGui::TreePop();
+                }
+            }
+        };
+        drawFolder(root);
     }
     expand=0;
     if(erase && m_pInspectorUI->History().Erase({erase}))m_pInspectorUI->SetHighlightedGameObject(nullptr);

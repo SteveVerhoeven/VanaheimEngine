@@ -186,6 +186,46 @@ public:
         while(steps.size()>cursor+1)steps.pop_back();
         steps.push_back(std::move(next));cursor=steps.size()-1;Trim();
     }
+    // Only selected roots change parent. Descendants follow without a second transform.
+    bool Attach(const std::vector<GameObject*>& selection,GameObject* target,bool before=false){
+        if(contents.expired() || selection.empty() || (before && !target))return false;
+        auto& live=scene->m_pGameObjects;
+        std::unordered_set<GameObject*> selected(selection.begin(),selection.end());
+        auto* parent=before?target->Parent():target;
+        if(target && (target->GetParentScene()!=scene || target->locked || selected.count(target)))return false;
+        for(auto* a=parent;a;a=a->Parent())if(selected.count(a))return false;
+        std::vector<GameObject*> roots,parents;
+        std::vector<Record> previous;
+        for(auto* o:live)if(selected.count(o)){
+            if(o->locked)return false;
+            auto* p=o->Parent();
+            while(p && !selected.count(p))p=p->Parent();
+            if(!p){roots.push_back(o);parents.push_back(o->Parent());previous.emplace_back(o);}
+        }
+        if(roots.empty())return false;
+        Commit();
+        auto rollback=[&](){
+            for(size_t i=0;i<roots.size();i++){
+                roots[i]->Reparent(parents[i],false);
+                previous[i].Apply(roots[i]);
+            }
+            return false;
+        };
+        for(auto* obj:roots){
+            if(!obj->Reparent(parent))return rollback();
+            if(before && !parent)obj->folder=target->folder;
+        }
+        for(auto* item:live){
+            unsigned depth=0;
+            for(auto* a=item->Parent();a;a=a->Parent())if(++depth>128)return rollback();
+        }
+        if(before){
+            std::unordered_set<GameObject*> moving(roots.begin(),roots.end());
+            live.erase(std::remove_if(live.begin(),live.end(),[&](GameObject* o){return moving.count(o)!=0;}),live.end());
+            live.insert(std::find(live.begin(),live.end(),target),roots.begin(),roots.end());
+        }
+        Label(before?"Reorder":parent?"Attach":"Detach");Commit();return true;
+    }
     bool Erase(const std::vector<GameObject*>& roots){
         if(contents.expired() || roots.empty())return false;
         Commit();
