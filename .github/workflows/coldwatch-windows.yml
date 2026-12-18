@@ -90,7 +90,15 @@ jobs:
           $dir = Join-Path $PWD 'dist/Smoke/Vanir'
           $proc = Start-Process -FilePath "$dir/Vanir.exe" -WorkingDirectory $dir -PassThru
           try {
-            if (!$proc.WaitForExit(120000)) { throw 'Editor smoke timed out after 120 seconds' }
+            # WARP is CPU-bound on hosted runners. Keep the 120s warning visible.
+            if (!$proc.WaitForExit(120000)) {
+              Write-Warning 'WARP smoke exceeded 120 seconds. Checking progress before extending.'
+              if (!(Test-Path "$dir/smoke-roundtrip.txt") -or
+                  !(Select-String -Quiet -SimpleMatch -Pattern 'reloaded=1' -Path "$dir/smoke-roundtrip.txt")) {
+                throw 'Smoke did not complete scene reload in 120 seconds'
+              }
+              if (!$proc.WaitForExit(120000)) { throw 'Editor smoke timed out after 240 seconds' }
+            }
             if ($proc.ExitCode -ne 0) { throw "Editor smoke exit code $($proc.ExitCode)" }
             if (!(Test-Path "$dir/smoke-result.txt")) { throw 'No runtime result' }
             if (!(Test-Path "$dir/smoke-scene.bmp")) { throw 'No scene capture' }
@@ -99,6 +107,7 @@ jobs:
             $after = (Get-FileHash "$dir/smoke-scene.bmp" -Algorithm SHA256).Hash
             if ($before -ne $after) { throw 'Scene round-trip changed the rendered image' }
             Add-Content "$dir/smoke-roundtrip.txt" "identicalFrameSHA256=$after"
+            Get-Content "$dir/smoke-architecture.txt"
             Get-Content "$dir/smoke-result.txt"
             if (Test-Path "$dir/smoke-errors.txt") {
               Get-Content "$dir/smoke-errors.txt"

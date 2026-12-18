@@ -2,6 +2,7 @@
 #include "InspectorUI.h"
 #include "EditorHistory.h"
 #include <Material_Basic.h>
+#include <algorithm>
 
 #include "Window.h"
 #include "Mesh.h"
@@ -518,21 +519,21 @@ void InspectorUI::DrawComponents()
 		ImGui::Spacing();
 		ImGui::Text("Noise generator settings");
 
-		int seed = pComponent->GetSeed();
-		int octaves = pComponent->GetOctaves();
+		int seed = static_cast<int>((std::min)(pComponent->GetSeed(), size_t{1000}));
+		int octaves = static_cast<int>(std::clamp(pComponent->GetOctaves(), size_t{1}, size_t{8}));
 		float lacunarity = pComponent->GetLacunarity();
 		float scale = pComponent->GetScale();
 		float persistence = pComponent->GetPersistence();
 		const DirectX::XMINT2 mapSizeF2{ pComponent->GetMapsize() };
 		int mapSize[] = { mapSizeF2.x, mapSizeF2.y };
 
-		if (ImGui::DragInt("Seed", &seed, 1.f, 0, 1000))
+		if (ImGui::DragInt("Seed", &seed, 1.f, 0, 1000, "%d", ImGuiSliderFlags_AlwaysClamp))
 		{
 			pComponent->SetSeed(seed);
 			rebuildLandscape = true;
 		}
 
-		if (ImGui::DragInt("Octaves", &octaves, 1, 1, 8))
+		if (ImGui::DragInt("Octaves", &octaves, 1, 1, 8, "%d", ImGuiSliderFlags_AlwaysClamp))
 		{
 			pComponent->SetOctaves(octaves);
 			rebuildLandscape = true;
