@@ -30,7 +30,8 @@ class Scene
 		bool AreShadowsEnabled() const { return m_shadowsEnabled; }
 		const LightingSettings& GetLighting() const { return m_lighting; }
 		void SetLighting(const LightingSettings& settings) { m_lighting = settings; }
-		void PrepareRender();
+		LightingSettings ResolveLighting() const;
+        void PrepareRender();
 		HRESULT GetEnvironmentStatus() const;
         HRESULT GetShadowStatus() const;
 		unsigned int Culled() const;
@@ -68,7 +69,7 @@ class Scene
         friend class SceneManager;
         std::unique_ptr<GameObject> m_navigationCamera;
 
-		LightingSettings m_lighting{};
+		LightingSettings m_lighting{},m_frameLighting{};
 		bool m_shadowsEnabled = false;
 		std::unique_ptr<SceneRenderer> m_renderer;
 		bool m_Cleanup;

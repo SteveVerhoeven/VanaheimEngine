@@ -2,6 +2,7 @@
 #include "Scene.h"
 #include <unordered_set>
 #include "SceneRenderer.h"
+#include "LightComponent.h"
 
 #include "Material.h"
 #include "Material_Basic.h"
@@ -76,15 +77,51 @@ void Scene::LateUpdate()
 
 	CleanScene();
 }
+LightingSettings Scene::ResolveLighting() const
+{
+    using namespace DirectX;
+    auto frame=m_lighting;
+    int slot=0;
+    bool sun=false;
+    for(auto* obj:m_pGameObjects){
+        auto* light=obj->GetComponent<LightComponent>();
+        if(!light || !light->data.enabled || obj->Hidden() || obj->GetToBeRemoved())continue;
+        const auto& d=light->data;
+        const auto world=obj->GetComponent<TransformComponent>()->WorldNow();
+        if(XMVectorGetX(XMVector3LengthSq(world.r[2]))<1.e-10f)continue;
+        XMFLOAT3 direction{},position{};
+        XMStoreFloat3(&direction,XMVector3Normalize(world.r[2]));
+        XMStoreFloat3(&position,world.r[3]);
+        if(d.type==LightProperties::Directional){
+            if(sun)continue;
+            sun=true;
+            frame.direction[0]=-direction.x;frame.direction[1]=-direction.y;frame.direction[2]=-direction.z;
+            frame.color[0]=d.color.x;frame.color[1]=d.color.y;frame.color[2]=d.color.z;
+            frame.intensity=d.power;
+            continue;
+        }
+        while(slot<LightingSettings::Capacity && frame.lights[slot].intensity>0)++slot;
+        if(slot>=LightingSettings::Capacity)continue;
+        auto& lamp=frame.lights[slot++];
+        lamp.position[0]=position.x;lamp.position[1]=position.y;lamp.position[2]=position.z;
+        lamp.direction[0]=direction.x;lamp.direction[1]=direction.y;lamp.direction[2]=direction.z;
+        lamp.color[0]=d.color.x;lamp.color[1]=d.color.y;lamp.color[2]=d.color.z;
+        lamp.intensity=d.power;lamp.radius=d.radius;
+        lamp.coneCosine=d.type==LightProperties::Spot?d.cone:-1.f;
+    }
+    return frame;
+}
 void Scene::PrepareRender()
 {
     auto* graphics = Locator::GetGraphicsService();
-    if (m_IsActive && graphics)
-        m_renderer->Prepare(*graphics, m_pGameObjects, m_lighting, m_shadowsEnabled);
+    if (m_IsActive && graphics){
+        m_frameLighting=ResolveLighting();
+        m_renderer->Prepare(*graphics, m_pGameObjects, m_frameLighting, m_shadowsEnabled);
+    }
 }
 void Scene::Render() const
 {
-    if (m_IsActive) m_renderer->Render(m_pGameObjects, m_lighting);
+    if (m_IsActive) m_renderer->Render(m_pGameObjects, m_frameLighting);
 }
 HRESULT Scene::GetEnvironmentStatus() const
 {

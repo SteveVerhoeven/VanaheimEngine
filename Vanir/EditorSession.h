@@ -214,6 +214,8 @@ public:
         } isolate(*this);
         slots=2;
         auto* obj=Active()->GetObjectByName("Track");
+        if(!Components::Add(*obj,Components::Kind::Point))return false;
+        obj->GetComponent<LightComponent>()->data.power=31.f;
         obj->folder="checkpoint-a";
         History().Bind(Active());
         History().MarkRecovered();
@@ -233,7 +235,8 @@ public:
         reopened.dir=dir;reopened.panel=panel;reopened.probe=Active();
         if(reopened.Pending()!=0 || !reopened.Load(reopened.Slot(0),true))return false;
         auto* restored=Active()->GetObjectByName("Track");
-        bool valid=restored && restored->folder=="checkpoint-c" && History().Dirty();
+        bool valid=restored && restored->folder=="checkpoint-c" && History().Dirty()
+            && restored->HasComponent<LightComponent>() && Active()->ResolveLighting().lights[0].intensity==31.f;
         valid=valid && Load(Slot(1),true);
         restored=Active()->GetObjectByName("Track");
         valid=valid && restored && restored->folder=="checkpoint-b";

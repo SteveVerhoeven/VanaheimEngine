@@ -3,6 +3,7 @@
 #include <string>
 #include <memory>
 class CameraComponent;
+class LightComponent;
 class Texture;
 class EditorHistory;
 
@@ -51,6 +52,7 @@ class InspectorUI final : public UI, public Subject
 		
 		bool CanRemove(void*) const { return false; }
         bool CanRemove(CameraComponent*) const;
+        bool CanRemove(LightComponent*) const {return true;}
         void Draw();
 		bool DrawXMFlOAT2Controlls(const std::string& label, float* values, const float columnWidth = 100.f, const float resetValue = 0.f, const float min = 0.f, const float max = 0.f);
 		bool DrawXMFlOAT3Controlls(const std::string& label, float* values, const float columnWidth = 100.f, const float resetValue = 0.f, const float min = 0.f, const float max = 0.f);
@@ -89,7 +91,7 @@ inline void InspectorUI::DrawSingleComponent(const std::string& name, UIFunction
 		// Button
 		if (CanRemove(pComponent)) ImGui::SameLine(contentRegionAvailable.x - lineHeight * 1.5f);
 		ImGui::PushID(pComponent);
-		if (CanRemove(pComponent) && ImGui::Button("+", ImVec2{ lineHeight, lineHeight }))
+		if (CanRemove(pComponent) && ImGui::Button("...", ImVec2{ lineHeight, lineHeight }))
 		{
 			ImGui::OpenPopup("ComponentSettings");
 		}

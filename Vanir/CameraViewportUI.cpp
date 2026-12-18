@@ -31,7 +31,7 @@ void CameraViewportUI::ShowWindow()
 
 	Graphics* pGraphics{ Locator::GetGraphicsService() };
 	auto* selected = Locator::GetEditorService()->GetUI<InspectorUI>()->GetHighlightedCameraGameobject();
-    const bool preview = selected && selected->HasComponent<CameraComponent>();
+    const bool preview = selected && selected->HasComponent<CameraComponent>() && selected->GetComponent<CameraComponent>()->previewEnabled;
     auto* pSRV = preview ? pGraphics->GetShaderResourceView_Camera() : pGraphics->GetShaderResourceView_Game();
 	const auto available=ImGui::GetContentRegionAvail();
     const float width=(std::max)(1.f,(std::min)(available.x,available.y*16.f/9.f));

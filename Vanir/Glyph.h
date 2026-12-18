@@ -1,11 +1,16 @@
 #pragma once
 namespace Glyph {
-enum Kind { Folder, Cube, SceneFile, Document, Camera, Brand, Minimize, Maximize, Close };
+enum Kind { Folder, Cube, SceneFile, Document, Camera, Lamp, Brand, Minimize, Maximize, Close };
 inline void Draw(ImDrawList* d,ImVec2 a,float s,Kind k,ImU32 c=IM_COL32(202,217,236,255)){
     auto pt=[=](float x,float y){return ImVec2(a.x+x*s,a.y+y*s);};
     float w=(std::max)(1.25f,s*.06f);
     auto line=[&](float x,float y,float u,float v){d->AddLine(pt(x,y),pt(u,v),c,w);};
     switch(k){
+    case Lamp:
+        c=IM_COL32(255,201,97,255);
+        d->AddCircle(pt(.5f,.5f),s*.21f,c,16,w);
+        line(.5f,.05f,.5f,.18f);line(.5f,.82f,.5f,.95f);line(.05f,.5f,.18f,.5f);line(.82f,.5f,.95f,.5f);
+        line(.18f,.18f,.27f,.27f);line(.73f,.73f,.82f,.82f);line(.18f,.82f,.27f,.73f);line(.73f,.27f,.82f,.18f);break;
     case Brand:
         c=IM_COL32(86,179,255,255);
         line(.14f,.2f,.50f,.84f);line(.50f,.84f,.86f,.2f);

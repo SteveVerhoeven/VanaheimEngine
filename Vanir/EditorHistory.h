@@ -1,5 +1,6 @@
 #pragma once
 #include "Scene.h"
+#include "ComponentRegistry.h"
 #include "SceneSerializer.h"
 #include "Material_Basic.h"
 #include <unordered_map>
@@ -13,7 +14,8 @@ class EditorHistory final {
     using Id=GameObject::Id;
     struct Values {
         DirectX::XMFLOAT3 position,scale,pivot;
-        int custom=0;
+        int custom=0,preview=1,light=0;
+        LightProperties lamp{};
         size_t seed=0,octaves=0;
         DirectX::XMINT2 mapSize{};
         float lacunarity=0,noiseScale=0,persistence=0;
@@ -39,12 +41,13 @@ class EditorHistory final {
             v.position=t->GetPosition();v.scale=t->GetScale();v.rotation=t->GetLocalRotationRadians();
             v.render=o->GetComponent<RenderComponent>()->GetCanRenderComponent();
             if(auto* c=o->GetComponent<CameraComponent>()){
-                v.camera=true;v.znear=c->GetNear();v.zfar=c->GetFar();v.fov=c->GetFOV_Radians();
+                v.camera=true;v.preview=c->previewEnabled?1:0;v.znear=c->GetNear();v.zfar=c->GetFar();v.fov=c->GetFOV_Radians();
             }
             if(auto* terrain=o->GetComponent<TerrainGeneratorComponent>()){
                 v.seed=terrain->GetSeed();v.octaves=terrain->GetOctaves();v.mapSize=terrain->GetMapsize();
                 v.lacunarity=terrain->GetLacunarity();v.noiseScale=terrain->GetScale();v.persistence=terrain->GetPersistence();
             }
+            if(auto* l=o->GetComponent<LightComponent>()){v.light=1;v.lamp=l->data;}
             if(auto* mat=Surface(o)){
                 const auto& s=mat->GetSurface();
                 v.rough=s.roughness;v.metal=s.metallic;v.opacity=s.opacity;v.emission=s.emission;v.weather=s.weathering;
@@ -65,12 +68,17 @@ class EditorHistory final {
             auto* c=o->GetComponent<CameraComponent>();
             if(v.camera){
                 if(!c){c=new CameraComponent();o->AddComponent(c);}
-                c->SetNear(v.znear);c->SetFar(v.zfar);c->SetFOV(v.fov);
+                c->previewEnabled=v.preview!=0;c->SetNear(v.znear);c->SetFar(v.zfar);c->SetFOV(v.fov);
             }else if(c)o->RemoveComponent<CameraComponent>();
             if(auto* terrain=o->GetComponent<TerrainGeneratorComponent>()){
                 terrain->SetSeed(v.seed);terrain->SetOctaves(v.octaves);terrain->SetMapsize(v.mapSize);
                 terrain->SetLacunarity(v.lacunarity);terrain->SetScale(v.noiseScale);terrain->SetPersistence(v.persistence);
             }
+            auto* lamp=o->GetComponent<LightComponent>();
+            if(v.light){
+                if(!lamp){lamp=new LightComponent();o->AddComponent(lamp);}
+                lamp->data=v.lamp;
+            }else if(lamp)o->RemoveComponent<LightComponent>();
             if(auto* m=Surface(o)){
                 m->SetSurfaceProperties(v.rough,v.metal);m->SetEmission(v.emission);
                 m->SetWeathering(v.weather);m->SetOpacity(v.opacity);

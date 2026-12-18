@@ -7,6 +7,7 @@
 #include <fstream>
 
 #include "Scene.h"
+#include "LightComponent.h"
 #include "Mesh.h"
 #include "Graphics.h"
 
@@ -390,6 +391,23 @@ std::string SceneSerializer::ResolvePath(const std::string& path,bool texture)
     throw std::runtime_error("Missing asset: "+path);
 }
 
+static void ReadLight(const YAML::Node& node,GameObject* obj)
+{
+    auto lamp=node["LightComponent"];
+    if(!lamp)return;
+    auto owned=std::make_unique<LightComponent>();
+    auto& d=owned->data;
+    d.type=lamp["Type"].as<int>();
+    d.enabled=lamp["Enabled"].as<bool>()?1:0;
+    d.power=lamp["Power"].as<float>();
+    d.radius=lamp["Radius"].as<float>();
+    d.cone=lamp["Cone"].as<float>();
+    d.color=lamp["Color"].as<DirectX::XMFLOAT3>();
+    if(d.type<0 || d.type>2 || !(d.power>=0 && d.power<=500 && d.radius>=.1f && d.radius<=1000 &&
+        d.cone>=0 && d.cone<=.98f && d.color.x>=0 && d.color.x<=1 && d.color.y>=0 && d.color.y<=1 &&
+        d.color.z>=0 && d.color.z<=1))throw std::runtime_error("Invalid object light");
+    obj->AddComponent(owned.get());owned.release();
+}
 bool SceneSerializer::Deserialize(const std::string& filePath, Scene* pScene, Subject* observerSource)
 try
 {
@@ -430,6 +448,7 @@ try
         DeserializeNameComponent(yamlGO,pGO);
         DeserializeTransformComponent(yamlGO,pGO);
         DeserializeCameraComponent(yamlGO,pGO);
+        ReadLight(yamlGO,pGO);
         DeserializeRenderComponent(yamlGO,pGO);
         DeserializeModelComponent(yamlGO,pGO,&observers);
         DeserializeTerrainGeneratorComponent(yamlGO,pGO);
@@ -523,6 +542,7 @@ try
         obj->GetComponent<NameComponent>()->SetName(obj->GetComponent<NameComponent>()->GetName()+" copy "+std::to_string(obj->ObjectId()));
         DeserializeTransformComponent(node,obj);
         DeserializeCameraComponent(node,obj);
+        ReadLight(node,obj);
         DeserializeRenderComponent(node,obj);
         DeserializeModelComponent(node,obj,nullptr);
         DeserializeTerrainGeneratorComponent(node,obj);
@@ -548,6 +568,13 @@ void SceneSerializer::SerializeGameObject(YAML::Emitter& out, GameObject* pGameO
 {
 	out << YAML::BeginMap;
 	out << YAML::Key << "ObjectId" << YAML::Value << pGameObject->ObjectId();
+    if(auto* light=pGameObject->GetComponent<LightComponent>()){
+        const auto& d=light->data;
+        out<<YAML::Key<<"LightComponent"<<YAML::Value<<YAML::BeginMap
+           <<YAML::Key<<"Type"<<YAML::Value<<d.type<<YAML::Key<<"Enabled"<<YAML::Value<<(d.enabled!=0)
+           <<YAML::Key<<"Power"<<YAML::Value<<d.power<<YAML::Key<<"Radius"<<YAML::Value<<d.radius
+           <<YAML::Key<<"Cone"<<YAML::Value<<d.cone<<YAML::Key<<"Color"<<YAML::Value<<d.color<<YAML::EndMap;
+    }
     if(pGameObject->Parent()) out << YAML::Key << "ParentId" << YAML::Value << pGameObject->Parent()->ObjectId();
     if(pGameObject->customPivot)out<<YAML::Key<<"EditorPivot"<<YAML::Value<<pGameObject->editorPivot;
     if(!pGameObject->folder.empty())out << YAML::Key << "Folder" << YAML::Value << pGameObject->folder;
@@ -623,7 +650,8 @@ void SceneSerializer::SerializeCameraComponent(YAML::Emitter& out, CameraCompone
 {
 	out << YAML::Key << "CameraComponent";
 	out << YAML::BeginMap;
-	out << YAML::Key << "IsMainCamera" << YAML::Value << pCameraComponent->m_IsSceneCamera;
+	out << YAML::Key << "Preview" << YAML::Value << pCameraComponent->previewEnabled;
+    out << YAML::Key << "IsMainCamera" << YAML::Value << pCameraComponent->m_IsSceneCamera;
 
 	out << YAML::Key << "Near" << YAML::Value << pCameraComponent->m_Near;
 	out << YAML::Key << "Far" << YAML::Value << pCameraComponent->m_Far;
@@ -896,7 +924,8 @@ void SceneSerializer::DeserializeCameraComponent(const YAML::detail::iterator_va
 		DirectX::XMFLOAT4X4 viewProjectionInverse{ cameraComponent["ViewProjectionInverse"].as<DirectX::XMFLOAT4X4>() };
 
 		/** Create */
-		CameraComponent* pCameraComponent{ new CameraComponent() };
+		const bool preview=cameraComponent["Preview"].as<bool>(true);
+        CameraComponent* pCameraComponent{ new CameraComponent() };
 
 		/** Add */
 		pCameraComponent->m_Far = farPlane;
@@ -908,7 +937,8 @@ void SceneSerializer::DeserializeCameraComponent(const YAML::detail::iterator_va
 		pCameraComponent->m_ViewInverse = viewInverse;
 		pCameraComponent->m_ViewProjectionInverse = viewProjectionInverse;
 
-		pGO->AddComponent(pCameraComponent);
+		pCameraComponent->previewEnabled=preview;
+        pGO->AddComponent(pCameraComponent);
 	}
 }
 void SceneSerializer::DeserializeRenderComponent(const YAML::detail::iterator_value& yamlGO, GameObject* pGO)

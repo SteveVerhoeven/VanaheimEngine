@@ -68,8 +68,8 @@ void HierarchyUI::Draw()
     if(ImGui::SmallButton(kind?"T*":"T"))ImGui::OpenPopup("Component filter");
     if(ImGui::IsItemHovered())ImGui::SetTooltip("Filter by component");
     if(ImGui::BeginPopup("Component filter")){
-        const char* labels[]={"All objects","Mesh","Camera","Terrain generator","Empty"};
-        for(int i=0;i<5;i++)if(ImGui::Selectable(labels[i],i==kind))kind=i;
+        const char* labels[]={"All objects","Mesh","Camera","Terrain generator","Empty","Light"};
+        for(int i=0;i<6;i++)if(ImGui::Selectable(labels[i],i==kind))kind=i;
         ImGui::EndPopup();
     }
     const bool searching=filter.IsActive() || kind!=0;
@@ -122,7 +122,8 @@ void HierarchyUI::Draw()
         if(kind==1 && !obj->HasComponent<ModelComponent>())return;
         if(kind==2 && !obj->HasComponent<CameraComponent>())return;
         if(kind==3 && !obj->HasComponent<TerrainGeneratorComponent>())return;
-        if(kind==4 && (obj->HasComponent<ModelComponent>() || obj->HasComponent<CameraComponent>() || obj->HasComponent<TerrainGeneratorComponent>()))return;
+        if(kind==5 && !obj->HasComponent<LightComponent>())return;
+        if(kind==4 && (obj->HasComponent<LightComponent>() || obj->HasComponent<ModelComponent>() || obj->HasComponent<CameraComponent>() || obj->HasComponent<TerrainGeneratorComponent>()))return;
         ImGui::PushID(obj);
         const bool branch=!searching && children.count(obj)!=0;
         bool open=false;
@@ -148,7 +149,7 @@ void HierarchyUI::Draw()
             ImGui::PopStyleColor();
             if(ImGui::IsItemVisible()){
                 auto* d=ImGui::GetWindowDrawList();
-                Glyph::Draw(d,a,ImGui::GetFontSize(),obj->HasComponent<CameraComponent>()?Glyph::Camera:
+                Glyph::Draw(d,a,ImGui::GetFontSize(),obj->HasComponent<LightComponent>()?Glyph::Lamp:obj->HasComponent<CameraComponent>()?Glyph::Camera:
                     obj->HasComponent<ModelComponent>()?Glyph::Cube:Glyph::Document);
                 d->PushClipRect(a,{a.x+width,a.y+ImGui::GetTextLineHeight()+4},true);
                 d->AddText({a.x+ImGui::GetFontSize()+4,a.y},ImGui::GetColorU32(obj->Hidden()?ImGuiCol_TextDisabled:ImGuiCol_Text),title.c_str());

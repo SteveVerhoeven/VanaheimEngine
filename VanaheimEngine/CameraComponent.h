@@ -32,7 +32,8 @@ class CameraComponent final : public Component
 		const DirectX::XMFLOAT4X4& GetViewInverse();
 		const DirectX::XMFLOAT4X4& GetViewProjectionInverse();
 
-		float OrthoHeight() const { return m_ortho; }
+		bool previewEnabled=true;
+        float OrthoHeight() const { return m_ortho; }
         void SetOrthoHeight(float height){m_ortho=height;SetUpdateFlags(PROJECTION|VIEWPROJECTION|VIEWPROJECTIONINVERSE);}
         float GetNear() const { return m_Near; }
 		float GetFar() const { return m_Far; }

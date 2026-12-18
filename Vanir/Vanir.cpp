@@ -186,7 +186,7 @@ bool Vanir::PreSideCamRender()
         return false;
 
     CameraComponent* pCameraComponent{ pHighlightedGameObject->GetComponent<CameraComponent>() };
-    if (pCameraComponent == nullptr)
+    if (!pCameraComponent || !pCameraComponent->previewEnabled)
         return false;
 
     Locator::ProvideRenderCameraService(pCameraComponent);
@@ -264,6 +264,19 @@ namespace
         valid=valid && b->HasComponent<CameraComponent>() && b->GetComponent<CameraComponent>()->GetNear()==.4f;
         valid=valid && b->Reparent(a);
         history.Commit();
+        valid=valid && Components::Add(*a,Components::Kind::Spot) && !Components::Add(*a,Components::Kind::Point);
+        history.Commit();
+        auto* light=a->GetComponent<LightComponent>();
+        if(!light)return false;
+        light->data.power=7.f;
+        history.Commit();
+        const auto lit=sample.ResolveLighting();
+        valid=valid && lit.lights[0].intensity==7.f && lit.lights[0].coneCosine>0 && lit.lights[0].position[0]==1.f;
+        history.Restore(false);
+        valid=valid && light->data.power==12.f;
+        history.Restore(true);
+        a->RemoveComponent<LightComponent>();history.Commit();history.Restore(false);
+        valid=valid && a->HasComponent<LightComponent>() && a->GetComponent<LightComponent>()->data.power==7.f;
         auto data=SceneSerializer{}.CopyBranch(sample,a);
         valid=valid && history.Erase({a}) && sample.GetObjects().empty();
         history.Restore(false);
@@ -271,7 +284,7 @@ namespace
         history.Restore(true);
         auto* copy=SceneSerializer{}.PasteBranch(sample,data);
         history.Commit();
-        valid=valid && copy && sample.GetObjects().size()==2 && sample.GetObjects().back()->Parent()==copy;
+        valid=valid && copy && copy->HasComponent<LightComponent>() && copy->GetComponent<LightComponent>()->data.power==7.f && sample.GetObjects().size()==2 && sample.GetObjects().back()->Parent()==copy;
         history.Restore(false);
         valid=valid && sample.GetObjects().empty();
         history.Restore(true);
@@ -357,7 +370,7 @@ void Vanir::Render()
             std::ofstream(passed?"smoke-parent.txt":"smoke-errors.txt",std::ios::app)<<"Parent, cycle, detach, history, branch copy: "<<passed<<std::endl;
         }
         std::ofstream(passed ? "smoke-history.txt" : "smoke-errors.txt",std::ios::app)
-            << "Global history, delete/restore, camera, material and clipboard: " << (passed ? "pass" : "failure") << std::endl;
+            << "Global history, delete/restore, camera, light registry, lighting, material and clipboard: " << (passed ? "pass" : "failure") << std::endl;
     }
     if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
     {
