@@ -95,8 +95,11 @@ void ViewportUI::ShowWindow()
     ImGui::SetNextItemWidth(108);
     ImGui::Combo("##view",&graphics->editorView,"Lit\0Unlit\0Normals\0Roughness\0Metallic\0Depth\0Wireframe\0");
     ImGui::SameLine();
-    if(ImGui::Button("View")) ImGui::OpenPopup("Camera tools");
+    auto* activeInspector=Locator::GetEditorService()->GetUI<InspectorUI>();
+    if(ImGui::Button(activeInspector->History().Isolated()?"Solo":"View")) ImGui::OpenPopup("Camera tools");
     if(ImGui::BeginPopup("Camera tools")){
+        if(ImGui::MenuItem(activeInspector->History().Isolated()?"Exit isolation":"Isolate selection","I"))
+            activeInspector->History().ToggleIsolation(activeInspector->Selection());
         ImGui::Checkbox("Game view  G",&graphics->gameView);
         ImGui::Checkbox("Ground grid",&m_grid);
         ImGui::SliderFloat("Fly speed",&MoveCameraCommand::speedFactor,.1f,8.f,"%.1fx");

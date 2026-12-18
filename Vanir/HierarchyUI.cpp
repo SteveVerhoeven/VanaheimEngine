@@ -143,7 +143,7 @@ void HierarchyUI::Draw()
                 edit=0;
             }else if(ImGui::IsItemDeactivated())edit=0;
         }else{
-            ImGui::PushStyleColor(ImGuiCol_Header,IM_COL32(29,93,158,255));
+            ImGui::PushStyleColor(ImGuiCol_Header,ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
             if(ImGui::Selectable("##object",m_pInspectorUI->Selected(obj),0,{width,ImGui::GetFontSize()+3}))
                 m_pInspectorUI->Select(obj,ImGui::GetIO().KeyCtrl || ImGui::GetIO().KeyShift);
             ImGui::PopStyleColor();
@@ -197,16 +197,17 @@ void HierarchyUI::Draw()
             const float s=ImGui::GetFontSize()/15.f;
             if(ImGui::InvisibleButton(id,{19*s,18*s}))flag=!flag;
             auto* painter=ImGui::GetWindowDrawList();
-            pos.x+=9*(s-1);pos.y+=9*(s-1);
+            if(!ImGui::IsItemVisible())return;
+            auto at=[&](float x,float y){return ImVec2{pos.x+x*s,pos.y+y*s};};
             const auto ink=ImGui::IsItemHovered()?IM_COL32_WHITE:flag?IM_COL32(255,185,77,255):IM_COL32(149,166,187,255);
             if(lock){
-                painter->AddRect({pos.x+5,pos.y+8},{pos.x+14,pos.y+15},ink,1,0,1.4f);
-                painter->PathArcTo({pos.x+9.5f,pos.y+7},3.5f,3.14159f,flag?6.28318f:5.7f,12);
+                painter->AddRect(at(5,8),at(14,15),ink,1,0,1.4f);
+                painter->PathArcTo(at(9.5f,7),3.5f*s,3.14159f,flag?6.28318f:5.7f,12);
                 painter->PathStroke(ink,0,1.5f);
             }else{
-                painter->AddQuad({pos.x+1,pos.y+9},{pos.x+9,pos.y+4},{pos.x+17,pos.y+9},{pos.x+9,pos.y+14},ink,1.4f);
-                painter->AddCircleFilled({pos.x+9,pos.y+9},2,ink);
-                if(flag)painter->AddLine({pos.x+2,pos.y+2},{pos.x+16,pos.y+16},ink,2);
+                painter->AddQuad(at(1,9),at(9,4),at(17,9),at(9,14),ink,1.4f);
+                painter->AddCircleFilled(at(9,9),2*s,ink);
+                if(flag)painter->AddLine(at(2,2),at(16,16),ink,2);
             }
             if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",lock?"Lock or unlock editing":"Toggle branch visibility");
         };

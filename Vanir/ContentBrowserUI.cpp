@@ -167,6 +167,8 @@ void ContentBrowserUI::ShowWindow()
         }
     }
     if(!catalog.warning.empty())ImGui::TextWrapped("%s",catalog.warning.c_str());
+    const bool demo=GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)!=0;
+    if(demo && ImGui::GetFrameCount()==7)InspectAsset(s_GameAssetPath/"Textures/BenchmarkSteelBase.bmp");
     if(!details.empty())ImGui::OpenPopup("Asset details");
     if(ImGui::BeginPopupModal("Asset details",nullptr,ImGuiWindowFlags_AlwaysAutoResize)){
         ImGui::TextUnformatted(details.filename().string().c_str());
@@ -184,7 +186,7 @@ void ContentBrowserUI::ShowWindow()
         ImGui::BeginChild("Refs",{380,125});
         for(const auto& item:references)ImGui::TextUnformatted(item.c_str());
         ImGui::EndChild();
-        if(ImGui::Button("Close")){details.clear();ImGui::CloseCurrentPopup();}
+        if(ImGui::Button("Close") || (demo && ImGui::GetFrameCount()==9)){details.clear();ImGui::CloseCurrentPopup();}
         ImGui::EndPopup();
     }
     if(!m_moving.empty())ImGui::OpenPopup("Move or rename");

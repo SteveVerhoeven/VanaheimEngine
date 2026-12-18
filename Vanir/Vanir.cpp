@@ -177,7 +177,11 @@ void Vanir::Prerender()
     }
     if(ImGui::GetFrameCount()==12 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
         inspector->SetHighlightedGameObject(nullptr);
-    Locator::GetGraphicsService()->SetSelection(inspector->Selection());
+    const auto selection=inspector->Selection();
+    if(!ImGui::GetIO().WantTextInput && !ImGui::IsMouseDown(0) && ImGui::IsKeyPressed(ImGuiKey_I,false))
+        history.ToggleIsolation(selection);
+    history.UpdateIsolation();
+    Locator::GetGraphicsService()->SetSelection(selection);
 }
 bool Vanir::PreSideCamRender()
 {
@@ -215,6 +219,10 @@ namespace
         if(second->Parent() || third->Parent() || !h.Attach({third},root,true) || scene.GetObjects().front()!=third)return false;
         h.Restore(false);
         if(scene.GetObjects().front()!=root)return false;
+        h.ToggleIsolation({second});
+        if(!root->Hidden() || second->Hidden() || scene.GetObjects()[17]->Hidden())return false;
+        h.ClearIsolation();
+        if(root->Hidden())return false;
         const auto start=Clock::now();
         for(int i=0;i<8;i++)h.Commit();
         const auto scans=Clock::now();
@@ -303,10 +311,12 @@ void Vanir::Render()
         Landscape::Smoke(*Locator::GetSceneManagerService()->GetActiveGameScene());
         Shelf::Smoke(*Locator::GetSceneManagerService()->GetActiveGameScene());
         bool passed = CheckTransformHistory(*GetUI<InspectorUI>());
-        if(!CheckLargeHistory()){
+        const auto liveBefore=GameObject::LiveCount();
+        if(!CheckLargeHistory() || GameObject::LiveCount()!=liveBefore){
             std::ofstream("smoke-errors.txt",std::ios::app)<<"History stress failed"<<std::endl;
             passed=false;
         }
+        std::ofstream("smoke-lifetimes.txt")<<"GameObjects before="<<liveBefore<<" after="<<GameObject::LiveCount()<<std::endl;
         {
             using namespace DirectX;
             Scene sample;
@@ -477,6 +487,7 @@ void Vanir::Render()
         static int cursor=0;
         history[cursor]=ImGui::GetIO().DeltaTime*1000.f;
         cursor=(cursor+1)%120;
+        ImGui::Text("%u objects live including history",GameObject::LiveCount());
         ImGui::Text("%.1f FPS    %.2f ms/frame",fps,ms);
         ImGui::SameLine();
         if (gpu>=0) ImGui::Text("    GPU  %.2f ms",gpu);

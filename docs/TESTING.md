@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.7.0 DX11 editor)
+# VanaheimEngine Windows test instructions (v0.7.5 DX11 editor)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -11,7 +11,34 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 12 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
 
-## Editor foundation v0.7.0
+## Editor workflows in v0.7.5
+
+| Action | Controls |
+| --- | --- |
+| Find a command | Ctrl+P opens the palette. Type part of a name. Enter runs the first match. Escape closes it. |
+| Focus the workspace | F11 toggles a maximized viewport. I isolates the selected objects and their descendants. Press I again to show everything. Isolation does not change saved visibility. |
+| Move in local space | X toggles local and world move axes while the viewport is active. The pointer label identifies the object under the cursor. |
+| Reparent several objects | Ctrl-click rows to select them, then release Ctrl and drag one selected row onto the parent. Selected descendants move with their selected ancestors. Drop on Scene root to detach. |
+| Reorder siblings | Hold Ctrl at drop time to insert before the target in its group. Undo restores the previous order and parents. |
+| Organize the hierarchy | Use the T filter beside search. Right-click a root, open Folder and type Industrial/Props to create nested groups. Lock branch applies to descendants. |
+| Personalize the editor | Choose an accent under Recovery. Reset layout restores the default docking arrangement. |
+| Edit several components | Add component lists camera and light types. Unlocked matching objects receive edits together. Filter scalar fields in Properties. Right-click a value to reset. Copy and paste surface values, light settings or a camera lens. |
+| Browse assets | Use the back and forward arrows, Up, Project search and Filter. A right-click opens favorites and Details and references. Apply a collection name or show matching assets. |
+
+### Component and asset limits
+
+- Rotate a spot or directional light to aim along its local forward axis. The first enabled visible directional light replaces the scene sun for the frame. The eight local light slots include the scene lights. Object lights fill remaining slots in scene order. Disable unused lights before adding more. Each object supports one light and one camera.
+- Local project IDs, favorites and one collection per file are written to Recovery/asset-index.txt. Use Move or rename inside the editor to preserve identity. Explorer renames may create new identities. Keep the Recovery folder with the matching project. Concurrent editing of a project is discouraged.
+- The references panel searches current scene texture slots and text manifests under Assets by filename. External scenes, binary references and dependencies outside the project may be missing. The search stops at 32 MiB. A file with known matches or an incomplete scan stays in place. Move to trash archives eligible files under Recovery/Trash. Restore by moving the file back and removing the timestamp prefix.
+- Existing format 3 scenes load with optional object light and camera preview fields. Older editor versions can discard new fields on save. Keep originals.
+
+### Validation and handover
+
+- Windows CI exercises 2,048 objects at depth 16, bulk parenting and ordering, isolation, replay, history pruning and object counts before and after teardown. See smoke-stress.txt and smoke-lifetimes.txt. Timings depend on the runner.
+- The isolated autosave fixture advances the deadline and denies replacement of a backup. A second process exits immediately after flushing a temporary file. The editor must reopen the previous generation. Further diagnostics cover legacy data, asset lookup, catalog persistence, component history and the full rendered scene round trip.
+- Prioritize desktop soak tests, physical GPU and per-monitor DPI coverage, reference tracking for external manifests and profiling retained mesh resources. Release remains Win32 pending a validated 64-bit build of the graphics dependencies.
+
+## Scene editing
 
 Extract the complete package before launching. Preserve your Recovery directory when updating a portable installation. Work on a copy of existing scenes until you have checked your assets.
 
@@ -22,7 +49,7 @@ Extract the complete package before launching. Preserve your Recovery directory 
 | Copy a branch | Ctrl+C on the active object, then Ctrl+V. Pasting creates a new root with fresh IDs. Ctrl+D duplicates in place. Delete removes selected branches. |
 | Adjust a pivot | Open the transform ... menu in Inspector. Set a local custom pivot and rotate or scale with the viewport gizmo. Alt-drag a move handle to duplicate. Alt-drag away from a handle to orbit. |
 | Align the view | Click a cube face to align the view. Right-click for its opposite. |
-| Inspect an object | Pin keeps its properties visible as selection changes. Add component filters the available Camera component. The Surface sphere approximates material response. |
+| Inspect an object | Pin keeps its properties visible as selection changes. Add component filters cameras and lights. The Surface sphere approximates material response. |
 | Organize assets | Hover for a larger preview. Right-click a supported asset and use Move or rename. Enter a path under Assets with the same extension in an existing folder. |
 
 ### Saving and recovery
@@ -31,9 +58,9 @@ Extract the complete package before launching. Preserve your Recovery directory 
 - On startup accept the unclosed snapshot prompt or choose a backup manually under Recovery. A restored document is unsaved. Review it and use Save As. Cancel at the unsaved changes prompt to stay in the current scene. A second editor using the same directory cannot write snapshots.
 - Try a missing mesh or texture on a copy. Choose an appropriate replacement on open and save the repaired document. Check that rejecting a corrupt file leaves the active scene intact.
 - Undo covers object lifetime, hierarchy, transforms, folders, visibility, locks, supported component and material properties and lighting. Generated geometry, source reloads and filesystem edits are outside history. Keep external model manifests and their dependencies together. Move redirects are stored locally in Recovery/asset-links.txt. Save affected scenes before transferring them.
-- Windows smoke automation checks command replay, branch copying, asset moves, a two-slot recovery rotation, malformed data, pre-ID loading, picking, gizmos and scene image equality. The recovery probe exercises the snapshot writer and loader directly. Separately test timed autosave, process interruption, the startup dialog, close cancellation, multi-monitor scaling and GPU drivers on a Windows desktop.
+- Windows smoke automation checks command replay, branch copying, asset moves, a two-slot recovery rotation, malformed data, pre-ID loading, picking, gizmos and scene image equality. The recovery probe exercises the snapshot writer and loader directly. Separately test wall-clock autosave, interruption of a full desktop session, the startup dialog, close cancellation, multi-monitor scaling and GPU drivers on a Windows desktop.
 
-## Vanir editor v0.7.0
+## Vanir editor v0.7.5
 
 - Drag an object row onto a parent. Drop it on Scene root to detach. Children follow parent transforms. Cycles, singular parent transforms and reparenting that requires shear are rejected. Delete removes a whole unlocked branch. Detach children first to keep them in the scene. Previously saved scenes without ObjectId load as roots. Keep a backup before saving in this version.
 - Shift-drag a box in the viewport to select visible objects. Ctrl-click additional objects. Shift-click also toggles a row. The eye hides the branch and the padlock protects local edits. F2 renames the active object. Right-click a root and choose Folder to organize selected roots without parenting. Use the + menu to expand or collapse all. Ctrl+D duplicates a basic mesh branch in place. Move the copy to see both.

@@ -342,7 +342,7 @@ namespace
     }
 }
 
-bool SceneSerializer::Serialize(const std::string& filePath, const Scene* pScene)
+bool SceneSerializer::Serialize(const std::string& filePath, const Scene* pScene,void (*beforePublish)())
 try
 {
     if (!pScene || filePath.empty()) return false;
@@ -367,6 +367,7 @@ try
     const DWORD size=static_cast<DWORD>(out.size());
     const bool complete=WriteFile(handle,out.c_str(),size,&written,nullptr) && written==size && FlushFileBuffers(handle);
     CloseHandle(handle);
+    if(complete && beforePublish)beforePublish();
     if (complete && MoveFileExA(temp.c_str(),filePath.c_str(),MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) return true;
     DeleteFileA(temp.c_str());
     return false;

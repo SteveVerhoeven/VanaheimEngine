@@ -15,6 +15,9 @@
 #include "VGame.h"
 #include "Window.h"
 #include <objbase.h>
+#include "Scene.h"
+#include "SceneSerializer.h"
+#include <cstring>
 #pragma comment(lib, "ole32.lib")
 
 namespace
@@ -29,8 +32,22 @@ namespace
 // Application Entry Point - References:
 // - https://docs.microsoft.com/en-us/windows/win32/learnwin32/winmain--the-application-entry-point
 // - https://docs.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-winmain
-int CALLBACK WinMain(HINSTANCE hInstance, HINSTANCE /*hPrevInstance*/, LPSTR /*lpCmdLine*/, int /*nShowCmd*/)
+int CALLBACK WinMain(HINSTANCE hInstance, HINSTANCE /*hPrevInstance*/, LPSTR commandLine, int /*nShowCmd*/)
 {	
+    // CI launches a second copy inside the isolated recovery directory. Force
+    // interruption after the real serializer flushes and before atomic replacement.
+    if(commandLine && std::strcmp(commandLine,"--interrupt-recovery-probe")==0){
+        if(!GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0) ||
+            !GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0) ||
+            GetFileAttributesA("session.lock")==INVALID_FILE_ATTRIBUTES ||
+            GetFileAttributesA("pending")==INVALID_FILE_ATTRIBUTES)return 80;
+        Scene probe;
+        SceneSerializer writer;
+        writer.Serialize("Auto-0.Vanaheim",&probe,[]{
+            TerminateProcess(GetCurrentProcess(),81);
+        });
+        return 82;
+    }
 	// Create the engine object & Initialize it
 	ComScope com;
 	if (FAILED(com.result)) return 1;

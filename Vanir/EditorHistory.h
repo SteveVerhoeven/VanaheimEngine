@@ -106,6 +106,7 @@ class EditorHistory final {
     Scene* scene=nullptr;
     Id sequence=0,saved=0,external=0,savedExternal=0;
     bool pending=false;
+    std::unordered_set<Id> isolated;
     double nextScan=0;
     size_t cursor=0;
     std::string hint;
@@ -140,8 +141,32 @@ public:
     void Bind(Scene* next){
         if(!next)return;
         if(!contents.expired() && next->Contents().lock()==contents.lock())return;
+        if(!contents.expired())ClearIsolation();
+        isolated.clear();
         scene=next;contents=scene->Contents();steps.clear();parked.clear();cursor=0;
         hint.clear();message.clear();Commit();MarkSaved();
+    }
+    bool Isolated() const {return !isolated.empty();}
+    void ClearIsolation(){
+        isolated.clear();
+        if(!contents.expired())for(auto* obj:scene->GetObjects())obj->m_filtered=false;
+        for(auto& obj:parked)obj.second->m_filtered=false;
+    }
+    void UpdateIsolation(){
+        if(!Isolated() || contents.expired())return;
+        bool any=false;
+        for(auto* obj:scene->GetObjects()){
+            obj->m_filtered=true;
+            for(auto* node=obj;node;node=node->Parent())if(isolated.count(node->ObjectId())){
+                obj->m_filtered=false;any=true;break;
+            }
+        }
+        if(!any)ClearIsolation();
+    }
+    void ToggleIsolation(const std::vector<GameObject*>& objects){
+        if(Isolated()){ClearIsolation();return;}
+        for(auto* obj:objects)isolated.insert(obj->ObjectId());
+        UpdateIsolation();
     }
     void Label(const char* label){hint=label;}
     bool Can(bool redo) const {return !contents.expired() && (redo?cursor+1<steps.size():cursor>0);}

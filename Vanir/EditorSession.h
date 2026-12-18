@@ -199,6 +199,25 @@ public:
         }
         ImGui::End();
     }
+    bool InterruptWriter() const {
+        if(!Smoke() || !GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0))return true;
+        wchar_t exe[MAX_PATH]{};
+        const auto count=GetModuleFileNameW(nullptr,exe,MAX_PATH);
+        if(!count || count>=MAX_PATH)return false;
+        auto cmd=L"\""+std::wstring(exe)+L"\" --interrupt-recovery-probe";
+        const auto cwd=std::filesystem::absolute(dir);
+        STARTUPINFOW startup{};startup.cb=sizeof(startup);
+        PROCESS_INFORMATION proc{};
+        if(!CreateProcessW(exe,cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,cwd.c_str(),&startup,&proc))return false;
+        CloseHandle(proc.hThread);
+        DWORD code=0;
+        if(WaitForSingleObject(proc.hProcess,10000)==WAIT_OBJECT_0)GetExitCodeProcess(proc.hProcess,&code);
+        else TerminateProcess(proc.hProcess,83);
+        CloseHandle(proc.hProcess);
+        if(code!=81)return false;
+        std::ofstream("smoke-interruption.txt")<<"Writer exit 81 after flush. Verifying previous checkpoint."<<std::endl;
+        return true;
+    }
     bool TestRecovery(){
         // Run only in the packaged WARP probe. Exercise the real writer and reader.
         // Isolate the small recovery fixture from the full GPU round trip later in this run.
@@ -231,7 +250,7 @@ public:
         if(held==INVALID_HANDLE_VALUE)return false;
         const bool blocked=!Snapshot() && Pending()==1;
         CloseHandle(held);settings=false;
-        if(!blocked || !Snapshot() || Pending()!=0)return false;
+        if(!blocked || !Snapshot() || Pending()!=0 || !InterruptWriter())return false;
         // Recreate the document controller with no retained checkpoint state.
         EditorSession reopened;
         reopened.dir=dir;reopened.panel=panel;reopened.probe=Active();

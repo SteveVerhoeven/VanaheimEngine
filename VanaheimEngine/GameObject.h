@@ -37,6 +37,7 @@ class GameObject final
 		Scene* GetParentScene() const { return m_pParentScene; }
 
 		using Id=unsigned long long;
+        static unsigned LiveCount(){return live.load();}
         Id ObjectId() const { return m_id; }
         GameObject* Parent() const { return m_parentLife.expired()?nullptr:m_parent; }
         bool Reparent(GameObject* target,bool preserve=true);
@@ -44,7 +45,11 @@ class GameObject final
         DirectX::XMFLOAT3 editorPivot{};
         bool customPivot=false;
         bool hidden=false,locked=false;
-        bool Hidden() const { return hidden || (Parent() && Parent()->Hidden()); }
+        bool Hidden() const {
+            if(m_filtered)return true;
+            for(auto* obj=this;obj;obj=obj->Parent())if(obj->hidden)return true;
+            return false;
+        }
         void SetRemoveFlag() { m_ToBeRemoved = true; }
 		bool GetToBeRemoved() { return m_ToBeRemoved; }
 
@@ -66,11 +71,13 @@ class GameObject final
         friend class SceneSerializer;
         friend class EditorHistory;
         inline static std::atomic<Id> serial{1};
+        inline static std::atomic<unsigned> live{0};
         Id m_id=serial.fetch_add(1);
         GameObject* m_parent=nullptr;
         std::weak_ptr<int> m_parentLife;
         std::shared_ptr<int> m_lifetime = std::make_shared<int>(0);
 		bool m_ToBeRemoved;
+        bool m_filtered=false;
 
 		Scene* m_pParentScene;
 		std::vector<Component*> m_pComponents;

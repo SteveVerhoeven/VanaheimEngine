@@ -38,7 +38,8 @@ class SceneSerializer final
 		std::string CopyBranch(Scene& scene,GameObject* root);
         GameObject* PasteBranch(Scene& scene,const std::string& data,GameObject* parent=nullptr);
         GameObject* DuplicateBranch(Scene& scene,GameObject* root);
-        bool Serialize(const std::string& filePath, const Scene* pScene);
+        bool Serialize(const std::string& filePath, const Scene* pScene,
+                       void (*beforePublish)()=nullptr);
 		std::function<std::string(const std::string&,bool)> resolveMissing;
         std::unordered_map<std::string,std::string> replacements;
         std::string error;

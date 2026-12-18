@@ -135,8 +135,8 @@ bool MenubarUI::Toolbar()
     ImGui::SameLine(0,16);
     const auto& io=ImGui::GetIO();
     const bool shortcut=io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_P,false);
-    const bool demo=GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0) && ImGui::GetFrameCount()==5;
-    if(ImGui::SmallButton("Commands  Ctrl+P") || shortcut || demo)ImGui::OpenPopup("Command palette");
+    const bool demo=GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0) && (ImGui::GetFrameCount()==4 || ImGui::GetFrameCount()==5);
+    if(ImGui::SmallButton("Commands  Ctrl+P") || shortcut || (demo && ImGui::GetFrameCount()==4))ImGui::OpenPopup("Command palette");
     const auto* screen=ImGui::GetMainViewport();
     ImGui::SetNextWindowPos({screen->Pos.x+screen->Size.x*.5f,screen->Pos.y+screen->Size.y*.19f},ImGuiCond_Appearing,{.5f,0});
     ImGui::SetNextWindowSize({ImGui::GetFontSize()*27,ImGui::GetFontSize()*20});
@@ -161,6 +161,8 @@ bool MenubarUI::Toolbar()
         action("Scene    /    Save as...",[]{EditorSession::Get().Save(true);});
         action("Add    /    Empty object",[&]{scene->AddEmptyGameObject();});
         action("Add    /    Camera",[&]{scene->AddCamera();});
+        if(inspector->History().Isolated())action("Selection    /    Show all",[&]{inspector->History().ClearIsolation();});
+        else if(obj)action("Selection    /    Isolate",[&]{inspector->History().ToggleIsolation(inspector->Selection());});
         if(obj){
             action("Selection    /    Duplicate branch",[&]{
                 if(auto* copy=SceneSerializer{}.DuplicateBranch(*scene,obj))inspector->SetHighlightedGameObject(copy);

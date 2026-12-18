@@ -21,10 +21,12 @@ GameObject::GameObject(const DirectX::XMFLOAT3& position,
 	Check_AddComponent_TransformComponent(position, rotation, scale);
 	Check_AddComponent_RenderComponent();
 	Check_AddComponent_NameComponent(name);
+    ++live;
 }
 GameObject::~GameObject()
 {
 	DELETE_POINTERS(m_pComponents, m_pComponents.size());
+    --live;
 }
 
 bool GameObject::Reparent(GameObject* target,bool preserve)
