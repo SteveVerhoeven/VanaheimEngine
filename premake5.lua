@@ -22,7 +22,7 @@ workspace "VanaheimEngine"
 	
 outputdir = "%{cfg.buildcfg}-%{cfg.system}.%{cfg.architecture}"
 
-if not os.isfile(".deps/reactphysics3d/include/reactphysics3d/reactphysics3d.h") then
+if not os.isfile(".deps/physics-compat/reactphysics3d/utils/DefaultLogger.h") then
     error("Run scripts/Fetch-Physics.ps1 before generating the solution.")
 end
 
@@ -36,10 +36,9 @@ group "Dependencies"
         targetdir ("bin/" .. outputdir .. "/%{prj.name}")
         objdir ("bin-int/" .. outputdir .. "/%{prj.name}")
         files { ".deps/reactphysics3d/src/**.cpp" }
-        includedirs { ".deps/reactphysics3d/include" }
+        includedirs { ".deps/physics-compat", ".deps/reactphysics3d/include" }
         filter "action:vs*"
-            -- The upstream logger uses std::chrono without including the header.
-            buildoptions { "/MP2", "/FIchrono" }
+            buildoptions { "/MP2" }
         filter "configurations:Debug"
             runtime "Debug"
             symbols "on"

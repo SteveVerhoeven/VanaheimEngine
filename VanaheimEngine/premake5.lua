@@ -48,7 +48,7 @@ project "VanaheimEngine"
 
 	filter {}
 	includedirs { "%{IncludeDir.IMGUI}", "%{IncludeDir.yaml_cpp}" }
-	includedirs { "../.deps/reactphysics3d/include" }
+	includedirs { "../.deps/physics-compat", "../.deps/reactphysics3d/include" }
 	links { "IMGUI", "yaml-cpp", "ReactPhysics3D" }
 	graphicsDependencies()
 	filter "action:vs*"
