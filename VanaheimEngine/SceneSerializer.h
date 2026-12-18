@@ -39,6 +39,9 @@ class SceneSerializer final
 		std::string CopyBranch(Scene& scene,GameObject* root);
         GameObject* PasteBranch(Scene& scene,const std::string& data,GameObject* parent=nullptr);
         GameObject* DuplicateBranch(Scene& scene,GameObject* root);
+        // A runtime snapshot uses the same validated format without publishing files.
+        std::string Snapshot(const Scene& source);
+        bool RestoreSnapshot(const std::string& data,Scene& target);
         bool Serialize(const std::string& filePath, const Scene* pScene,
                        void (*beforePublish)()=nullptr);
 		std::function<std::string(const std::string&,bool)> resolveMissing;
@@ -50,6 +53,8 @@ class SceneSerializer final
 	protected:
 	private:
         AssetLinks::Index assets;
+        bool Write(YAML::Emitter& out,const Scene* pScene);
+        bool Read(std::istream& stream,Scene* pScene,Subject* observerSource);
 		// --------------------
 		// Serializing
 		// --------------------

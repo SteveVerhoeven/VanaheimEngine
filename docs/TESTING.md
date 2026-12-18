@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.7.9 DX11 editor)
+# VanaheimEngine Windows test instructions (v0.8.0 DX11 editor)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,16 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 12 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## v0.8.0 — Play in Editor
+
+1. Select a mesh, add Spin and set its speed. Leave the change unsaved. Click **Play** or press **F5**. The runtime starts from the current editor view. Startup takes a snapshot in memory and can pause briefly for large scenes.
+2. Hover over the game image. Use **WASD** to fly and **Q/E** to turn. Pick a mesh or choose an object in the runtime inspector. Drag its position or change Spin. The session log shows the current tick at each action.
+3. **Space** pauses or resumes. **F10** while paused advances a single 1/60 second tick. Check that the tick count, Spin and water animation otherwise stay still. **Esc** stops play. Verify the original transform, selection, viewport camera, unsaved marker and Undo/Redo.
+4. Close the window while playing with unsaved edits. Play ends before the save prompt. Cancel returns to the authored scene. The runtime has no file commands. Editing, imports and autosaving resume after Stop.
+5. Check smoke-play.txt for ten small sessions, rejected startup, close cleanup, input, edit history and a full-scene render on frame 8. Compare smoke-play.bmp with the restored scene. Live-object counts do not measure graphics-driver allocations. Repeat on a physical GPU with the debug allocator.
+
+Play uses scene format 3, including its 128 MiB limit. It needs memory for a second scene and separate mesh resources in the x86 process. A missing asset or invalid snapshot cancels startup. This version supports the Spin behaviour and camera controls. Physics is scheduled for a later version.
 
 ## Vanir v0.7.9
 

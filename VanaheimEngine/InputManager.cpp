@@ -32,9 +32,10 @@ MSG InputManager::ProcessInput(const float /*elapsedSec*/)
 	MSG msg{};
 	ZeroMemory(&msg, sizeof(msg));
 
-	if (!ProcessWindowsEvents(msg) || 
-		!ProcessGameInput(msg) ||
-		!ProcessUIEvents() ||
+    // Continue pumping Win32 and ImGui while play owns keyboard and mouse input.
+    const bool playing=Locator::GetSceneManagerService()->Playing();
+    if (!ProcessWindowsEvents(msg) ||
+        (!playing && (!ProcessGameInput(msg) || !ProcessUIEvents())) ||
 		m_QuitGame || 
 		msg.message == WM_QUIT)
 	{
@@ -59,7 +60,7 @@ bool InputManager::ProcessWindowsEvents(MSG& msg)
 		if (msg.message == WM_QUIT)
 			return false;
 
-		ProcessMouseEvents(msg);
+        if(!Locator::GetSceneManagerService()->Playing())ProcessMouseEvents(msg);
 	}
 
 	return true;

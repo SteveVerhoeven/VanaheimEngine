@@ -224,6 +224,8 @@ void SceneRenderer::Render(const std::vector<GameObject*>& objects, const Lighti
             {
                 static const bool smoke=GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)!=0;
                 float seconds=smoke?0.f:static_cast<float>(GetTickCount64()%3600000ULL)*.001f;
+                auto* scenes=Locator::GetSceneManagerService();
+                if(scenes->Playing())seconds=scenes->PlayTime();
                 material->GetEffect()->GetVariableByName("gWaveTime")->AsScalar()->SetFloat(seconds);
             }
             auto* graphics=Locator::GetGraphicsService();

@@ -4,6 +4,7 @@
 #include "EditorSession.h"
 #include "AssetShelf.h"
 #include "Landscape.h"
+#include "PlayControls.h"
 
 #include <SceneManager.h>
 #include <GeneratorManager.h>
@@ -43,6 +44,8 @@ Vanir::Vanir(const std::string& name)
 {}
 Vanir::~Vanir()
 {
+    if(m_pWindow)m_pWindow->confirmClose={};
+    StopPlay();
     ShutdownImGui();
     DELETE_POINTERS(m_pUIs, m_pUIs.size());
 }
@@ -117,8 +120,46 @@ void Vanir::PostInitialize()
     pInputManager->AddBaseKeyComboToMap({ KeyboardButton::L_CTRL, KeyboardButton::O }, "", pOpenSceneCommand);
 }
 
+void Vanir::StopPlay()
+{
+    m_startPlay=m_stopPlay=false;
+    if(!m_play)return;
+    m_play.reset();
+    m_focusViewport=true;
+}
+
+bool Vanir::CloseDocument(const std::function<bool()>& confirm)
+{
+    StopPlay();
+    return confirm();
+}
+
 void Vanir::Update()
 {
+    if(m_stopPlay)StopPlay();
+    if(m_startPlay && !m_play){
+        m_startPlay=false;
+        try{
+            auto* source=Locator::GetSceneManagerService()->GetActiveGameScene();
+            if(!source || !source->GetSceneCamera())throw std::runtime_error("No active scene camera.");
+            auto* inspector=GetUI<InspectorUI>();
+            inspector->History().Bind(source);
+            inspector->History().Commit();
+            const auto snapshot=SceneSerializer{}.Snapshot(*source);
+            m_play=PlaySession::Start(snapshot,*source->GetSceneCamera());
+            if(auto* obj=inspector->GetHighlightedCameraGameobject())m_play->selected=obj->ObjectId();
+            return;
+        }catch(const std::exception& ex){
+            StopPlay();
+            if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
+                std::ofstream("smoke-errors.txt",std::ios::app)<<"Play startup: "<<ex.what()<<std::endl;
+            else MessageBoxA(m_pWindow->GetWindowHandle(),ex.what(),"Could not start Play",MB_ICONERROR|MB_OK);
+        }
+    }
+    if(m_play){
+        m_play->Advance(Locator::GetTimerService()->GetElapsedTime());
+        return;
+    }
     Landscape::Tick(*Locator::GetSceneManagerService()->GetActiveGameScene());
     Shelf::Tick(*Locator::GetSceneManagerService()->GetActiveGameScene());
     const size_t windowAmount{ m_pUIs.size() };
@@ -127,6 +168,7 @@ void Vanir::Update()
 }
 void Vanir::FixedUpdate()
 {
+    if(m_play)return;
     const size_t windowAmount{ m_pUIs.size() };
     for (size_t i{}; i < windowAmount; ++i)
         m_pUIs[i]->FixedUpdate();
@@ -137,13 +179,16 @@ void Vanir::Prerender()
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
+    if(m_play)return;
 
     auto* inspector=GetUI<InspectorUI>();
     auto& history=inspector->History();
     auto activeScene=[](){return Locator::GetSceneManagerService()->GetActiveGameScene();};
     history.Bind(activeScene());
     EditorSession::Get().Start(inspector);
-    if(!m_pWindow->confirmClose)m_pWindow->confirmClose=[](){return EditorSession::Get().Confirm(true);};
+    if(!m_pWindow->confirmClose)m_pWindow->confirmClose=[this](){
+        return CloseDocument([](){return EditorSession::Get().Confirm(true);});
+    };
     OpenDockSpace();
     history.Bind(activeScene());
     if(!ImGui::GetIO().WantTextInput && !ImGui::IsMouseDown(0)){
@@ -331,8 +376,114 @@ namespace
     }
 }
 
+namespace {
+    std::string ReadPlayFixture(){
+        std::ifstream input("smoke-roundtrip.Vanaheim",std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(input),std::istreambuf_iterator<char>());
+    }
+}
+
+void Vanir::TestPlay()
+try
+{
+    auto check=[](bool pass,const char* why){if(!pass)throw std::runtime_error(why);};
+    auto* scenes=Locator::GetSceneManagerService();
+    auto* source=scenes->GetActiveGameScene();
+    auto* eye=source->GetSceneCamera();
+    auto* camera=Locator::GetSceneCameraService();
+    auto* original=Locator::GetResourceManagerService();
+    auto* inspector=GetUI<InspectorUI>();
+    auto* barrier=source->GetObjectByName("Barrier 1");
+    check(barrier && camera,"Missing editor fixture");
+    inspector->SetHighlightedGameObject(barrier);
+    const auto selection=inspector->Selection();
+    const auto position=eye->GetComponent<TransformComponent>()->GetPosition();
+    const auto saved=ReadPlayFixture();
+    check(!saved.empty() && !selection.empty(),"Missing scene or selection");
+    Scene sample;
+    auto* rotor=new GameObject("Test rotor");
+    sample.AddGameObject(rotor);
+    EditorHistory edits;
+    edits.Bind(&sample);
+    check(Components::spin.Add(*rotor),"Add behaviour");
+    edits.Commit();
+    const auto revision=edits.RevisionId();
+    const auto bytes=SceneSerializer{}.Snapshot(sample);
+    const auto before=GameObject::LiveCount();
+    auto restored=[&](){
+        return !scenes->Playing() && scenes->GetActiveGameScene()==source &&
+            camera==Locator::GetSceneCameraService() && original==Locator::GetResourceManagerService() &&
+            GameObject::LiveCount()==before;
+    };
+    bool rejected=false;
+    try{m_play=PlaySession::Start("Scene: Broken\nGameObjects: [{}]",*eye);}
+    catch(const std::exception&){rejected=true;}
+    check(rejected && restored(),"Failed startup leaked runtime state");
+    for(int i=0;i<10;++i){
+        m_play=PlaySession::Start(bytes,*eye);
+        auto& world=m_play->World();
+        auto* clone=world.GetObjectByName("Test rotor");
+        check(clone && clone!=rotor && world.GetSceneCamera()!=eye &&
+            Locator::GetResourceManagerService()!=original && scenes->Playing(),"Shared runtime state");
+        const auto life=clone->Lifetime();
+        auto* transform=clone->GetComponent<TransformComponent>();
+        auto yaw=[&](){return transform->GetLocalRotationRadians().y;};
+        auto* view=world.GetSceneCamera()->GetComponent<TransformComponent>();
+        const float initial=view->GetLocalRotationRadians().y;
+        m_play->Advance(1.f/60.f);
+        const float first=yaw();
+        check(m_play->Ticks()==1 && first>0,"Runtime tick");
+        m_play->Pause(true);
+        m_play->input.turn=1;
+        m_play->Advance(1.f);
+        check(yaw()==first && m_play->Ticks()==1 && view->GetLocalRotationRadians().y==initial,"Pause advanced");
+        m_play->Step();
+        m_play->Advance(1.f);
+        check(m_play->Paused() && m_play->Ticks()==2 && std::abs(yaw()-2*first)<.00001f &&
+            std::abs(scenes->PlayTime()-2.f/60.f)<.00001f,"Step duration");
+        m_play->Pause(false);
+        m_play->input.turn=1;
+        m_play->Advance(1.f/60.f);
+        check(m_play->Ticks()==3 && view->GetLocalRotationRadians().y!=initial,"Resume input");
+        m_play->Inspect(clone);
+        transform->Translate(10,20,30);
+        clone->GetComponent<SpinComponent>()->enabled=false;
+        if(i==9)check(CloseDocument(restored),"Close did not release play before document prompt");
+        else StopPlay();
+        check(life.expired() && restored() && inspector->Selection()==selection,"Selection or lifetime changed");
+    }
+    const auto after=eye->GetComponent<TransformComponent>()->GetPosition();
+    check(position.x==after.x && position.y==after.y && position.z==after.z &&
+        SceneSerializer{}.Snapshot(sample)==bytes && saved==ReadPlayFixture(),"Source or camera changed");
+    check(edits.Dirty() && edits.Can(false) && edits.RevisionId()==revision,"Lost edit history");
+    edits.Restore(false);
+    check(!rotor->GetComponent<SpinComponent>() && !edits.Dirty(),"Undo after play");
+    edits.Restore(true);
+    check(rotor->GetComponent<SpinComponent>() && edits.Dirty(),"Redo after play");
+    std::ofstream("smoke-play.txt")<<"Cycles=10 liveBefore="<<before<<" liveAfter="<<GameObject::LiveCount()
+        <<"\nFailed load, close cleanup, pause, single step, resume input, runtime edits: pass"
+        <<"\nScene bytes, selection, camera, dirty state, undo and redo: pass"<<std::endl;
+}
+catch(const std::exception& ex){
+    StopPlay();
+    std::ofstream("smoke-errors.txt",std::ios::app)<<"Play test: "<<ex.what()<<std::endl;
+}
+
 void Vanir::Render()
 {
+    if(m_play){
+        m_stopPlay=DrawPlayControls(*m_play);
+        if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)){
+            const auto* obj=m_play->World().GetObjectByName("Barrier 1");
+            const bool valid=ImGui::GetFrameCount()==8 && obj &&
+                obj->GetComponent<RenderComponent>()->GetCanRenderComponent() &&
+                m_play->World().GetShadowDraws()>0 && SUCCEEDED(Locator::GetGraphicsService()->CapturePlay());
+            std::ofstream(valid?"smoke-play.txt":"smoke-errors.txt",std::ios::app)
+                <<"Play viewport, unsaved mesh flag, shadows and readback: "<<valid<<std::endl;
+            m_stopPlay=true;
+        }
+        return;
+    }
     if (ImGui::GetFrameCount()==2 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
     {
         const bool preferences=EditorSession::Get().TestViewportPreferences();
@@ -439,6 +590,25 @@ void Vanir::Render()
     }
     if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
     {
+        static std::string sourceBefore;
+        static unsigned liveBeforePlay=0;
+        if(ImGui::GetFrameCount()==7){
+            TestPlay();
+            sourceBefore=ReadPlayFixture();
+            liveBeforePlay=GameObject::LiveCount();
+            RequestPlay();
+        }
+        if(ImGui::GetFrameCount()==9){
+            auto* doc=Locator::GetSceneManagerService()->GetActiveGameScene();
+            const auto selected=GetUI<InspectorUI>()->GetHighlightedCameraGameobject();
+            const bool valid=selected && selected==doc->GetObjectByName("Barrier 1") &&
+                !sourceBefore.empty() && sourceBefore==ReadPlayFixture() &&
+                GameObject::LiveCount()==liveBeforePlay && GetFileAttributesA("smoke-play.bmp")!=INVALID_FILE_ATTRIBUTES;
+            std::ofstream(valid?"smoke-play.txt":"smoke-errors.txt",std::ios::app)
+                <<"Full scene after Stop, selection, identical source, liveBefore="<<liveBeforePlay
+                <<" liveAfter="<<GameObject::LiveCount()<<" pass="<<valid<<std::endl;
+            sourceBefore.clear();
+        }
         if(ImGui::GetFrameCount()==6 && FAILED(Locator::GetGraphicsService()->CaptureWire()))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"Wireframe capture failed"<<std::endl;
         if(ImGui::GetFrameCount()==10)
@@ -557,19 +727,21 @@ void Vanir::Render()
     ImGui::End();
     if (m_focusViewport && ImGui::FindWindowByName("Viewport"))
     {
-        ImGui::SetWindowFocus("ContentBrowser");
-        ImGui::SetWindowFocus("Inspector");
+        if(ImGui::FindWindowByName("ContentBrowser"))ImGui::SetWindowFocus("ContentBrowser");
+        if(ImGui::FindWindowByName("Inspector"))ImGui::SetWindowFocus("Inspector");
         ImGui::SetWindowFocus("Viewport");
         m_focusViewport = false;
     }
 }
 void Vanir::Postrender()
 {
-    auto& history=GetUI<InspectorUI>()->History();
-    history.Bind(Locator::GetSceneManagerService()->GetActiveGameScene());
-    history.Observe();
-    EditorSession::Get().Tick();
-    CloseDockSpace();
+    if(!m_play){
+        auto& history=GetUI<InspectorUI>()->History();
+        history.Bind(Locator::GetSceneManagerService()->GetActiveGameScene());
+        history.Observe();
+        EditorSession::Get().Tick();
+        CloseDockSpace();
+    }
 
     ImGui::Render();
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());

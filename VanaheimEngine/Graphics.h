@@ -148,6 +148,7 @@ class Graphics final : public FrameBackend
         GameObject* Pick(float u,float v);
         HRESULT CaptureWire() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-wire.bmp"); }
         HRESULT CaptureNormals() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-normals.bmp"); }
+        HRESULT CapturePlay() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-play.bmp"); }
         HRESULT CaptureSelection() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-selection.bmp"); }
 		void SetCameraRenderTarget() override;
 

@@ -1,5 +1,8 @@
 #pragma once
 #include <Application.h>
+#include <memory>
+#include <functional>
+class PlaySession;
 
 // Editor for VanaheimEngine
 class Vanir final : public Application
@@ -16,7 +19,8 @@ class Vanir final : public Application
 		void Initialize() override;
 		void PostInitialize() override;
 		
-		void Update() override;
+		void RequestPlay(){m_startPlay=true;}
+        void Update() override;
 		void FixedUpdate() override;
 
 		void Prerender() override;
@@ -34,7 +38,12 @@ class Vanir final : public Application
 	protected:
 
 	private:
-		bool m_focusViewport = false;
+		std::unique_ptr<PlaySession> m_play;
+        bool m_startPlay=false,m_stopPlay=false;
+        void StopPlay();
+        bool CloseDocument(const std::function<bool()>& confirm);
+        void TestPlay();
+        bool m_focusViewport = false;
         bool m_EngineFullScreen;
 		TitlebarUI* m_pTitlebarUI;
 		MenubarUI* m_pMenubarUI;

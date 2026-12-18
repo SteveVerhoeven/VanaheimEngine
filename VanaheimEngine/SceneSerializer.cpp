@@ -344,12 +344,9 @@ namespace
     }
 }
 
-bool SceneSerializer::Serialize(const std::string& filePath, const Scene* pScene,void (*beforePublish)())
-try
+bool SceneSerializer::Write(YAML::Emitter& out,const Scene* pScene)
 {
-    if (!pScene || filePath.empty()) return false;
     assets.Load();
-    YAML::Emitter out;
     out.SetFloatPrecision(9);
     out << YAML::BeginMap << YAML::Key << "Scene" << YAML::Value << pScene->m_Name;
     out << YAML::Key << "Format" << YAML::Value << 3;
@@ -362,7 +359,21 @@ try
         SerializeGameObject(out, object);
     }
     out << YAML::EndSeq << YAML::EndMap;
-    if (!out.good() || out.size()>128u*1024u*1024u) return false;
+    return out.good() && out.size()<=128u*1024u*1024u;
+}
+
+std::string SceneSerializer::Snapshot(const Scene& source)
+{
+    YAML::Emitter out;
+    if(!Write(out,&source))throw std::runtime_error("Scene snapshot failed or exceeds 128 MiB.");
+    return std::string(out.c_str(),out.size());
+}
+
+bool SceneSerializer::Serialize(const std::string& filePath, const Scene* pScene,void (*beforePublish)())
+try
+{
+    YAML::Emitter out;
+    if (!pScene || filePath.empty() || !Write(out,pScene)) return false;
     const auto temp=filePath+".tmp-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64());
     HANDLE handle=CreateFileA(temp.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
     if (handle==INVALID_HANDLE_VALUE) return false;
@@ -474,12 +485,30 @@ bool SceneSerializer::Deserialize(const std::string& filePath, Scene* pScene, Su
 try
 {
     replacements.clear();
-    assets.Load();
     error="Scene validation failed. Check file size, version and object links.";
     if (!pScene) return false;
     std::ifstream stream(filePath,std::ios::binary | std::ios::ate);
     if (!stream || stream.tellg() <= 0 || stream.tellg() > 128*1024*1024) return false;
     stream.seekg(0);
+    return Read(stream,pScene,observerSource);
+}
+catch (const std::exception& ex) {error=ex.what();return false;}
+
+bool SceneSerializer::RestoreSnapshot(const std::string& bytes,Scene& target)
+try
+{
+    replacements.clear();
+    error="Runtime snapshot failed validation.";
+    if(bytes.empty() || bytes.size()>128u*1024u*1024u)return false;
+    std::istringstream input(bytes);
+    return Read(input,&target,nullptr);
+}
+catch (const std::exception& ex) {error=ex.what();return false;}
+
+bool SceneSerializer::Read(std::istream& stream,Scene* pScene,Subject* observerSource)
+try
+{
+    assets.Load();
     const auto data=YAML::Load(stream);
     if (!data["Scene"] || !data["GameObjects"].IsSequence()) return false;
     if(data["GameObjects"].size()>100000)return false;

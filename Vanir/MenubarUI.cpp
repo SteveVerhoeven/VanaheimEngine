@@ -103,6 +103,10 @@ bool MenubarUI::Toolbar()
     ImGui::SameLine();
     if(ImGui::SmallButton(inspector->History().Dirty()?"Save *":"Save"))m_pSaveSceneCommand->Execute();
     ImGui::SameLine(0,16);
+    if(ImGui::SmallButton("Play  F5") || (!ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
+       !ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId|ImGuiPopupFlags_AnyPopupLevel) &&
+       ImGui::IsKeyPressed(ImGuiKey_F5,false)))Locator::GetEditorService()->RequestPlay();
+    ImGui::SameLine(0,16);
     if(ImGui::SmallButton("+ Add"))ImGui::OpenPopup("Place");
     if(ImGui::BeginPopup("Place")){
         if(ImGui::MenuItem("Empty object"))scene->AddEmptyGameObject();
@@ -156,6 +160,7 @@ bool MenubarUI::Toolbar()
             }
             first=false;
         };
+        action("Scene    /    Play    F5",[]{Locator::GetEditorService()->RequestPlay();});
         action("Edit    /    History",[&]{inspector->History().show=true;});
         action("Editor    /    Recovery and preferences",[]{EditorSession::Get().settings=true;});
         action("Scene    /    Save as...",[]{EditorSession::Get().Save(true);});

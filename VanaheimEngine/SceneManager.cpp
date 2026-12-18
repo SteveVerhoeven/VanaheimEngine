@@ -47,6 +47,7 @@ void SceneManager::PostInitialize()
 }
 void SceneManager::Update(const float elapsedSec)
 {
+    if(Playing())return;
 	for (Scene* pScene : m_pMenuScenes)
 		pScene->Update(elapsedSec);
 
@@ -55,6 +56,7 @@ void SceneManager::Update(const float elapsedSec)
 }
 void SceneManager::FixedUpdate(const float timeEachUpdate)
 {
+    if(Playing())return;
 	for (Scene* pScene : m_pMenuScenes)
 		pScene->FixedUpdate(timeEachUpdate);
 
@@ -63,6 +65,7 @@ void SceneManager::FixedUpdate(const float timeEachUpdate)
 }
 void SceneManager::LateUpdate()
 {
+    if(Playing())return;
 	for (Scene* pScene : m_pMenuScenes)
 		pScene->LateUpdate();
 
@@ -74,6 +77,18 @@ bool SceneManager::Render(Application& vEditor, FrameBackend& backend)
 	backend.ClearBackbuffer();
 	vEditor.Prerender();
 	
+    if(Playing()){
+        backend.SetGameRenderTarget();
+        Locator::GetResourceManagerService()->ResetInstancedMeshes();
+        m_playScene->PrepareRender();
+        m_playScene->Render();
+        const bool ok=backend.ResolveGame(m_playScene->GetLighting());
+        backend.SetMainRenderTarget();
+        vEditor.Render();
+        vEditor.Postrender();
+        backend.PresentBackbuffer();
+        return ok;
+    }
 	SetSceneCameraAsMain();
 	backend.SetGameRenderTarget();		// Set the render target for the viewport in the UI
 	// Shadow depth is camera-independent; generate once, then reuse for both views.

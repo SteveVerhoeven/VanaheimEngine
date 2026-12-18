@@ -20,7 +20,14 @@ class SceneManager final
 		void LateUpdate();
 		bool Render(Application& vEditor, FrameBackend& backend);
 
-		void AddGameScene(Scene* pScene) { m_pGameScenes.push_back(pScene); }
+		// The editor owns the temporary scene. Document operations always
+        // address the original scene through GetActiveGameScene().
+        bool Playing()const{return m_playScene!=nullptr;}
+        void SetPlayScene(Scene* scene){m_playScene=scene;m_playTime=0;}
+        void SetPlayTime(float seconds){m_playTime=seconds;}
+        float PlayTime()const{return m_playTime;}
+
+        void AddGameScene(Scene* pScene) { m_pGameScenes.push_back(pScene); }
 		void AddMenuScene(Scene* pScene) { m_pMenuScenes.push_back(pScene); }
 		void SetActiveGameSceneIndex(const int activeSceneIdx) { m_ActiveGameSceneIndex = activeSceneIdx; }
 		void SetActiveMenuSceneIndex(const int activeSceneIdx) { m_ActiveGameSceneIndex = activeSceneIdx; }
@@ -49,7 +56,9 @@ class SceneManager final
 		void ActivateNewScene(Scene* pToActivateScene);
 
 	private:
-		bool m_MenuActive;
+		Scene* m_playScene=nullptr;
+        float m_playTime=0;
+        bool m_MenuActive;
 		bool m_GameActive;
 		int m_ActiveGameSceneIndex;
 		int m_ActiveMenuSceneIndex;

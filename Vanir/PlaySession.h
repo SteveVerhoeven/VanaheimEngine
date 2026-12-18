@@ -1,0 +1,133 @@
+#pragma once
+#include "Scene.h"
+#include "SceneSerializer.h"
+#include "SpinComponent.h"
+#include "Graphics.h"
+#include <algorithm>
+#include <cmath>
+#include <deque>
+#include <memory>
+
+// One session owns the runtime scene, camera and the resources those objects use.
+// Keep the document bound to its history, selection and navigation camera.
+class PlaySession final {
+    ResourceManager resources; // Destroyed last.
+    GameObject camera{"Play camera"};
+    Scene world;
+    ResourceManager* originalResources=Locator::GetResourceManagerService();
+    CameraComponent* originalCamera=Locator::GetSceneCameraService();
+    SceneManager* scenes=Locator::GetSceneManagerService();
+    Graphics* graphics=Locator::GetGraphicsService();
+    bool originalGameView=graphics->gameView;
+    int originalView=graphics->editorView;
+    bool bound=false,paused=false;
+    double remainder=0;
+    unsigned long long ticks=0;
+    static constexpr double interval=1.0/60.0;
+    void Log(const char* label){
+        if(events.size()==32)events.pop_front();
+        events.emplace_back(std::to_string(ticks)+"   "+label);
+    }
+    void Tick(){
+        constexpr float step=static_cast<float>(interval);
+        auto* eye=camera.GetComponent<TransformComponent>();
+        if(input.turn){
+            auto rotation=eye->GetLocalRotationRadians();
+            rotation.y=std::remainder(rotation.y+input.turn*step*1.6f,DirectX::XM_2PI);
+            eye->SetLocalRotation(rotation);
+        }
+        if(input.forward || input.side){
+            const auto forward=eye->GetForward(),right=eye->GetRight();
+            const auto speed=step*9.f/(std::max)(1.f,std::hypot(input.forward,input.side));
+            auto pos=eye->GetPosition();
+            pos.x+=(forward.x*input.forward+right.x*input.side)*speed;
+            pos.y+=(forward.y*input.forward+right.y*input.side)*speed;
+            pos.z+=(forward.z*input.forward+right.z*input.side)*speed;
+            eye->Translate(pos);
+        }
+        for(auto* obj:world.GetObjects())if(!obj->GetToBeRemoved())obj->RuntimeUpdate(step);
+        world.Update(step);
+        world.FixedUpdate(step);
+        world.LateUpdate();
+        ++ticks;
+        scenes->SetPlayTime(static_cast<float>(ticks*interval));
+    }
+    PlaySession()=default;
+    void Attach(const std::string& bytes,GameObject& editorCamera){
+        auto* source=editorCamera.GetComponent<CameraComponent>();
+        if(!source || scenes->Playing())throw std::runtime_error("Play needs an available editor camera.");
+        auto* lens=new CameraComponent();
+        camera.AddComponent(lens);
+        camera.SetParentScene(&world);
+        world.SetSceneCamera(&camera);
+        auto* src=editorCamera.GetComponent<TransformComponent>();
+        auto* eye=camera.GetComponent<TransformComponent>();
+        eye->SetLocalPosition(src->GetPosition());
+        eye->SetLocalRotation(src->GetLocalRotationRadians());
+        lens->SetNear(source->GetNear());
+        lens->SetFar(source->GetFar());
+        lens->SetFOV(source->GetFOV_Radians());
+        lens->SetOrthoHeight(source->OrthoHeight());
+        camera.Initialize();
+        camera.PostInitialize();
+        camera.FixedUpdate(0);
+        // From here on, every exception unwinds through the same destructor as Stop.
+        bound=true;
+        Locator::ProvideResourceService(&resources);
+        Locator::ProvideRenderCameraService(lens);
+        SceneSerializer reader;
+        if(!reader.RestoreSnapshot(bytes,world))throw std::runtime_error(reader.error);
+        world.ActivateScene();
+        scenes->SetPlayScene(&world);
+        graphics->gameView=true;
+        graphics->editorView=0;
+        Log("Play started");
+    }
+public:
+    struct Controls {float forward=0,side=0,turn=0;} input;
+    std::deque<std::string> events;
+    GameObject::Id selected=0;
+    PlaySession(const PlaySession&)=delete;
+    PlaySession& operator=(const PlaySession&)=delete;
+    static std::unique_ptr<PlaySession> Start(const std::string& bytes,GameObject& editorCamera){
+        std::unique_ptr<PlaySession> session(new PlaySession());
+        session->Attach(bytes,editorCamera);
+        return session;
+    }
+    ~PlaySession(){
+        if(!bound)return;
+        scenes->SetPlayScene(nullptr);
+        Locator::ProvideRenderCameraService(originalCamera);
+        Locator::ProvideResourceService(originalResources);
+        graphics->editorView=originalView;
+        graphics->gameView=originalGameView;
+    }
+    Scene& World(){return world;}
+    bool Paused()const{return paused;}
+    unsigned long long Ticks()const{return ticks;}
+    void Pause(bool value){
+        paused=value;
+        remainder=0;
+        input={};
+        Log(value?"Paused":"Resumed");
+    }
+    void Step(){
+        if(!paused)return;
+        input={};
+        Tick();
+        Log("Single step");
+    }
+    void Advance(float seconds){
+        if(paused || !std::isfinite(seconds) || seconds<=0)return;
+        // Bound catch-up after a breakpoint, window drag or expensive first frame.
+        remainder+=(std::min)(static_cast<double>(seconds),8*interval);
+        while(remainder>=interval){
+            Tick();
+            remainder-=interval;
+        }
+    }
+    void Inspect(GameObject* obj){
+        selected=obj?obj->ObjectId():0;
+        if(obj)Log("Inspecting runtime object");
+    }
+};
