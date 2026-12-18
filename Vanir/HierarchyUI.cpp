@@ -2,6 +2,7 @@
 #include "HierarchyUI.h"
 #include "EditorHistory.h"
 #include "PhysicsFixture.h"
+#include "InteractionBay.h"
 #include "Scene.h"
 #include "Vanir.h"
 #include "Glyph.h"
@@ -80,6 +81,7 @@ void HierarchyUI::Draw()
         ImGui::EndPopup();
     }
     const bool searching=filter.IsActive() || kind!=0;
+    static std::string status;
     if(ImGui::BeginPopup("Create")){
         if(ImGui::MenuItem("Empty object")) m_pScene->AddEmptyGameObject();
         if(ImGui::MenuItem("Camera")) m_pScene->AddCamera();
@@ -87,6 +89,18 @@ void HierarchyUI::Draw()
             const auto* part=Components::controller.Find(*obj);
             return part && part->enabled && !obj->GetToBeRemoved();
         });
+        if(ImGui::MenuItem("Interaction bay",nullptr,false,!hasPlayer)){
+            const auto origin=m_pScene->GetSceneCamera()->GetComponent<TransformComponent>()->GetPosition();
+            auto& history=m_pInspectorUI->History();
+            history.Commit();
+            try{
+                auto* start=AddInteractionBay(*m_pScene,{origin.x,origin.y-1.6f,origin.z});
+                m_pInspectorUI->SetHighlightedGameObject(start);
+                history.Label("Create interaction bay");
+                history.Commit();
+                status.clear();
+            }catch(const std::exception& ex){status=ex.what();}
+        }
         if(ImGui::MenuItem("Player movement course",nullptr,false,!hasPlayer)){
             const auto origin=m_pScene->GetSceneCamera()->GetComponent<TransformComponent>()->GetPosition();
             auto& history=m_pInspectorUI->History();
@@ -110,7 +124,6 @@ void HierarchyUI::Draw()
         if(ImGui::MenuItem("Collapse all"))expand=-1;
         ImGui::EndPopup();
     }
-    static std::string status;
     auto receive=[&](GameObject* target){
         if(!ImGui::BeginDragDropTarget()) return;
         if(auto* data=ImGui::AcceptDragDropPayload("VANIR_OBJECT")){

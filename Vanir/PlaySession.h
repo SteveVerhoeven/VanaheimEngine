@@ -53,9 +53,18 @@ class PlaySession final {
         input.jump=input.reset=false;
         input.lookX=input.lookY=0;
         FollowPlayer();
+        physics->Interact(world,camera,input.interact);
+        input.interact=false;
         world.FixedUpdate(step);
         world.LateUpdate();
         ++ticks;
+        const auto& feedback=physics->Actions().Feedback();
+        if(!feedback.empty()){
+            notice=feedback;
+            noticeUntil=ticks+120;
+            Log(notice.c_str());
+        }
+        if(selected && physics->Actions().Active(selected) && !physics->Simulation().GetSettings(selected))selected=0;
         for(const auto& event:physics->Simulation().Events()){
             if(event.phase==Physics::Phase::Stay)continue;
             const auto label=std::string(event.trigger?"Trigger ":"Contact ")+
@@ -103,6 +112,8 @@ class PlaySession final {
     }
 public:
     Physics::Command input;
+    std::string notice;
+    unsigned long long noticeUntil=0;
     void FollowPlayer(){
         if(const auto* player=physics->Player()){
             const auto pos=physics->Simulation().GetPose(player->Body()).position;

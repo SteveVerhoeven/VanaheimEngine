@@ -1,5 +1,6 @@
 #pragma once
 #include "CharacterMotor.h"
+#include "Interactions.h"
 class Scene;
 class GameObject;
 
@@ -13,12 +14,15 @@ class ScenePhysics final {
     };
     std::vector<Link> links;
     Physics::World simulation;
+    Gameplay::Interactions interactions;
     std::optional<Physics::CharacterMotor> player;
 public:
     explicit ScenePhysics(Scene& scene);
     static bool Describe(GameObject& obj,Physics::Settings& settings,Physics::Pose& pose);
     void Step(const Physics::Command& command={});
     const Physics::CharacterMotor* Player() const {return player?&*player:nullptr;}
+    void Interact(Scene& scene,GameObject& camera,bool use);
+    const Gameplay::Interactions& Actions() const {return interactions;}
     void SyncEdits(GameObject* moved=nullptr);
     Physics::World& Simulation(){return simulation;}
     bool MissingStaticSupport() const;

@@ -43,6 +43,7 @@ public:
     Vec3 Velocity(Id id) const;
     bool SetVelocity(Id id,Vec3 velocity);
     bool Teleport(Id id,const Pose& pose);
+    bool CanLift(Id id,float deltaY) const;
     void Step();
     // Event values belong to the last completed tick and never hold solver pointers.
     const std::vector<Event>& Events() const;

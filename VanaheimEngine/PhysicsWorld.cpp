@@ -182,6 +182,24 @@ bool World::Teleport(Id id,const Pose& pose){
     }
     return true;
 }
+bool World::CanLift(Id id,float deltaY) const {
+    const auto* s=GetSettings(id);
+    if(!s || s->movable || s->trigger || !std::isfinite(deltaY))return false;
+    auto destination=GetPose(id);
+    destination.position.y+=deltaY;
+    if(!Valid(destination))return false;
+    const auto bounds=impl->entries.at(id).body->getAABB();
+    auto low=bounds.getMin(),high=bounds.getMax();
+    if(deltaY<0)low.y+=deltaY;else high.y+=deltaY;
+    const rp::AABB path(low,high);
+    for(const auto& item:impl->entries){
+        const auto& b=item.second;
+        if(!b.settings.movable || b.settings.trigger || !(b.settings.mask&s->category) ||
+           !(b.settings.category&s->mask))continue;
+        if(path.testCollision(b.body->getAABB()))return false;
+    }
+    return true;
+}
 void World::Step(){
     impl->events.clear();
     impl->world->update(static_cast<float>(Interval));

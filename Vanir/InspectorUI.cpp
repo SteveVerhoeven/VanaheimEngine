@@ -348,6 +348,12 @@ void InspectorUI::DrawComponents()
             fit("Make solid floor",true);
         }
     }
+    if(auto* action=Components::interaction.Find(*m_pGameObject);action && action->settings.enabled){
+        if(!physicsPart || !physicsPart->settings.enabled)ImGui::TextWrapped("Interaction needs an enabled Physics body.");
+        else if(physicsPart->settings.trigger!=(action->settings.action==Gameplay::Action::Plate))
+            ImGui::TextWrapped("Enable Trigger only for a pressure plate.");
+        ImGui::TextWrapped("Use F in Play with a player. Door channel 0 allows direct use. Link controls to doors with matching positive channels.");
+    }
     static ImGuiTextFilter filter;
     filter.Draw("Properties",-ImGui::GetFontSize()*5.6f);
     if(ImGui::IsItemHovered())ImGui::SetTooltip("Filter component properties. Right-click a value to reset it.");

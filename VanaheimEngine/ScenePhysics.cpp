@@ -5,6 +5,7 @@
 #include "PhysicsBodyComponent.h"
 #include "SpinComponent.h"
 #include "PlayerControllerComponent.h"
+#include "InteractionComponent.h"
 #include "NameComponent.h"
 #include <algorithm>
 #include <stdexcept>
@@ -59,7 +60,18 @@ ScenePhysics::ScenePhysics(Scene& scene){
         auto* controller=obj->GetComponent<PlayerControllerComponent>();
         const bool controlled=controller && controller->enabled;
         const bool body=component && component->settings.enabled;
-        if((!controlled && !body) || obj->GetToBeRemoved())continue;
+        if(obj->GetToBeRemoved())continue;
+        if(auto* action=obj->GetComponent<InteractionComponent>();action && action->settings.enabled){
+            const auto& spec=action->settings;
+            const auto& label=obj->GetComponent<NameComponent>()->GetName();
+            if(!body || controlled)throw std::runtime_error(label+" needs an enabled Physics body for interaction.");
+            if(component->settings.trigger!=(spec.action==Gameplay::Action::Plate))
+                throw std::runtime_error(label+" needs Trigger on for a pressure plate and off for other actions.");
+            if(spec.action==Gameplay::Action::Door && (component->settings.movable || obj->Parent()))
+                throw std::runtime_error(label+" needs a static root body for a lifting door.");
+            interactions.Register(obj->ObjectId(),spec,label);
+        }
+        if(!controlled && !body)continue;
         auto settings=controlled?Physics::CharacterMotor::Capsule():component->settings;
         const auto name=obj->GetComponent<NameComponent>()->GetName();
         if(settings.movable && obj->Parent())
@@ -86,6 +98,30 @@ ScenePhysics::ScenePhysics(Scene& scene){
         links.push_back({obj,obj->Lifetime(),obj->ObjectId(),settings.movable});
     }
 }
+void ScenePhysics::Interact(Scene& scene,GameObject& camera,bool use){
+    if(interactions.Empty())return;
+    using namespace DirectX;
+    auto* view=camera.GetComponent<TransformComponent>();
+    const auto& p=view->GetPosition();
+    const auto basis=XMMatrixRotationRollPitchYawFromVector(XMLoadFloat4(&view->GetLocalRotationRadians()));
+    XMFLOAT3 dir;
+    XMStoreFloat3(&dir,basis.r[2]);
+    interactions.Tick(simulation,player?player->Body():0,{p.x,p.y,p.z},{dir.x,dir.y,dir.z},use);
+    if(interactions.changed.empty())return;
+    for(auto* obj:scene.GetObjects()){
+        const auto id=obj->ObjectId();
+        if(std::find(interactions.changed.begin(),interactions.changed.end(),id)==interactions.changed.end())continue;
+        if(simulation.GetSettings(id)){
+            const auto pos=simulation.GetPose(id).position;
+            obj->GetComponent<TransformComponent>()->SetLocalPosition({pos.x,pos.y,pos.z});
+        }else{
+            obj->SetRemoveFlag();
+            scene.SetCleanSeneFlag();
+        }
+    }
+    SyncEdits();
+}
+
 bool ScenePhysics::MissingStaticSupport() const {
     bool falling=false;
     for(const auto& link:links){

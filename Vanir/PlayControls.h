@@ -35,7 +35,7 @@ inline bool DrawPlayControls(PlaySession& play){
     const auto room=ImGui::GetContentRegionAvail();
     const float panel=(std::min)(room.x*.36f,ImGui::GetFontSize()*20.f);
     ImGui::BeginChild("Runtime viewport",{(std::max)(room.x-panel-8.f,1.f),0},false,ImGuiWindowFlags_NoScrollbar);
-    if(player)ImGui::TextDisabled("WASD  Move    Shift  Sprint    Space  Jump    RMB / Q E  Look    R  Reset");
+    if(player)ImGui::TextDisabled("WASD Move   Shift Sprint   Space Jump   RMB / Q E Look   F Use   R Reset");
     else ImGui::TextDisabled("WASD  Move    Q / E  Turn    Click a mesh to inspect");
     const auto space=ImGui::GetContentRegionAvail();
     const float width=(std::max)(1.f,(std::min)(space.x,space.y*16.f/9.f)),height=width*9.f/16.f;
@@ -44,6 +44,27 @@ inline bool DrawPlayControls(PlaySession& play){
     auto* gfx=Locator::GetGraphicsService();
     ImGui::Image(gfx->GetShaderResourceView_Game(),{width,height});
     if(play.drawColliders && play.Bodies().Count())DrawPhysicsOverlay(play,ImGui::GetItemRectMin(),width,height);
+    const auto& actions=play.Bodies().Actions();
+    if(player && !actions.Empty() && !play.Paused()){
+        auto* draw=ImGui::GetWindowDrawList();
+        const auto corner=ImGui::GetItemRectMin();
+        const float cx=corner.x+width*.5f,cy=corner.y+height*.5f;
+        draw->PushClipRect(corner,ImGui::GetItemRectMax(),true);
+        const auto ink=actions.Focus()?IM_COL32(105,255,194,255):IM_COL32(235,245,255,240);
+        draw->AddCircleFilled({cx,cy},4.f,IM_COL32(7,15,24,200));
+        draw->AddCircleFilled({cx,cy},2.f,ink);
+        if(actions.Focus())draw->AddCircle({cx,cy},8.f,ink,24,1.5f);
+        auto banner=[&](const std::string& msg,float y){
+            if(msg.empty())return;
+            const auto size=ImGui::CalcTextSize(msg.c_str());
+            const float x=cx-size.x*.5f;
+            draw->AddRectFilled({x-12,y-6},{x+size.x+12,y+size.y+6},IM_COL32(8,19,30,225),5.f);
+            draw->AddText({x,y},ink,msg.c_str());
+        };
+        banner(actions.Prompt(),cy+22);
+        if(play.Ticks()<play.noticeUntil)banner(play.notice,corner.y+height*.85f);
+        draw->PopClipRect();
+    }
     // Keep unconsumed button edges and mouse deltas across sub-tick frames.
     const bool active=ImGui::IsItemHovered() && keys && !play.Paused() && !io.KeyCtrl && !io.KeyAlt;
     if(!active)play.input={};
@@ -59,6 +80,7 @@ inline bool DrawPlayControls(PlaySession& play){
             play.input.turn=axis(ImGuiKey_E,ImGuiKey_Q);
             if(player){
                 play.input.sprint=io.KeyShift;
+                play.input.interact|=pressed(ImGuiKey_F);
                 play.input.jump|=pressed(ImGuiKey_Space);
                 play.input.reset|=pressed(ImGuiKey_R);
                 if(ImGui::IsMouseDown(ImGuiMouseButton_Right)){
@@ -76,6 +98,10 @@ inline bool DrawPlayControls(PlaySession& play){
     if(player){
         const auto v=play.Bodies().Simulation().Velocity(player->Body());
         ImGui::Text("Player   %s   %.1f m/s",player->Grounded()?"Grounded":"Airborne",std::hypot(v.x,v.z));
+    }
+    if(!actions.Empty()){
+        if(player)ImGui::Text("Items collected   %u",actions.Collected());
+        else ImGui::TextWrapped("Add a Player controller to use interactions.");
     }
     if(play.Bodies().MissingStaticSupport())
         ImGui::TextWrapped("No solid static collider. Stop and select a floor mesh, then choose Make solid floor.");

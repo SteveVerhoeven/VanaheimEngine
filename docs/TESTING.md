@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.8.2a DX11 editor)
+# VanaheimEngine Windows test instructions (v0.8.3 DX11 editor)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,17 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 12 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## v0.8.3 interaction bay
+
+1. In a scene without an enabled player, choose **Hierarchy → + → Interaction bay** and press F5. The bay uses the current camera location and faces +Z. Use open space. Toggle **Show colliders** off to see the surfaces clearly.
+2. Hover the viewport. Aim the center dot at the green button. Press **F** once to raise the orange gate. Strafe right to try the yellow switch. It toggles the gate. Stand clear of the doorway when closing it.
+3. Walk toward the open gate and aim at the green power cell on the stand. Press F to collect it. The item count increases once. Stop with Esc and restart to restore the gate and item.
+4. To author an interaction, add a Physics body and an Interaction component. Use one Player controller per scene. A ray from the camera finds the nearest solid collider within the object's reach. Solid walls block use. Meshes without colliders do not. Triggers are ignored by aiming.
+5. A door needs a static root body. Channel 0 allows direct use while the door remains in reach. Use matching positive channel numbers for remote controls and doors. A button opens the group, a switch toggles it, and a pressure plate opens it on player entry. Enable Trigger only for the plate. A pickup removes the object for this Play session. Use a single object without children for a pickup.
+6. Doors move instantly along world Y. The solver checks the swept bounds against dynamic bodies before moving a group. Leave space above the gate. There is no animation, persistent inventory or save-game state yet.
+
+CI checks the generated meshes, prompt, range, occlusion, pause, button, switch, pickup and restart in smoke-interaction.txt. The portable tests/InteractionTests.cpp also covers pressure plates and blocked closing. Compile it with Interactions.cpp and PhysicsWorld.cpp plus the pinned solver.
 
 ## v0.8.2a floor collision
 

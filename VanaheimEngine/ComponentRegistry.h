@@ -6,6 +6,7 @@
 #include "SpinComponent.h"
 #include "PhysicsBodyComponent.h"
 #include "PlayerControllerComponent.h"
+#include "InteractionComponent.h"
 #include <memory>
 #include <type_traits>
 #include <cmath>
@@ -208,11 +209,35 @@ inline constexpr Schema<Player,4> controller={"player","Player controller",1,{
         [](Player& p,float n){p.movement.jumpSpeed=n;}}
 }};
 
+using Interactive=InteractionComponent;
+inline constexpr Schema<Interactive,5> interaction={"interaction","Interaction",1,{
+    {"enabled",{"Enabled",0,1,1,1},true,
+        [](const Interactive& c){return float(c.settings.enabled);},
+        [](Interactive& c,float n){c.settings.enabled=n!=0;}},
+    {"action",{"Action",0,4,1,0},false,
+        [](const Interactive& c){return static_cast<float>(c.settings.action);},
+        [](Interactive& c,float n){c.settings.action=static_cast<Gameplay::Action>(static_cast<int>(n));},
+        nullptr,nullptr,"Door\0Button\0Switch\0Pickup\0Pressure plate\0"},
+    {"reach",{"Reach (m)",.25f,10,.05f,3},false,
+        [](const Interactive& c){return c.settings.reach;},
+        [](Interactive& c,float n){c.settings.reach=n;},
+        [](const Interactive& c){return c.settings.action!=Gameplay::Action::Plate;}},
+    {"channel",{"Channel",0,65535,1,0},false,
+        [](const Interactive& c){return float(c.settings.channel);},
+        [](Interactive& c,float n){c.settings.channel=static_cast<int>(n);},
+        [](const Interactive& c){return c.settings.action!=Gameplay::Action::Pickup;},nullptr,nullptr,true},
+    {"lift",{"Door lift (m)",.1f,20,.1f,3},false,
+        [](const Interactive& c){return c.settings.lift;},
+        [](Interactive& c,float n){c.settings.lift=n;},
+        [](const Interactive& c){return c.settings.action==Gameplay::Action::Door;}}
+}};
+
 // Register a new schema here once. All consumers visit this same list.
 template<class Visitor> void Visit(Visitor&& visit){
     visit(spin);
     visit(physicsBody);
     visit(controller);
+    visit(interaction);
 }
 
 struct Snapshot {

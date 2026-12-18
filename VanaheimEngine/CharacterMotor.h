@@ -11,6 +11,7 @@ struct Command {
     float forward=0,side=0,turn=0;
     bool sprint=false,jump=false,reset=false;
     float lookX=0,lookY=0;
+    bool interact=false;
 };
 
 // One input sample per fixed step. The solver owns vertical velocity and contacts.

@@ -6,6 +6,7 @@
 #include "Landscape.h"
 #include "PlayControls.h"
 #include "PhysicsSmoke.h"
+#include "InteractionSmoke.h"
 
 #include <SceneManager.h>
 #include <GeneratorManager.h>
@@ -404,6 +405,7 @@ try
     TestFloors(*source,*eye);
     TestPhysicsPlay(*eye);
     TestPlayerMovement(*eye);
+    TestInteractions(*eye);
     Scene sample;
     auto* rotor=new GameObject("Test rotor");
     sample.AddGameObject(rotor);
