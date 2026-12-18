@@ -20,6 +20,7 @@ class Vanir final : public Application
 		void PostInitialize() override;
 		
 		void RequestPlay(){m_startPlay=true;}
+        void RequestMission(){m_mission=true;RequestPlay();}
         void Update() override;
 		void FixedUpdate() override;
 
@@ -39,7 +40,7 @@ class Vanir final : public Application
 
 	private:
 		std::unique_ptr<PlaySession> m_play;
-        bool m_startPlay=false,m_stopPlay=false;
+        bool m_startPlay=false,m_stopPlay=false,m_mission=false,m_replay=false;
         void StopPlay();
         bool CloseDocument(const std::function<bool()>& confirm);
         void TestPlay();

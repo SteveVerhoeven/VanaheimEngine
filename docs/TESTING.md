@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.8.5 DX11 editor)
+# VanaheimEngine Windows test instructions (v0.8.5 DX11 editor + Coldwatch prototype 01)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,18 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 12 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## Coldwatch prototype 01 — Signal 07
+
+Extract the entire ZIP into a writable folder. Run **Launch-Coldwatch.cmd** to start the mission directly in Vanir Play. **Launch-Vanir.cmd** still opens the industrial yard. Both use the same Windows executable and runtime requirements above.
+
+1. Restore the signal so the evacuation train can leave. Hover over the game view. Use WASD to move, hold right mouse to look or use Q/E to turn. Shift sprints and Space jumps. P pauses. The objective hint gives horizontal direction and distance, without routing around obstacles.
+2. Recover both glowing cyan fuses with F, one from each substation. Either order works. Cross the blue line to save a checkpoint. The west cable deals 20 damage each second. Jump or circle around it. The green east heater restores 20 HP every half second.
+3. Return around the central divider. Use F on the amber signal desk left of the gate marked 07. The gate stays locked until both fuses are secured. Reach the lit evacuation platform beyond the gate.
+4. Death preserves fuses. R returns to the start with full health and clears your checkpoint. Enter after extraction starts a fresh mission. Esc opens the editable station in Vanir. F5 there uses the regular editor Play controls. Changes to a saved copy do not overwrite the built-in station.
+5. Check on a physical GPU for readable prompts, movement, pause, replay and exiting to edit. Scenery beyond the platform is decorative. This is a short gameplay prototype with no saved campaign or Steam integration.
+
+CI drives the mission using input commands, checks the early lock and extraction, then starts a second packaged process with --coldwatch for a DX11 WARP frame capture. See smoke-station.txt, smoke-station.bmp and smoke-launch.bmp. The portable tests/StationTests.cpp also exercises both pickup orders and validates generated mesh indices.
 
 ## v0.8.5 relay run
 

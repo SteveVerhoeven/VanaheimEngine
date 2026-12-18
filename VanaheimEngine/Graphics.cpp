@@ -507,6 +507,10 @@ void Graphics::ClearBackbuffer()
 void Graphics::PresentBackbuffer()
 {
 	EndGpuTimer();
+    if(m_smokeCapture && m_smokeFrame==1 && GetEnvironmentVariableA("VANAHEIM_SMOKE_PLAY",nullptr,0)){
+        const HRESULT captured=CaptureTarget(m_pRenderTargetBuffer_Main,"smoke-launch.bmp");
+        if(FAILED(captured)){m_presentStatus=captured;return;}
+    }
     if (m_smokeCapture && (++m_smokeFrame==3 || m_smokeFrame==5 || m_smokeFrame==8 || m_smokeFrame==11))
     {
         const HRESULT captured=CaptureTarget(m_pRenderTargetBuffer_Main,m_smokeFrame==8?"smoke-catalog.bmp":m_smokeFrame==5?"smoke-commands.bmp":m_smokeFrame==3?"smoke-history-panel.bmp":"smoke-editor.bmp");

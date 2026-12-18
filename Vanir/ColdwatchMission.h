@@ -1,0 +1,98 @@
+#pragma once
+#include "SignalStation.h"
+#include "InteractionBay.h"
+#include "PlaySession.h"
+#include <fstream>
+
+inline void BuildSignalStation(Scene& scene){
+    using R=Coldwatch::Role;
+    using V=District::V;
+    using Action=Gameplay::Action;
+    using Effect=Gameplay::Effect;
+    Coldwatch::Layout([&](const char* name,V p,V size,V tint,R role){
+        const bool pad=role==R::Heat || role==R::Checkpoint || role==R::Arc || role==R::Exit;
+        const float glow=role==R::Fuse?1.2f:role==R::Panel || pad?.85f:0.f;
+        auto* obj=PlaceCourseBlock(scene,{0,0,0},name,p,size,tint,glow);
+        if(pad){
+            auto& body=Components::physicsBody.Find(*obj)->settings;
+            body.trigger=true;
+            body.halfY=.25f;
+            body.offsetY=.225f;
+        }
+        if(role==R::Checkpoint || role==R::Heat || role==R::Arc){
+            auto& zone=Components::zone.Attach(*obj,true)->settings;
+            zone.effect=role==R::Heat?Effect::Heal:role==R::Arc?Effect::Damage:Effect::Checkpoint;
+            zone.amount=20;
+            zone.interval=role==R::Heat?.5f:1.f;
+        }
+        if(role==R::Gate || role==R::Panel || role==R::Exit || role==R::Fuse){
+            auto& spec=Components::interaction.Attach(*obj,true)->settings;
+            spec.action=role==R::Gate?Action::Door:role==R::Panel?Action::Button:
+                role==R::Exit?Action::Finish:Action::Pickup;
+            spec.channel=7;
+            spec.lift=4.4f;
+        }
+    });
+    District::Batch shell,lamps;
+    Coldwatch::Scenery(shell,lamps);
+    PlaceCourseMesh(scene,"Station landscape",shell,{0,0,0},0.f);
+    PlaceCourseMesh(scene,"Station lamps",lamps,{0,0,0},1.4f);
+    auto player=std::make_unique<GameObject>("Signal engineer");
+    player->GetComponent<TransformComponent>()->SetLocalPosition({0,1,0});
+    Components::controller.Attach(*player,false);
+    Components::health.Attach(*player,false);
+    scene.AddGameObject(player.get());
+    player.release();
+    LightingSettings l;
+    l.intensity=1.44f;
+    l.color[0]=.72f;l.color[1]=.82f;l.color[2]=1.f;
+    l.ambient[0]=.095f;l.ambient[1]=.145f;l.ambient[2]=.235f;
+    l.fogDensity=.012f;
+    l.fogColor[0]=.23f;l.fogColor[1]=.34f;l.fogColor[2]=.48f;
+    l.skyZenith[0]=.025f;l.skyZenith[1]=.055f;l.skyZenith[2]=.14f;
+    l.shadowCenter[2]=12;
+    l.shadowRadius=32;
+    l.lights[0]={{-5,3,8.5f},6,{1,.46f,.14f},48,{0,-1,0},-1};
+    l.lights[1]={{5,3,8.5f},6,{1,.46f,.14f},48,{0,-1,0},-1};
+    l.lights[2]={{0,4,17},7,{1,.52f,.18f},75,{0,-1,0},-1};
+    l.lights[3]={{0,2,25},6,{.08f,.82f,1},36,{0,-1,0},-1};
+    scene.SetLighting(l);
+    scene.EnableShadows(true);
+}
+
+// Use the actual mission and normal movement commands, including a failed
+// unlock before either fuse has been collected. No teleport or test grants.
+inline void TestSignalStation(GameObject& eye){
+    Scene source;
+    BuildSignalStation(source);
+    const auto gate=source.GetObjectByName("Track gate")->ObjectId();
+    const auto bytes=SceneSerializer{}.Snapshot(source);
+    const auto before=GameObject::LiveCount();
+    auto play=PlaySession::Start(bytes,eye);
+    const auto& a=play->Bodies().Actions();
+    const auto& hp=play->Bodies().Health();
+    auto step=[&](int count,float forward=0,float side=0,bool use=false){
+        play->input.forward=forward;
+        play->input.side=side;
+        play->input.interact=use;
+        for(int i=0;i<count;++i)play->Advance(1.f/60.f);
+    };
+    step(30);step(30,0,-1);step(246,1);step(1,0,0,true);
+    if(a.Active(gate) || a.Feedback().find("Locked")==std::string::npos)
+        throw std::runtime_error("Signal desk lock failed");
+    play->input.reset=true;
+    step(30);
+    step(57,1);step(75,0,-1);step(51,1);step(1,0,0,true);
+    if(!hp.Checkpoint() || hp.Current()!=80 || a.Secured()!=1)
+        throw std::runtime_error("West substation failed");
+    step(51,-1);step(150,0,1);step(51,1);step(1,0,0,true);
+    if(a.Secured()!=2 || hp.Current()!=80)throw std::runtime_error("East substation failed");
+    step(51,-1);step(105,0,-1);step(189,1);step(1,0,0,true);
+    if(!a.Active(gate))throw std::runtime_error("Signal desk failed to open gate");
+    step(30,0,1);step(135,1);
+    if(!play->Complete() || hp.Deaths()!=0)throw std::runtime_error("Station extraction failed");
+    play.reset();
+    if(GameObject::LiveCount()!=before || SceneSerializer{}.Snapshot(source)!=bytes)
+        throw std::runtime_error("Station source changed");
+    std::ofstream("smoke-station.txt")<<"Station passed. Locked desk, reset, checkpoint, arc, heater, both fuses, gate, extraction and Stop.\n";
+}

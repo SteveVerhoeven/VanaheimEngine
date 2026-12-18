@@ -4,17 +4,8 @@
 #include "StaticAsset.h"
 #include "District.h"
 
-inline GameObject* PlaceCourseBlock(Scene& scene,DirectX::XMFLOAT3 origin,const char* name,
-    District::V p,District::V size,District::V color,float glow=0.f){
-    const District::V trim{.29f,.42f,.48f},dark{.02f,.04f,.06f};
-    District::Batch mesh;
-    mesh.box(0,0,0,size.x,size.y,size.z,color);
-    if(size.y>2 && size.x>1){
-        for(float sign:{-1.f,1.f})
-            mesh.box(sign*(size.x*.5f-.06f),0,-size.z*.5f,.09f,size.y,.04f,trim);
-        for(int i=-2;i<=2;++i)
-            mesh.box(0,.52f*float(i),-size.z*.5f,size.x-.22f,.035f,.025f,dark);
-    }
+inline GameObject* PlaceCourseMesh(Scene& scene,const char* name,const District::Batch& mesh,
+    DirectX::XMFLOAT3 position,float glow){
     Assets::Part part;
     part.name=name;
     part.emission=glow;
@@ -29,8 +20,23 @@ inline GameObject* PlaceCourseBlock(Scene& scene,DirectX::XMFLOAT3 origin,const 
         vertex.UV={v.u,v.v};
         part.vertices.push_back(vertex);
     }
-    auto* obj=Assets::Place(scene,part,{origin.x+p.x,origin.y+p.y,origin.z+p.z});
+    auto* obj=Assets::Place(scene,part,position);
     if(!obj)throw std::runtime_error("Could not build the course mesh.");
+    return obj;
+}
+
+inline GameObject* PlaceCourseBlock(Scene& scene,DirectX::XMFLOAT3 origin,const char* name,
+    District::V p,District::V size,District::V color,float glow=0.f){
+    const District::V trim{.29f,.42f,.48f},dark{.02f,.04f,.06f};
+    District::Batch mesh;
+    mesh.box(0,0,0,size.x,size.y,size.z,color);
+    if(size.y>2 && size.x>1){
+        for(float sign:{-1.f,1.f})
+            mesh.box(sign*(size.x*.5f-.06f),0,-size.z*.5f,.09f,size.y,.04f,trim);
+        for(int i=-2;i<=2;++i)
+            mesh.box(0,.52f*float(i),-size.z*.5f,size.x-.22f,.035f,.025f,dark);
+    }
+    auto* obj=PlaceCourseMesh(scene,name,mesh,{origin.x+p.x,origin.y+p.y,origin.z+p.z},glow);
     auto& body=Components::physicsBody.Attach(*obj,true)->settings;
     body.halfX=size.x*.5f;
     body.halfY=size.y*.5f;

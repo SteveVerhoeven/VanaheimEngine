@@ -22,7 +22,7 @@ inline std::string ObjectiveHint(PlaySession& play){
 }
 
 // The play surface is separate from edit tools, history and file commands.
-inline bool DrawPlayControls(PlaySession& play){
+inline bool DrawPlayControls(PlaySession& play,bool mission=false){
     auto* viewport=ImGui::GetMainViewport();
     ImGui::SetNextWindowViewport(viewport->ID);
     ImGui::SetNextWindowPos(viewport->WorkPos);
@@ -34,6 +34,10 @@ inline bool DrawPlayControls(PlaySession& play){
     const bool keys=!io.WantTextInput && !ImGui::IsAnyItemActive();
     const auto pressed=[keys](ImGuiKey key){return keys && ImGui::IsKeyPressed(key,false);};
     const bool finished=play.Complete();
+    if(mission){
+        ImGui::TextColored(ImVec4{.99f,.64f,.25f,1},"COLDWATCH    /    SIGNAL 07");
+        ImGui::SameLine(0,24);
+    }
     ImGui::TextColored(!finished && play.Paused()?ImVec4{1,.76f,.37f,1}:ImVec4{.3f,.9f,.72f,1},
         "%s",finished?"COMPLETE":play.Paused()?"PAUSED":"PLAYING");
     ImGui::SameLine(0,18);
@@ -42,21 +46,25 @@ inline bool DrawPlayControls(PlaySession& play){
     ImGui::BeginDisabled(finished);
     if(ImGui::Button(pauseLabel) || pressed(player?ImGuiKey_P:ImGuiKey_Space))
         play.Pause(!play.Paused());
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!play.Paused());
-    if(ImGui::Button("Step  F10") || pressed(ImGuiKey_F10))play.Step();
+    if(!mission){
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!play.Paused());
+        if(ImGui::Button("Step  F10") || pressed(ImGuiKey_F10))play.Step();
+        ImGui::EndDisabled();
+    }
     ImGui::EndDisabled();
-    ImGui::EndDisabled();
     ImGui::SameLine();
-    const bool stop=ImGui::Button("Stop  Esc") || pressed(ImGuiKey_Escape);
+    const bool stop=ImGui::Button(mission?"Editor  Esc":"Stop  Esc") || pressed(ImGuiKey_Escape);
     ImGui::SameLine(0,16);
-    ImGui::TextDisabled("Tick %llu    %.2f s    %zu objects",play.Ticks(),play.Ticks()/60.,play.World().GetObjects().size());
+    if(mission)ImGui::TextDisabled("%.1f s",play.Ticks()/60.);
+    else ImGui::TextDisabled("Tick %llu    %.2f s    %zu objects",play.Ticks(),play.Ticks()/60.,play.World().GetObjects().size());
     ImGui::Separator();
 
     const auto room=ImGui::GetContentRegionAvail();
-    const float panel=(std::min)(room.x*.36f,ImGui::GetFontSize()*20.f);
+    const float panel=mission?0.f:(std::min)(room.x*.36f,ImGui::GetFontSize()*20.f);
     ImGui::BeginChild("Runtime viewport",{(std::max)(room.x-panel-8.f,1.f),0},false,ImGuiWindowFlags_NoScrollbar);
-    if(player)ImGui::TextDisabled("WASD Move   Shift Sprint   Space Jump   RMB / Q E Look   F Use   R Reset");
+    if(mission)ImGui::TextWrapped("Recover both fuses and restore the rail signal.    WASD move    RMB look    F use    Space jump    Shift sprint");
+    else if(player)ImGui::TextDisabled("WASD Move   Shift Sprint   Space Jump   RMB / Q E Look   F Use   R Reset");
     else ImGui::TextDisabled("WASD  Move    Q / E  Turn    Click a mesh to inspect");
     const auto space=ImGui::GetContentRegionAvail();
     const float width=(std::max)(1.f,(std::min)(space.x,space.y*16.f/9.f)),height=width*9.f/16.f;
@@ -103,9 +111,9 @@ inline bool DrawPlayControls(PlaySession& play){
                 play.Ticks()/60.,actions.Secured(),health.Deaths());
             const float gap=ImGui::GetFontSize()+20;
             draw->AddRectFilled(corner,ImGui::GetItemRectMax(),IM_COL32(4,14,24,150));
-            banner("RUN COMPLETE",cy-gap);
+            banner(mission?"SIGNAL RESTORED   /   EVACUATED":"RUN COMPLETE",cy-gap);
             banner(stats,cy);
-            banner("Esc to stop    /    F5 to replay after Stop",cy+gap);
+            banner(mission?"Enter to replay    /    Esc to edit":"Esc to stop    /    F5 to replay after Stop",cy+gap);
         }else{
             if(actions.HasObjective())banner(ObjectiveHint(play),corner.y+height*.73f);
             banner(actions.Prompt(),cy+22);
@@ -117,7 +125,7 @@ inline bool DrawPlayControls(PlaySession& play){
     const bool active=!finished && ImGui::IsItemHovered() && keys && !play.Paused() && !io.KeyCtrl && !io.KeyAlt;
     if(!active)play.input={};
     if(ImGui::IsItemHovered()){
-        if(ImGui::IsMouseClicked(0)){
+        if(!mission && ImGui::IsMouseClicked(0)){
             const auto corner=ImGui::GetItemRectMin();
             play.Inspect(gfx->Pick((io.MousePos.x-corner.x)/width,(io.MousePos.y-corner.y)/height));
         }
@@ -139,6 +147,7 @@ inline bool DrawPlayControls(PlaySession& play){
         }
     }
     ImGui::EndChild();
+    if(mission){ImGui::End();return stop;}
     ImGui::SameLine();
     ImGui::BeginChild("Runtime inspector",{0,0});
     ImGui::TextUnformatted("Runtime inspector");

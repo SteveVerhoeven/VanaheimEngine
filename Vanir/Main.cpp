@@ -13,6 +13,7 @@
 #include "VanaheimEngine.h"
 #include "Vanir.h"
 #include "VGame.h"
+#include "ColdwatchMission.h"
 #include "Window.h"
 #include <objbase.h>
 #include "Scene.h"
@@ -59,11 +60,32 @@ int CALLBACK WinMain(HINSTANCE hInstance, HINSTANCE /*hPrevInstance*/, LPSTR com
 	vanir.Initialize();
 
 	// Create the game object & Initialize it
-	VGame game{ "Totally awesome game" };
-	game.Initialize();
-
-	// Post initialize game & editor
-	game.PostInitialize();
+    VGame game{ "Coldwatch" };
+    const bool station=commandLine && std::strcmp(commandLine,"--coldwatch")==0;
+    if(station){
+        try{
+            auto* scenes=Locator::GetSceneManagerService();
+            auto* scene=new Scene();
+            scenes->AddGameScene(scene);
+            scene->ActivateScene();
+            scenes->Initialize();
+            scenes->PostInitialize();
+            auto* eye=scene->GetSceneCamera();
+            eye->GetComponent<CameraComponent>()->SetFOV(DirectX::XMConvertToRadians(65.f));
+            eye->GetComponent<TransformComponent>()->Translate(0,5,-4);
+            eye->GetComponent<TransformComponent>()->Rotate(14,0,0);
+            BuildSignalStation(*scene);
+            vanir.RequestMission();
+        }catch(const std::exception& ex){
+            if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
+                std::ofstream("smoke-errors.txt",std::ios::app)<<ex.what()<<std::endl;
+            else MessageBoxA(nullptr,ex.what(),"Could not load Coldwatch",MB_ICONERROR|MB_OK);
+            return 5;
+        }
+    }else{
+        game.Initialize();
+        game.PostInitialize();
+    }
 	vanir.PostInitialize();
 	
 	// Set engine to fullscreen standard

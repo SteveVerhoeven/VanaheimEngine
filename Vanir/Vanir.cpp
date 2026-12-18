@@ -9,6 +9,7 @@
 #include "InteractionSmoke.h"
 #include "HealthSmoke.h"
 #include "RelaySmoke.h"
+#include "ColdwatchMission.h"
 
 #include <SceneManager.h>
 #include <GeneratorManager.h>
@@ -126,7 +127,7 @@ void Vanir::PostInitialize()
 
 void Vanir::StopPlay()
 {
-    m_startPlay=m_stopPlay=false;
+    m_startPlay=m_stopPlay=m_mission=m_replay=false;
     if(!m_play)return;
     m_play.reset();
     m_focusViewport=true;
@@ -141,6 +142,10 @@ bool Vanir::CloseDocument(const std::function<bool()>& confirm)
 void Vanir::Update()
 {
     if(m_stopPlay)StopPlay();
+    if(m_replay){
+        StopPlay();
+        RequestMission();
+    }
     if(m_startPlay && !m_play){
         m_startPlay=false;
         try{
@@ -410,6 +415,7 @@ try
     TestInteractions(*eye);
     TestHealth(*eye);
     TestRelayRun(*eye);
+    TestSignalStation(*eye);
     Scene sample;
     auto* rotor=new GameObject("Test rotor");
     sample.AddGameObject(rotor);
@@ -482,7 +488,11 @@ catch(const std::exception& ex){
 void Vanir::Render()
 {
     if(m_play){
-        m_stopPlay=DrawPlayControls(*m_play);
+        m_stopPlay=DrawPlayControls(*m_play,m_mission);
+        if(m_mission){
+            m_replay=m_play->Complete() && ImGui::IsKeyPressed(ImGuiKey_Enter,false);
+            return;
+        }
         if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)){
             const auto* obj=m_play->World().GetObjectByName("Barrier 1");
             const bool valid=ImGui::GetFrameCount()==8 && obj &&

@@ -152,6 +152,13 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
             return 4;
         }
 		if (smoke) ++frames;
+        // Direct Play launch checks use a separate process and skip editor fixtures.
+        if(smoke && frames==2 && GetEnvironmentVariableA("VANAHEIM_SMOKE_PLAY",nullptr,0)){
+            const bool valid=m_pSceneManager->Playing() && m_pGraphics->GetDrawCalls()>0 &&
+                SUCCEEDED(m_pGraphics->GetLastPresentStatus()) && SUCCEEDED(m_pGraphics->CapturePlay());
+            m_pInputManager->QuitGame();
+            return valid?0:21;
+        }
         if (smoke && frames >= 2 && frames <= 4)
         {
             auto* active = m_pSceneManager->GetActiveGameScene();

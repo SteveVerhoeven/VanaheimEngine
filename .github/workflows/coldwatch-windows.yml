@@ -80,6 +80,7 @@ jobs:
           Copy-Item docs/TESTING.md "$root/"
           Copy-Item docs/FOUNDATION-AUDIT.md "$root/"
           Copy-Item scripts/Launch-Vanir.cmd "$root/"
+          Copy-Item scripts/Launch-Coldwatch.cmd "$root/"
           Set-Content "$root/BUILD-ARCH.txt" '${{ matrix.arch }}'
           if ('${{ matrix.platform }}' -eq 'x64') {
             Copy-Item .deps/FX11/LICENSE "$root/FX11-LICENSE.txt"
@@ -125,6 +126,8 @@ jobs:
             Get-Content "$dir/smoke-health.txt"
             if (!(Test-Path "$dir/smoke-relay.txt")) { throw 'No relay smoke result' }
             Get-Content "$dir/smoke-relay.txt"
+            if (!(Test-Path "$dir/smoke-station.txt")) { throw 'No Coldwatch route result' }
+            Get-Content "$dir/smoke-station.txt"
             if (Test-Path "$dir/smoke-errors.txt") {
               Get-Content "$dir/smoke-errors.txt"
               throw 'Engine reported runtime errors'
@@ -132,6 +135,27 @@ jobs:
           } finally {
             if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
             Remove-Item Env:VANAHEIM_SMOKE -ErrorAction SilentlyContinue
+          }
+      - name: Start Coldwatch from the Windows package
+        shell: pwsh
+        run: |
+          Copy-Item 'dist/Vanaheim' 'dist/Station' -Recurse
+          $dir = Join-Path $PWD 'dist/Station/Vanir'
+          $env:VANAHEIM_SMOKE = '1'
+          $env:VANAHEIM_SMOKE_PLAY = '1'
+          $proc = Start-Process -FilePath "$dir/Vanir.exe" -ArgumentList '--coldwatch' -WorkingDirectory $dir -PassThru
+          try {
+            if (!$proc.WaitForExit(120000)) { throw 'Coldwatch startup timed out' }
+            if (Test-Path "$dir/smoke-errors.txt") {
+              Get-Content "$dir/smoke-errors.txt"
+              throw 'Coldwatch startup reported errors'
+            }
+            if ($proc.ExitCode -ne 0) { throw "Coldwatch returned $($proc.ExitCode)" }
+            Copy-Item "$dir/smoke-launch.bmp" 'dist/Smoke/Vanir/smoke-launch.bmp' -ErrorAction Stop
+            Copy-Item "$dir/smoke-play.bmp" 'dist/Smoke/Vanir/smoke-station.bmp' -ErrorAction Stop
+          } finally {
+            if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+            Remove-Item Env:VANAHEIM_SMOKE,Env:VANAHEIM_SMOKE_PLAY -ErrorAction SilentlyContinue
           }
       - name: Upload runtime diagnostics
         if: always()
