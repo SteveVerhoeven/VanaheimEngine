@@ -108,6 +108,7 @@ class PlaySession final {
             camera.FixedUpdate(0.f);
         }
         scenes->SetPlayScene(&world);
+        if(physics->Actions().HasObjective())drawColliders=false;
         graphics->gameView=true;
         graphics->editorView=0;
         Log("Play started");
@@ -144,25 +145,27 @@ public:
     Scene& World(){return world;}
     ScenePhysics& Bodies(){return *physics;}
     bool drawColliders=true;
+    bool Complete()const{return physics->Actions().Complete();}
     bool Paused()const{return paused;}
     unsigned long long Ticks()const{return ticks;}
     void Pause(bool value){
+        if(Complete())return;
         paused=value;
         remainder=0;
         input={};
         Log(value?"Paused":"Resumed");
     }
     void Step(){
-        if(!paused)return;
+        if(!paused || Complete())return;
         input={};
         Tick();
         Log("Single step");
     }
     void Advance(float seconds){
-        if(paused || !std::isfinite(seconds) || seconds<=0)return;
+        if(Complete() || paused || !std::isfinite(seconds) || seconds<=0)return;
         // Bound catch-up after a breakpoint, window drag or expensive first frame.
         remainder+=(std::min)(static_cast<double>(seconds),8*interval);
-        while(remainder>=interval){
+        while(remainder>=interval && !Complete()){
             Tick();
             remainder-=interval;
         }

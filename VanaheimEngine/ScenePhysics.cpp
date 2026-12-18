@@ -77,8 +77,10 @@ ScenePhysics::ScenePhysics(Scene& scene){
             const auto& spec=action->settings;
             const auto& label=obj->GetComponent<NameComponent>()->GetName();
             if(!body || controlled)throw std::runtime_error(label+" needs an enabled Physics body for interaction.");
-            if(component->settings.trigger!=(spec.action==Gameplay::Action::Plate))
-                throw std::runtime_error(label+" needs Trigger on for a pressure plate and off for other actions.");
+            if(component->settings.trigger!=Gameplay::UsesTrigger(spec.action))
+                throw std::runtime_error(label+" needs Trigger on for pressure plates and finish zones only.");
+            if(spec.action==Gameplay::Action::Finish && (component->settings.movable || !(component->settings.mask&1)))
+                throw std::runtime_error(label+" needs a static trigger that detects player mask bit 1.");
             if(spec.action==Gameplay::Action::Door && (component->settings.movable || obj->Parent()))
                 throw std::runtime_error(label+" needs a static root body for a lifting door.");
             interactions.Register(obj->ObjectId(),spec,label);
@@ -109,6 +111,9 @@ ScenePhysics::ScenePhysics(Scene& scene){
             throw std::runtime_error(name+" has invalid physics dimensions or properties.");
         links.push_back({obj,obj->Lifetime(),obj->ObjectId(),settings.movable});
     }
+    interactions.PrepareObjective();
+    if(interactions.HasObjective() && !player)
+        throw std::runtime_error("Add a Player controller to use a Finish zone.");
     if(health.HasZones() && !health.Enabled())
         throw std::runtime_error("Effect zones require Player health on the Player controller.");
 }

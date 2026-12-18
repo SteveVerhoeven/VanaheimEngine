@@ -8,6 +8,7 @@
 #include "PhysicsSmoke.h"
 #include "InteractionSmoke.h"
 #include "HealthSmoke.h"
+#include "RelaySmoke.h"
 
 #include <SceneManager.h>
 #include <GeneratorManager.h>
@@ -408,6 +409,7 @@ try
     TestPlayerMovement(*eye);
     TestInteractions(*eye);
     TestHealth(*eye);
+    TestRelayRun(*eye);
     Scene sample;
     auto* rotor=new GameObject("Test rotor");
     sample.AddGameObject(rotor);

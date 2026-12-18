@@ -2,6 +2,24 @@
 #include "PlaySession.h"
 #include "PhysicsOverlay.h"
 #include "ComponentRegistry.h"
+#include <cstdio>
+
+inline std::string ObjectiveHint(PlaySession& play){
+    const auto& actions=play.Bodies().Actions();
+    const auto* motor=play.Bodies().Player();
+    const auto& world=play.Bodies().Simulation();
+    auto label=actions.Objective();
+    if(!motor || !actions.Target() || !world.GetSettings(actions.Target()))return label;
+    const auto goal=world.GetPose(actions.Target()).position;
+    const auto p=world.GetPose(motor->Body()).position;
+    const float x=goal.x-p.x,z=goal.z-p.z;
+    const float c=std::cos(motor->Yaw()),s=std::sin(motor->Yaw());
+    const float forward=x*s+z*c,side=x*c-z*s;
+    const char* direction=forward<0?"Behind":std::abs(side)<.35f?"Ahead":side>0?"Right":"Left";
+    char suffix[64]{};
+    std::snprintf(suffix,sizeof(suffix),"    %s  %.1f m",direction,std::hypot(x,z));
+    return label+suffix;
+}
 
 // The play surface is separate from edit tools, history and file commands.
 inline bool DrawPlayControls(PlaySession& play){
@@ -15,16 +33,19 @@ inline bool DrawPlayControls(PlaySession& play){
     const auto& io=ImGui::GetIO();
     const bool keys=!io.WantTextInput && !ImGui::IsAnyItemActive();
     const auto pressed=[keys](ImGuiKey key){return keys && ImGui::IsKeyPressed(key,false);};
-    ImGui::TextColored(play.Paused()?ImVec4{1,.76f,.37f,1}:ImVec4{.3f,.9f,.72f,1},
-        "%s",play.Paused()?"PAUSED":"PLAYING");
+    const bool finished=play.Complete();
+    ImGui::TextColored(!finished && play.Paused()?ImVec4{1,.76f,.37f,1}:ImVec4{.3f,.9f,.72f,1},
+        "%s",finished?"COMPLETE":play.Paused()?"PAUSED":"PLAYING");
     ImGui::SameLine(0,18);
     const auto* player=play.Bodies().Player();
     const char* pauseLabel=player?(play.Paused()?"Resume  P":"Pause  P"):(play.Paused()?"Resume  Space":"Pause  Space");
+    ImGui::BeginDisabled(finished);
     if(ImGui::Button(pauseLabel) || pressed(player?ImGuiKey_P:ImGuiKey_Space))
         play.Pause(!play.Paused());
     ImGui::SameLine();
     ImGui::BeginDisabled(!play.Paused());
     if(ImGui::Button("Step  F10") || pressed(ImGuiKey_F10))play.Step();
+    ImGui::EndDisabled();
     ImGui::EndDisabled();
     ImGui::SameLine();
     const bool stop=ImGui::Button("Stop  Esc") || pressed(ImGuiKey_Escape);
@@ -46,13 +67,13 @@ inline bool DrawPlayControls(PlaySession& play){
     if(play.drawColliders && play.Bodies().Count())DrawPhysicsOverlay(play,ImGui::GetItemRectMin(),width,height);
     const auto& actions=play.Bodies().Actions();
     const auto& health=play.Bodies().Health();
-    if(player && (!actions.Empty() || health.Enabled()) && !play.Paused()){
+    if(player && (!actions.Empty() || health.Enabled()) && (!play.Paused() || finished)){
         auto* draw=ImGui::GetWindowDrawList();
         const auto corner=ImGui::GetItemRectMin();
         const float cx=corner.x+width*.5f,cy=corner.y+height*.5f;
         draw->PushClipRect(corner,ImGui::GetItemRectMax(),true);
         const auto ink=actions.Focus()?IM_COL32(105,255,194,255):IM_COL32(235,245,255,240);
-        if(!actions.Empty()){
+        if(!actions.Empty() && !finished){
             draw->AddCircleFilled({cx,cy},4.f,IM_COL32(7,15,24,200));
             draw->AddCircleFilled({cx,cy},2.f,ink);
         }
@@ -76,12 +97,24 @@ inline bool DrawPlayControls(PlaySession& play){
             draw->AddRectFilled({x-12,y-6},{x+size.x+12,y+size.y+6},IM_COL32(8,19,30,225),5.f);
             draw->AddText({x,y},ink,msg.c_str());
         };
-        banner(actions.Prompt(),cy+22);
-        if(play.Ticks()<play.noticeUntil)banner(play.notice,corner.y+height*.85f);
+        if(finished){
+            char stats[128]{};
+            std::snprintf(stats,sizeof(stats),"%.2f s    /    %u items    /    %u deaths",
+                play.Ticks()/60.,actions.Secured(),health.Deaths());
+            const float gap=ImGui::GetFontSize()+20;
+            draw->AddRectFilled(corner,ImGui::GetItemRectMax(),IM_COL32(4,14,24,150));
+            banner("RUN COMPLETE",cy-gap);
+            banner(stats,cy);
+            banner("Esc to stop    /    F5 to replay after Stop",cy+gap);
+        }else{
+            if(actions.HasObjective())banner(ObjectiveHint(play),corner.y+height*.73f);
+            banner(actions.Prompt(),cy+22);
+            if(play.Ticks()<play.noticeUntil)banner(play.notice,corner.y+height*.86f);
+        }
         draw->PopClipRect();
     }
     // Keep unconsumed button edges and mouse deltas across sub-tick frames.
-    const bool active=ImGui::IsItemHovered() && keys && !play.Paused() && !io.KeyCtrl && !io.KeyAlt;
+    const bool active=!finished && ImGui::IsItemHovered() && keys && !play.Paused() && !io.KeyCtrl && !io.KeyAlt;
     if(!active)play.input={};
     if(ImGui::IsItemHovered()){
         if(ImGui::IsMouseClicked(0)){
@@ -109,6 +142,7 @@ inline bool DrawPlayControls(PlaySession& play){
     ImGui::SameLine();
     ImGui::BeginChild("Runtime inspector",{0,0});
     ImGui::TextUnformatted("Runtime inspector");
+    if(actions.HasObjective())ImGui::TextWrapped("%s",ObjectiveHint(play).c_str());
     if(health.Enabled()){
         ImGui::Text("Health  %d / %d    Deaths  %u",health.Current(),health.Maximum(),health.Deaths());
         ImGui::Text("Respawn  %s",health.Checkpoint()?"Checkpoint":"Start");
@@ -141,7 +175,7 @@ inline bool DrawPlayControls(PlaySession& play){
         if(play.selected==obj->ObjectId())selected=obj;
     }
     ImGui::EndChild();
-    if(selected){
+    if(selected && !finished){
         auto* t=selected->GetComponent<TransformComponent>();
         auto p=t->GetPosition();
         ImGui::TextDisabled("Position");
@@ -165,7 +199,7 @@ inline bool DrawPlayControls(PlaySession& play){
             ImGui::SetNextItemWidth(-1);
             ImGui::DragFloat("##speed",&spin->degreesPerSecond,1.f,-720.f,720.f,"%.1f deg/s",ImGuiSliderFlags_AlwaysClamp);
         }
-    }else ImGui::TextDisabled("Choose an object to inspect.");
+    }else if(!finished)ImGui::TextDisabled("Choose an object to inspect.");
     ImGui::Separator();
     ImGui::TextUnformatted("Session log");
     for(auto it=play.events.rbegin();it!=play.events.rend();++it)ImGui::TextDisabled("%s",it->c_str());

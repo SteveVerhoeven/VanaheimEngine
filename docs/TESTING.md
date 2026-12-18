@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.8.4 DX11 editor)
+# VanaheimEngine Windows test instructions (v0.8.5 DX11 editor)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,19 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 12 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## v0.8.5 relay run
+
+1. In a scene without an enabled player, move the camera into open space. Choose **Hierarchy → + → Relay run**. The deck spans 7 × 21 m and extends along world +Z. Save and reopen to check the setup. Press **F5** and hover over the viewport. The objective display shows the next target and its horizontal direction and distance. Show colliders starts off in objective scenes.
+2. Aim at the cyan Cell A directly ahead and press **F**. Strafe right of its plinth with D, then walk forward with W. Blue saves your position. The red conduit deals 25 HP each second, so keep moving. Stand on it for a death test. The checkpoint restores your health and keeps secured cells.
+3. On the right, step onto the green repair pad and use **F** on Cell B. Approach the amber console left of the orange gate. Aim with right mouse and press **F**. Walk through the gate onto the white exit pad. Verify that the result shows both items, elapsed simulation time and deaths. The clock stops at the finish. **Esc**, then **F5**, starts over. **R** resets the player and checkpoint only.
+4. Try skipping a cell. The console stays locked. Either cell may be collected first. The object list, designer settings, gate and pickups must return unchanged after Stop.
+
+### Authoring an objective
+
+Add one Interaction set to **Finish zone** on a static trigger that detects the player. Set a positive channel. Give one or more Pickup interactions the same channel. All matching pickups are required. Other channels do not count. To gate the exit, use doors and a button, switch or pressure plate on the same channel. All linked doors must be open to finish. Channels only acquire these requirements in scenes with a matching Finish zone. Keep all required pickups and controls accessible from outside the gate.
+
+The Windows test in smoke-relay.txt drives the Play copy by movement and use commands. It checks a death, retained progress, healing, completion, elapsed time freeze and clean replay. Tests in tests/ObjectiveTests.cpp cover invalid setup, early exits, unrelated items and door locks. Use the same build command as for InteractionTests.cpp.
 
 ## v0.8.4 player health and effect zones
 

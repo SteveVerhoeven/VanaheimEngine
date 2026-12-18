@@ -350,8 +350,10 @@ void InspectorUI::DrawComponents()
     }
     if(auto* action=Components::interaction.Find(*m_pGameObject);action && action->settings.enabled){
         if(!physicsPart || !physicsPart->settings.enabled)ImGui::TextWrapped("Interaction needs an enabled Physics body.");
-        else if(physicsPart->settings.trigger!=(action->settings.action==Gameplay::Action::Plate))
-            ImGui::TextWrapped("Enable Trigger only for a pressure plate.");
+        else if(physicsPart->settings.trigger!=Gameplay::UsesTrigger(action->settings.action))
+            ImGui::TextWrapped("Enable Trigger for pressure plates and finish zones only.");
+        if(action->settings.action==Gameplay::Action::Finish)
+            ImGui::TextWrapped("Give the finish and its pickups the same positive channel. Collect all of them and open any doors on this channel to finish.");
         ImGui::TextWrapped("Use F in Play with a player. Door channel 0 allows direct use. Link controls to doors with matching positive channels.");
     }
     if(auto* hp=Components::health.Find(*m_pGameObject);hp && hp->enabled){

@@ -3,6 +3,7 @@
 #include "EditorHistory.h"
 #include "PhysicsFixture.h"
 #include "RecoveryCourse.h"
+#include "RelayRun.h"
 #include "Scene.h"
 #include "Vanir.h"
 #include "Glyph.h"
@@ -102,6 +103,7 @@ void HierarchyUI::Draw()
                 status.clear();
             }catch(const std::exception& ex){status=ex.what();}
         };
+        course("Relay run","Create relay run",AddRelayRun);
         course("Interaction bay","Create interaction bay",AddInteractionBay);
         course("Recovery course","Create recovery course",AddRecoveryCourse);
         if(ImGui::MenuItem("Player movement course",nullptr,false,!hasPlayer)){
