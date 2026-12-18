@@ -108,7 +108,7 @@ LRESULT Window::WindowProcedureStatic(HWND hWnd, UINT msg, WPARAM wParam, LPARAM
 	{
 		CREATESTRUCT* pCS = reinterpret_cast<CREATESTRUCT*>(lParam);
 		Window* pWindow{ reinterpret_cast<Window*>(pCS->lpCreateParams) };
-		SetWindowLongPtr(hWnd, GWLP_USERDATA, reinterpret_cast<LONG>(pCS->lpCreateParams));
+		SetWindowLongPtr(hWnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(pWindow));
 		if (pWindow)
 			return pWindow->WindowProcedure(hWnd, msg, wParam, lParam);
 	}

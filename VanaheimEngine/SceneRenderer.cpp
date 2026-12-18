@@ -53,7 +53,7 @@ HRESULT SceneRenderer::UpdateEnvironment(ID3D11Device* device, const LightingSet
             auto& dst = pixels[index];
             dst.resize(size*size);
             data[index].pSysMem = dst.data();
-            data[index].SysMemPitch = size*sizeof(XMFLOAT4);
+            data[index].SysMemPitch = size * static_cast<UINT>(sizeof(XMFLOAT4));
             for (UINT y=0; y<size; ++y)
             for (UINT x=0; x<size; ++x)
             {

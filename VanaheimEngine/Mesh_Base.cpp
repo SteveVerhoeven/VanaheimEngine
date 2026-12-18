@@ -231,7 +231,7 @@ HRESULT Mesh_Base::CreateIndexBuffer(ID3D11Device* pDevice, const std::vector<ui
 	D3D11_BUFFER_DESC ibd{};
 	ZeroMemory(&ibd, sizeof(ibd));
 	ibd.Usage = D3D11_USAGE_IMMUTABLE;
-	ibd.ByteWidth = sizeof(uint32_t) * m_AmountIndices;
+	ibd.ByteWidth = static_cast<UINT>(sizeof(uint32_t) * m_AmountIndices);
 	ibd.BindFlags = D3D11_BIND_INDEX_BUFFER;
 	ibd.CPUAccessFlags = 0;
 	ibd.MiscFlags = 0;
@@ -272,7 +272,7 @@ HRESULT Mesh_Base::CreateVertexBuffer(ID3D11Device* pDevice, const std::vector<V
 	D3D11_BUFFER_DESC vbd{};
 	ZeroMemory(&vbd, sizeof(vbd));
 	vbd.Usage = D3D11_USAGE_IMMUTABLE;
-	vbd.ByteWidth = sizeof(Vertex_Input) * m_AmountVertices;
+	vbd.ByteWidth = static_cast<UINT>(sizeof(Vertex_Input) * m_AmountVertices);
 	vbd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
 	vbd.CPUAccessFlags = 0;
 	vbd.MiscFlags = 0;

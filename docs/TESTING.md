@@ -3,13 +3,26 @@
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
 1. Extract the entire archive to a writable folder; do not move Vanir.exe outside the Vanir directory.
-2. On Windows 10/11 with DX11 support and Microsoft Visual C++ 2015–2022 **x86** runtime installed, double-click Launch-Vanir.cmd.
+2. On Windows 10/11 with DX11 support and Microsoft Visual C++ 2015–2022 runtime matching **BUILD-ARCH.txt** (x64 or x86) installed, double-click Launch-Vanir.cmd.
 3. In the scene viewport, hold right mouse button and use WASD and mouse to navigate the industrial lighting benchmark.
 4. Open Lighting and diagnostics. Change sun intensity, ambient color, exposure and fog; toggle directional shadows. Compare the concrete and textured steel; HDR exposure is applied during the full-screen composite. Compare the scene and confirm the shadow pass status.
 5. Check hierarchy, inspector, content browser, camera preview, scene save/open and normal editor exit. Report any freezes, visual artifacts, crashes or unexpected changes with screenshots, GPU/driver and BUILD-COMMIT.txt.
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 12 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## x64 migration checkpoint before physics
+
+Use Visual Studio 2022 with Desktop development with C++, a Windows 10/11 SDK, CMake 3.20+ and Git. From the repository root in PowerShell:
+
+```powershell
+./scripts/Build-Graphics.ps1
+./Libs/Premake/premake5.exe vs2022
+```
+
+Open VanaheimEngine.sln and choose x64 Release or Debug. The script builds the pinned Microsoft FX11 and DirectXTex sources under .deps. Win32 still uses the bundled binaries and does not require the script. Visual Leak Detector and the legacy DX_Error binary are Win32 Debug only. The vendored x86 PhysX and FMOD binaries are not linked. Debug requires the development tools and DX11 debug layer.
+
+Each clean CI job checks its PE machine type before packaging the Release editor. Run the tests above on a physical GPU with the x64 package. Use copies of your existing projects. Load a Win32 scene with a mesh cache, save under a new name, reopen on both architectures and compare the mesh, materials, transforms and rendering. Repeat Play/Stop and check keyboard focus, window close, DPI and GPU memory. Record both BUILD files, GPU and driver with the result. Keep the prior Win32 package available until these checks pass. This is the editor build. Standalone game distribution remains a later milestone.
 
 ## v0.8.0 — Play in Editor
 
@@ -19,7 +32,7 @@ Do not enable that environment variable for normal play.
 4. Close the window while playing with unsaved edits. Play ends before the save prompt. Cancel returns to the authored scene. The runtime has no file commands. Editing, imports and autosaving resume after Stop.
 5. Check smoke-play.txt for ten small sessions, rejected startup, close cleanup, input, edit history and a full-scene render on frame 8. Compare smoke-play.bmp with the restored scene. Live-object counts do not measure graphics-driver allocations. Repeat on a physical GPU with the debug allocator.
 
-Play uses scene format 3, including its 128 MiB limit. It needs memory for a second scene and separate mesh resources in the x86 process. A missing asset or invalid snapshot cancels startup. This version supports the Spin behaviour and camera controls. Physics is scheduled for a later version.
+Play uses scene format 3, including its 128 MiB limit. It needs memory for a second scene and separate mesh resources in the editor process. A missing asset or invalid snapshot cancels startup. This version supports the Spin behaviour and camera controls. Physics is scheduled for a later version.
 
 ## Vanir v0.7.9
 
@@ -79,7 +92,7 @@ The optional format 3 Components map stores a version per registered type. Unkno
 
 - Windows CI exercises 2,048 objects at depth 16, bulk parenting and ordering, isolation, replay, history pruning and object counts before and after teardown. See smoke-stress.txt and smoke-lifetimes.txt. Timings depend on the runner.
 - The isolated autosave fixture advances the deadline and denies replacement of a backup. A second process exits immediately after flushing a temporary file. The editor must reopen the previous generation. Further diagnostics cover legacy data, asset lookup, catalog persistence, component history and the full rendered scene round trip.
-- Prioritize desktop soak tests, physical GPU and per-monitor DPI coverage, reference tracking for external manifests and profiling retained mesh resources. Release remains Win32 pending a validated 64-bit build of the graphics dependencies.
+- Prioritize desktop soak tests, physical GPU and per-monitor DPI coverage, reference tracking for external manifests and profiling retained mesh resources. Retain the verified v0.8.0 Win32 package until x64 desktop acceptance.
 
 ## Scene editing
 

@@ -44,78 +44,18 @@ project "VanaheimEngine"
 		{
 			"WIN32",
 			"_CONSOLE"
-		}		
+		}
 
+	filter {}
+	includedirs { "%{IncludeDir.IMGUI}", "%{IncludeDir.yaml_cpp}" }
+	links { "IMGUI", "yaml-cpp" }
+	graphicsDependencies()
 	filter "configurations:Debug"
 		runtime "Debug"
-		symbols "on"		
-		includedirs
-		{	
-			-- Mutual
-			"%{IncludeDir.IMGUI}",
-			"%{IncludeDir.yaml_cpp}",
-			"%{IncludeDir.DXTEX}",
-			"%{IncludeDir.DXEFFECTS}",
-			-- Specific
-			"%{IncludeDir.DXERROR}",
-			"%{IncludeDir.VLD}"
-		}
-		libdirs
-		{			
-			-- Mutual
-			"%{LibraryDir.DXTEX}",
-			"%{LibraryDir.DXEFFECTS}",
-			-- Specific
-			"%{LibraryDir.VLD32}",
-			"%{LibraryDir.DXERROR}"
-		}
-		links
-		{
-			-- Mutual
-			"IMGUI",
-			"yaml-cpp",
-			"DxTex_vc14_Debug.lib",
-			"DxEffects11_vc14_Debug.lib",
-			-- Specific
-			"vld.lib",
-			"DX_Error.lib"
-		}
-		defines
-		{
-			"_DEBUG"
-		}
-
+		symbols "on"
+		defines { "_DEBUG" }
 	filter "configurations:Release"
 		runtime "Release"
-		optimize "on"		
-		includedirs
-		{
-			-- Mutual
-			"%{IncludeDir.IMGUI}",
-			"%{IncludeDir.yaml_cpp}",
-			"%{IncludeDir.DXTEX}",
-			"%{IncludeDir.DXEFFECTS}"
-			-- Specific
-			
-		}
-		libdirs
-		{
-			-- Mutual
-			"%{LibraryDir.DXTEX}",
-			"%{LibraryDir.DXEFFECTS}"
-			-- Specific
-			
-		}
-		links
-		{
-			-- Mutual
-			"IMGUI",
-			"yaml-cpp",
-			"DxTex_vc14_Release.lib",
-			"DxEffects11_vc14_Release.lib"			
-			-- Specific
-		}
-		defines
-		{
-			"NDEBUG"
-		}
+		optimize "on"
+		defines { "NDEBUG" }
+	filter {}

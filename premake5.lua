@@ -1,7 +1,12 @@
 include "Dependencies.lua"
 
 workspace "VanaheimEngine"
-	architecture "x86"
+	platforms { "Win32", "x64" }
+	filter "platforms:Win32"
+		architecture "x86"
+	filter "platforms:x64"
+		architecture "x86_64"
+	filter {}
 	startproject "Vanir"
 	system "windows"
 	

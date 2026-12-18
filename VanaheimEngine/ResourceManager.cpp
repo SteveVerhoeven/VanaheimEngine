@@ -293,7 +293,7 @@ void ResourceManager::ClearResources(const bool keepEditorResources)
 			return false;
 		}), m_pTextures.end());
 
-		m_TextureFreeId = m_pTextures.size();
+		m_TextureFreeId = static_cast<int>(m_pTextures.size());
 	}
 	else
 	{

@@ -38,70 +38,16 @@ project "Vanir"
 	filter "system:windows"
 		system "windows"
 		systemversion "latest"
-			
+
+	filter {}
+	includedirs { "%{IncludeDir.IMGUI}" }
+	graphicsDependencies()
 	filter "configurations:Debug"
 		runtime "Debug"
-		symbols "on"		
-		includedirs
-		{	
-			-- Mutual
-			"%{IncludeDir.IMGUI}",
-			"%{IncludeDir.DXTEX}",	
-			"%{IncludeDir.DXEFFECTS}",
-			-- Specific
-			"%{IncludeDir.VLD}"
-		}
-		libdirs
-		{			
-			-- Mutual
-			"%{LibraryDir.DXTEX}",
-			"%{LibraryDir.DXEFFECTS}",
-			-- Specific
-			"%{LibraryDir.VLD32}"
-			
-		}
-		links
-		{
-			-- Mutual
-			"DxTex_vc14_Debug.lib",
-			"DxEffects11_vc14_Debug.lib",
-			-- Specific
-			"vld.lib"			
-		}
-		defines
-		{
-			"_DEBUG"
-		}
-
+		symbols "on"
+		defines { "_DEBUG" }
 	filter "configurations:Release"
 		runtime "Release"
-		optimize "on"		
-		includedirs
-		{
-			-- Mutual
-			"%{IncludeDir.IMGUI}",
-			"%{IncludeDir.DXTEX}",	
-			"%{IncludeDir.DXEFFECTS}",
-			-- Specific
-			
-		}
-		libdirs
-		{
-			-- Mutual
-			"%{LibraryDir.DXTEX}",
-			"%{LibraryDir.DXEFFECTS}",
-			-- Specific
-			
-		}
-		links
-		{
-			-- Mutual
-			"DxTex_vc14_Release.lib",
-			"DxEffects11_vc14_Release.lib"
-			-- Specific
-			
-		}
-		defines
-		{
-			"NDEBUG"
-		}
+		optimize "on"
+		defines { "NDEBUG" }
+	filter {}

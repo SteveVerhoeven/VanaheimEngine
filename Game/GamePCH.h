@@ -18,7 +18,7 @@
 // DirectX includes
 // ----------------------------
 // Reference: https://fx11.codeplex.com/
-#include <../Libs/DX_Effects11/include/d3dx11effect.h>
+#include <d3dx11effect.h>
 #include <DirectXMath.h>
 
 // ----------------------------

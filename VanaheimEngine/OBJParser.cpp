@@ -2,6 +2,9 @@
 #include "OBJParser.h"
 #include <filesystem>
 
+// .vemeta3 was written by Win32. Both counts are little-endian 32-bit words.
+static_assert(sizeof(Vertex_Input) == 88, "Changing the vertex layout needs a new cache version");
+
 struct VertexCheck
 {
 	bool found{ false };
@@ -49,8 +52,8 @@ void OBJParser::ReadMeshMetaData(const std::string& filePath, std::vector<Vertex
 	}
 
 	// Read in vertex number
-	size_t vertexCount{};
-	wf.read((char*)&vertexCount, sizeof(size_t));
+	uint32_t vertexCount{};
+	wf.read((char*)&vertexCount, sizeof(vertexCount));
 
 	// Create a vBuffer and reserver the correct amount
 	if (!wf || vertexCount > 10000000u) return;
@@ -65,8 +68,8 @@ void OBJParser::ReadMeshMetaData(const std::string& filePath, std::vector<Vertex
 	}
 
 	// Read in index number
-	size_t indexCount{};
-	wf.read((char*)&indexCount, sizeof(size_t));
+	uint32_t indexCount{};
+	wf.read((char*)&indexCount, sizeof(indexCount));
 
 	// Create a iBuffer and reserver the correct amount
 	if (!wf || indexCount > 30000000u) { vBuffer.clear(); return; }
@@ -246,6 +249,7 @@ void OBJParser::checkVertexExists(VertexCheck& vCheck0, VertexCheck& vCheck1, Ve
 
 void OBJParser::ConvertToBinFormat(const std::string& filePath, const std::vector<Vertex_Input>& vBuffer, const std::vector<uint32_t>& iBuffer)
 {
+	if (vBuffer.size() > 10000000u || iBuffer.size() > 30000000u) return;
 	std::ofstream wf(filePath, std::ios::binary);
 	if (!wf)
 	{
@@ -253,15 +257,15 @@ void OBJParser::ConvertToBinFormat(const std::string& filePath, const std::vecto
 		return;
 	}
 
-	const size_t vBufferSize{ vBuffer.size() };
-	wf.write((char*)&vBufferSize, sizeof(size_t));
+	const auto vBufferSize = static_cast<uint32_t>(vBuffer.size());
+	wf.write((char*)&vBufferSize, sizeof(vBufferSize));
 	for (size_t vertex = 0; vertex < vBufferSize; ++vertex)
 	{
 		wf.write((char*)&vBuffer[vertex], sizeof(Vertex_Input));
 	}
 
-	const size_t iBufferSize{ iBuffer.size() };
-	wf.write((char*)&iBufferSize, sizeof(size_t));
+	const auto iBufferSize = static_cast<uint32_t>(iBuffer.size());
+	wf.write((char*)&iBufferSize, sizeof(iBufferSize));
 	for (size_t index = 0; index < iBufferSize; ++index)
 	{
 		wf.write((char*)&iBuffer[index], sizeof(uint32_t));

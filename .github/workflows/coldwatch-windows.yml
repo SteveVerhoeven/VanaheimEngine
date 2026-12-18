@@ -7,10 +7,22 @@ permissions:
   contents: read
 jobs:
   build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Win32
+            arch: x86
+          - platform: x64
+            arch: x64
     runs-on: windows-2022
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Build pinned x64 DX11 dependencies
+        if: matrix.platform == 'x64'
+        shell: pwsh
+        run: ./scripts/Build-Graphics.ps1
       - name: Generate Visual Studio solution
         shell: pwsh
         run: |
@@ -26,18 +38,31 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           & $fxc.FullName /nologo /T fx_5_0 /Fo "$env:RUNNER_TEMP\tone-map.fxo" VanaheimEngine/Resources/Shaders/ToneMap.fx
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Compile Release x86
+      - name: Compile and verify ${{ matrix.platform }} binaries
         shell: pwsh
         run: |
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
           $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
           if (!$msbuild) { throw 'MSBuild not found' }
-          & $msbuild VanaheimEngine.sln /m /p:Configuration=Release /p:Platform=Win32 /bl:build.binlog
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $platform = '${{ matrix.platform }}'
+          $configs = @('Release')
+          if ($platform -eq 'x64') { $configs += 'Debug' }
+          foreach ($cfg in $configs) {
+            & $msbuild VanaheimEngine.sln /m /p:Configuration=$cfg /p:Platform=$platform /bl:"build-$cfg.binlog"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $exe = @(Get-ChildItem "bin/$cfg-*/Vanir/Vanir.exe")
+            if ($exe.Count -ne 1) { throw "Expected one $cfg editor" }
+            $bytes = [IO.File]::ReadAllBytes($exe[0].FullName)
+            $offset = [BitConverter]::ToInt32($bytes, 0x3c)
+            $machine = [BitConverter]::ToUInt16($bytes, $offset + 4)
+            $expected = if ($platform -eq 'x64') { 0x8664 } else { 0x14c }
+            if ($machine -ne $expected) { throw "Wrong machine type for $cfg $platform" }
+            Write-Host ("Verified {0} PE machine 0x{1:X4}" -f $cfg,$machine)
+          }
       - name: Assemble portable Windows test package
         shell: pwsh
         run: |
-          $exe = Get-ChildItem bin -Filter Vanir.exe -Recurse | Select-Object -First 1
+          $exe = Get-Item 'bin/Release-*/Vanir/Vanir.exe'
           if (!$exe) { throw 'Vanir.exe not found' }
           $root = Join-Path $PWD 'dist/Vanaheim'
           New-Item -ItemType Directory -Force "$root/Vanir","$root/VanaheimEngine","$root/Game" | Out-Null
@@ -51,6 +76,11 @@ jobs:
           Copy-Item docs/TESTING.md "$root/"
           Copy-Item docs/FOUNDATION-AUDIT.md "$root/"
           Copy-Item scripts/Launch-Vanir.cmd "$root/"
+          Set-Content "$root/BUILD-ARCH.txt" '${{ matrix.arch }}'
+          if ('${{ matrix.platform }}' -eq 'x64') {
+            Copy-Item .deps/FX11/LICENSE "$root/FX11-LICENSE.txt"
+            Copy-Item .deps/DirectXTex/LICENSE "$root/DirectXTex-LICENSE.txt"
+          }
           Set-Content "$root/BUILD-COMMIT.txt" $env:GITHUB_SHA
       - name: Runtime smoke on packaged editor (DX11 WARP)
         shell: pwsh
@@ -82,7 +112,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: runtime-diagnostics
+          name: runtime-diagnostics-${{ matrix.arch }}
           path: |
             dist/Smoke/Vanir/smoke-*.txt
             dist/Smoke/Vanir/smoke-*.bmp
@@ -90,13 +120,13 @@ jobs:
       - name: Upload validated Windows package
         uses: actions/upload-artifact@v4
         with:
-          name: vanaheim-windows-x86-${{ github.sha }}
+          name: vanaheim-windows-${{ matrix.arch }}-${{ github.sha }}
           path: dist/Vanaheim/
           if-no-files-found: error
       - name: Upload build diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: build-diagnostics
-          path: build.binlog
+          name: build-diagnostics-${{ matrix.arch }}
+          path: build-*.binlog
           if-no-files-found: ignore

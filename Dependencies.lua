@@ -13,10 +13,23 @@ LibraryDir["DXTEX"] = "%{wks.location}/Libs/DX_Tex/lib"
 LibraryDir["DXERROR"] = "%{wks.location}/Libs/DX_Error/lib"
 LibraryDir["DXEFFECTS"] = "%{wks.location}/Libs/DX_Effects11/lib"
 
-Library = {}
-Library["VLD"] = "%{LibraryDir.VLD32}/vld.lib"
-Library["DXTEX_DEBUG"] = "%{LibraryDir.DXTEX}/DxTex_vc14_Debug.lib"
-Library["DXTEX_RELEASE"] = "%{LibraryDir.DXTEX}/DxTex_vc14_Release.lib"
-Library["DXERROR"] = "%{LibraryDir.DXERROR}/DX_Error.lib"
-Library["DXEFFECTS_DEBUG"] = "%{LibraryDir.DXEFFECTS}/DxEffects11_vc14_Debug.lib"
-Library["DXEFFECTS_RELEASE"] = "%{LibraryDir.DXEFFECTS}/DxEffects11_vc14_Release.lib"
+-- Use a matching header/library pair on every project, including the PCHs.
+function graphicsDependencies()
+	filter "platforms:x64"
+		includedirs { "%{wks.location}/.deps/DirectXTex/DirectXTex", "%{wks.location}/.deps/FX11/inc" }
+		libdirs {
+			"%{wks.location}/.deps/DirectXTex-build/lib/%{cfg.buildcfg}",
+			"%{wks.location}/.deps/FX11-build/lib/%{cfg.buildcfg}"
+		}
+		links { "DirectXTex", "Effects11", "windowscodecs" }
+	filter "platforms:Win32"
+		includedirs { "%{IncludeDir.DXTEX}", "%{IncludeDir.DXEFFECTS}" }
+		libdirs { "%{LibraryDir.DXTEX}", "%{LibraryDir.DXEFFECTS}" }
+	filter { "platforms:Win32", "configurations:Debug" }
+		includedirs { "%{IncludeDir.DXERROR}", "%{IncludeDir.VLD}" }
+		libdirs { "%{LibraryDir.VLD32}", "%{LibraryDir.DXERROR}" }
+		links { "DxTex_vc14_Debug", "DxEffects11_vc14_Debug", "vld", "DX_Error" }
+	filter { "platforms:Win32", "configurations:Release" }
+		links { "DxTex_vc14_Release", "DxEffects11_vc14_Release" }
+	filter {}
+end

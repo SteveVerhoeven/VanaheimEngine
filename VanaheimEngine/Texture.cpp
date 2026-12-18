@@ -64,7 +64,13 @@ void Texture::Initialize(const std::string& filePath)
 	// Explanation for all parameters in link below
 	// Reference: https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-createshaderresourceview
 	HRESULT hr = DirectX::CreateShaderResourceViewEx(pD3DDevice, srcImages, nimages, metadata,
-		D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0, m_colorSpace == ColorSpace::SRGB, ppSRV);
+		D3D11_USAGE_DEFAULT, D3D11_BIND_SHADER_RESOURCE, 0, 0,
+#ifdef _WIN64
+		m_colorSpace == ColorSpace::SRGB ? DirectX::CREATETEX_FORCE_SRGB : DirectX::CREATETEX_DEFAULT,
+#else
+		m_colorSpace == ColorSpace::SRGB,
+#endif
+		ppSRV);
 	if (SUCCEEDED(hr)) { DELETE_RESOURCE(m_pShaderResourceView); m_pShaderResourceView = newView; m_Path = filePath; }
 	else if (newView) newView->Release();
 	LOG_HRESULT(hr, "Texture::Initialize", __FILE__, std::to_string(__LINE__));
@@ -152,6 +158,6 @@ void Texture::LoadImageFromFile(DirectX::ScratchImage* pImage, DirectX::TexMetad
 	}
 	else
 	{
-		LOG_HRESULT(LoadFromWICFile(widePath.c_str(), DirectX::TEX_FILTER_DEFAULT, &info, *pImage), "Texture::LoadImageFromFile", __FILE__, std::to_string(__LINE__));
+		LOG_HRESULT(LoadFromWICFile(widePath.c_str(), DirectX::WIC_FLAGS_NONE, &info, *pImage), "Texture::LoadImageFromFile", __FILE__, std::to_string(__LINE__));
 	}
 }

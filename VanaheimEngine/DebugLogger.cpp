@@ -2,7 +2,8 @@
 #include "DebugLogger.h"
 
 #include <string>
-#if defined(DEBUG) || defined(_DEBUG)
+#include <system_error>
+#if !defined(_WIN64) && (defined(DEBUG) || defined(_DEBUG))
 #include <dxerr.h>
 #endif
 
@@ -192,7 +193,9 @@ void DebugLogger::OutputMessageBox_HRESULT(LPCSTR errMsg)
 
 std::string DebugLogger::GetErrorName(HRESULT hr)
 { 
-	#if defined(DEBUG) || defined(_DEBUG)
+	#if defined(_WIN64) && defined(_DEBUG)
+	return "HRESULT " + std::to_string(static_cast<unsigned long>(hr));
+	#elif defined(DEBUG) || defined(_DEBUG)
 	return DXGetErrorString(hr);
 	#else
 	UNREFERENCED_PARAMETER(hr);
@@ -201,7 +204,9 @@ std::string DebugLogger::GetErrorName(HRESULT hr)
 }
 std::string DebugLogger::GetErrorDescription(HRESULT hr)
 {
-	#if defined(DEBUG) || defined(_DEBUG)
+	#if defined(_WIN64) && defined(_DEBUG)
+	return std::system_category().message(static_cast<int>(hr));
+	#elif defined(DEBUG) || defined(_DEBUG)
 	char buf[512];
 	DXGetErrorDescription(hr, buf, sizeof(buf));
 	return std::string(buf);

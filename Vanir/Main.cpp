@@ -5,7 +5,7 @@
 #include "VanirPCH.h"
 
 // Visual Leak Detector
-#if defined(DEBUG) | defined(_DEBUG)
+#if !defined(_WIN64) && (defined(DEBUG) || defined(_DEBUG))
 #include <vld.h>
 #endif
 

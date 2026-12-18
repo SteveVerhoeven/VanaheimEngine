@@ -105,7 +105,8 @@ HRESULT Line::CreateInstanceBuffer(ID3D11Device* pDevice)
 	D3D11_BUFFER_DESC instBuffDesc;
 	ZeroMemory(&instBuffDesc, sizeof(instBuffDesc));
 	instBuffDesc.Usage = D3D11_USAGE_DEFAULT;
-	instBuffDesc.ByteWidth = sizeof(DirectX::XMFLOAT3) * m_AmountInstances;
+	if (m_AmountInstances > UINT_MAX / sizeof(DirectX::XMFLOAT3)) return E_INVALIDARG;
+	instBuffDesc.ByteWidth = static_cast<UINT>(sizeof(DirectX::XMFLOAT3) * m_AmountInstances);
 	instBuffDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
 	instBuffDesc.CPUAccessFlags = 0;
 	instBuffDesc.MiscFlags = 0;
@@ -139,7 +140,8 @@ HRESULT Line::CreateInstanceBufferLengthV1(ID3D11Device* pDevice)
 	D3D11_BUFFER_DESC instBuffDesc;
 	ZeroMemory(&instBuffDesc, sizeof(instBuffDesc));
 	instBuffDesc.Usage = D3D11_USAGE_DEFAULT;
-	instBuffDesc.ByteWidth = sizeof(DirectX::XMFLOAT4) * (2 * m_AmountInstances);
+	if (m_AmountInstances > UINT_MAX / (2u * sizeof(DirectX::XMFLOAT4))) return E_INVALIDARG;
+	instBuffDesc.ByteWidth = static_cast<UINT>(sizeof(DirectX::XMFLOAT4) * (2 * m_AmountInstances));
 	instBuffDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
 	instBuffDesc.CPUAccessFlags = 0;
 	instBuffDesc.MiscFlags = 0;
@@ -165,7 +167,8 @@ HRESULT Line::CreateInstanceBufferLengthV2(ID3D11Device* pDevice)
 	D3D11_BUFFER_DESC instBuffDesc;
 	ZeroMemory(&instBuffDesc, sizeof(instBuffDesc));
 	instBuffDesc.Usage = D3D11_USAGE_DEFAULT;
-	instBuffDesc.ByteWidth = sizeof(DirectX::XMFLOAT4) * (2 * m_AmountInstances);
+	if (m_AmountInstances > UINT_MAX / (2u * sizeof(DirectX::XMFLOAT4))) return E_INVALIDARG;
+	instBuffDesc.ByteWidth = static_cast<UINT>(sizeof(DirectX::XMFLOAT4) * (2 * m_AmountInstances));
 	instBuffDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
 	instBuffDesc.CPUAccessFlags = 0;
 	instBuffDesc.MiscFlags = 0;
