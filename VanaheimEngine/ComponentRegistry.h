@@ -4,6 +4,7 @@
 #include "CameraComponent.h"
 #include "TransformComponent.h"
 #include "SpinComponent.h"
+#include "PhysicsBodyComponent.h"
 #include <memory>
 #include <type_traits>
 #include <cmath>
@@ -54,9 +55,12 @@ template<class T> struct Property {
     bool (*visible)(const T&)=nullptr;
     bool (*allowed)(const T&,float)=nullptr;
 
+    const char* choices=nullptr;
+    bool integer=false;
+
     bool Valid(float n) const {
         return std::isfinite(n) && n>=range.minimum && n<=range.maximum &&
-            (!toggle || n==0.f || n==1.f);
+            (!(integer || choices) || std::trunc(n)==n) && (!toggle || n==0.f || n==1.f);
     }
     bool Apply(T& target,float n) const {
         if(!Valid(n) || (allowed && !allowed(target,n)))return false;
@@ -148,9 +152,46 @@ inline constexpr Schema<SpinComponent,2> spin={"spin","Spin",1,{
         [](SpinComponent& c,float n){c.degreesPerSecond=n;}}
 }};
 
+using Body=PhysicsBodyComponent;
+using BodySettings=Physics::Settings;
+template<auto Member>
+constexpr Property<Body> BodyField(const char* key,Scalar range,
+    bool (*visible)(const Body&)=nullptr,const char* choices=nullptr){
+    using Value=std::decay_t<decltype(BodySettings{}.*Member)>;
+    return {key,range,std::is_same_v<Value,bool>,
+        [](const Body& b){return static_cast<float>(b.settings.*Member);},
+        [](Body& b,float n){
+            if constexpr(std::is_same_v<Value,bool>) b.settings.*Member=n!=0.f;
+            else if constexpr(std::is_enum_v<Value>) b.settings.*Member=static_cast<Value>(static_cast<int>(n));
+            else b.settings.*Member=static_cast<Value>(n);
+        },visible,nullptr,choices,std::is_integral_v<Value>};
+}
+inline bool BoxBody(const Body& b){return b.settings.shape==Physics::Shape::Box;}
+inline bool MovingBody(const Body& b){return b.settings.movable;}
+inline constexpr Schema<Body,15> physicsBody={"physics","Physics body",1,{
+    BodyField<&BodySettings::enabled>("enabled",{"Enabled",0,1,1,1}),
+    BodyField<&BodySettings::movable>("dynamic",{"Dynamic",0,1,1,0}),
+    BodyField<&BodySettings::gravity>("gravity",{"Gravity",0,1,1,1},MovingBody),
+    BodyField<&BodySettings::mass>("mass",{"Mass (kg)",.001f,100000,.1f,1},MovingBody),
+    BodyField<&BodySettings::trigger>("trigger",{"Trigger",0,1,1,0}),
+    BodyField<&BodySettings::shape>("shape",{"Shape",0,2,1,0},nullptr,"Box\0Sphere\0Capsule\0"),
+    BodyField<&BodySettings::halfX>("halfX",{"Half width",.001f,100000,.05f,.5f},BoxBody),
+    BodyField<&BodySettings::halfY>("halfY",{"Half height",.001f,100000,.05f,.5f},BoxBody),
+    BodyField<&BodySettings::halfZ>("halfZ",{"Half depth",.001f,100000,.05f,.5f},BoxBody),
+    BodyField<&BodySettings::radius>("radius",{"Radius",.001f,100000,.05f,.5f},
+        [](const Body& b){return !BoxBody(b);}),
+    BodyField<&BodySettings::height>("height",{"Cylinder height",.001f,100000,.05f,1},
+        [](const Body& b){return b.settings.shape==Physics::Shape::Capsule;}),
+    BodyField<&BodySettings::friction>("friction",{"Friction",0,10,.01f,.5f}),
+    BodyField<&BodySettings::bounce>("bounce",{"Bounciness",0,1,.01f,0}),
+    BodyField<&BodySettings::category>("category",{"Category bits",1,65535,1,1}),
+    BodyField<&BodySettings::mask>("mask",{"Collide mask",0,65535,1,65535})
+}};
+
 // Register a new schema here once. All consumers visit this same list.
 template<class Visitor> void Visit(Visitor&& visit){
     visit(spin);
+    visit(physicsBody);
 }
 
 struct Snapshot {

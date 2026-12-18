@@ -332,6 +332,14 @@ void InspectorUI::DrawComponents()
                 edited=ImGui::Checkbox(prop.range.name,&value);
                 number=float(value);
                 if(ImGui::IsItemClicked(1)){number=prop.range.initial;edited=true;}
+            }else if(prop.choices || prop.integer){
+                int value=static_cast<int>(number);
+                ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x*.52f);
+                if(prop.choices)edited=ImGui::Combo(prop.range.name,&value,prop.choices);
+                else edited=ImGui::DragInt(prop.range.name,&value,1.f,static_cast<int>(prop.range.minimum),
+                    static_cast<int>(prop.range.maximum),"%d",ImGuiSliderFlags_AlwaysClamp);
+                number=static_cast<float>(value);
+                if(ImGui::IsItemClicked(1)){number=prop.range.initial;edited=true;}
             }else edited=field(prop.range,number);
             ImGui::PopID();
             if(edited)for(auto* obj:selection)prop.Edit(*obj,number);

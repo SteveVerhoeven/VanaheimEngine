@@ -1,5 +1,6 @@
 #pragma once
 #include "PlaySession.h"
+#include "PhysicsOverlay.h"
 #include "ComponentRegistry.h"
 
 // The play surface is separate from edit tools, history and file commands.
@@ -39,6 +40,7 @@ inline bool DrawPlayControls(PlaySession& play){
     ImGui::SetCursorPos({pos.x+(space.x-width)*.5f,pos.y+(space.y-height)*.5f});
     auto* gfx=Locator::GetGraphicsService();
     ImGui::Image(gfx->GetShaderResourceView_Game(),{width,height});
+    if(play.drawColliders && play.Bodies().Count())DrawPhysicsOverlay(play,ImGui::GetItemRectMin(),width,height);
     play.input={};
     if(ImGui::IsItemHovered()){
         if(ImGui::IsMouseClicked(0)){
@@ -55,6 +57,13 @@ inline bool DrawPlayControls(PlaySession& play){
     ImGui::BeginChild("Runtime inspector",{0,0});
     ImGui::TextUnformatted("Runtime inspector");
     ImGui::TextWrapped("Changes here are discarded on Stop.");
+    if(play.Bodies().Count()){
+        ImGui::Checkbox("Show colliders",&play.drawColliders);
+        ImGui::SameLine();
+        ImGui::TextDisabled("%zu bodies",play.Bodies().Count());
+        if(play.drawColliders)ImGui::TextWrapped("Blue static / Green dynamic / Amber trigger / White selected");
+        if(play.drawColliders && play.Bodies().Count()>64)ImGui::TextDisabled("Showing first 64 bodies");
+    }
     ImGui::BeginChild("Play objects",{0,(std::max)(55.f,room.y*.32f)},true);
     GameObject* selected=nullptr;
     for(auto* obj:play.World().GetObjects()){
@@ -72,10 +81,18 @@ inline bool DrawPlayControls(PlaySession& play){
         ImGui::SetNextItemWidth(-1);
         if(ImGui::DragFloat3("##position",&p.x,.05f,-100000.f,100000.f,"%.2f",ImGuiSliderFlags_AlwaysClamp)){
             t->Translate(p);
+            play.Bodies().SyncEdits(selected);
             play.World().FixedUpdate(0.f);
         }
         ImGui::Text("Yaw  %.1f deg",DirectX::XMConvertToDegrees(t->GetLocalRotationRadians().y));
-        if(auto* spin=selected->GetComponent<SpinComponent>()){
+        auto& simulation=play.Bodies().Simulation();
+        auto* body=simulation.GetSettings(play.selected);
+        if(body){
+            const auto v=simulation.Velocity(play.selected);
+            ImGui::Text("Body %llu   %s",play.selected,body->movable?"Dynamic":"Static");
+            ImGui::Text("Velocity  %.2f  %.2f  %.2f",v.x,v.y,v.z);
+        }
+        if(auto* spin=selected->GetComponent<SpinComponent>();spin && (!body || !body->movable)){
             ImGui::Checkbox("Spin",&spin->enabled);
             ImGui::SetNextItemWidth(-1);
             ImGui::DragFloat("##speed",&spin->degreesPerSecond,1.f,-720.f,720.f,"%.1f deg/s",ImGuiSliderFlags_AlwaysClamp);

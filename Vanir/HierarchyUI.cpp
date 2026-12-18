@@ -1,6 +1,7 @@
 #include "VanirPCH.h"
 #include "HierarchyUI.h"
 #include "EditorHistory.h"
+#include "PhysicsFixture.h"
 #include "Scene.h"
 #include "Vanir.h"
 #include "Glyph.h"
@@ -81,6 +82,16 @@ void HierarchyUI::Draw()
     if(ImGui::BeginPopup("Create")){
         if(ImGui::MenuItem("Empty object")) m_pScene->AddEmptyGameObject();
         if(ImGui::MenuItem("Camera")) m_pScene->AddCamera();
+        if(ImGui::MenuItem("Physics drop test")){
+            auto* eye=m_pScene->GetSceneCamera()->GetComponent<TransformComponent>();
+            const auto origin=eye->GetPosition(),forward=eye->GetForward();
+            auto& history=m_pInspectorUI->History();
+            history.Commit();
+            auto* sphere=AddPhysicsDrop(*m_pScene,{origin.x+forward.x*10.f,origin.y+forward.y*10.f,origin.z+forward.z*10.f});
+            m_pInspectorUI->SetHighlightedGameObject(sphere);
+            history.Label("Create physics drop test");
+            history.Commit();
+        }
         if(ImGui::MenuItem("Expand all"))expand=1;
         if(ImGui::MenuItem("Collapse all"))expand=-1;
         ImGui::EndPopup();

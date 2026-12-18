@@ -1,5 +1,6 @@
 #pragma once
 #include "Scene.h"
+#include "ScenePhysics.h"
 #include "SceneSerializer.h"
 #include "SpinComponent.h"
 #include "Graphics.h"
@@ -14,6 +15,7 @@ class PlaySession final {
     ResourceManager resources; // Destroyed last.
     GameObject camera{"Play camera"};
     Scene world;
+    std::unique_ptr<ScenePhysics> physics;
     ResourceManager* originalResources=Locator::GetResourceManagerService();
     CameraComponent* originalCamera=Locator::GetSceneCameraService();
     SceneManager* scenes=Locator::GetSceneManagerService();
@@ -23,7 +25,7 @@ class PlaySession final {
     bool bound=false,paused=false;
     double remainder=0;
     unsigned long long ticks=0;
-    static constexpr double interval=1.0/60.0;
+    static constexpr double interval=Physics::World::Interval;
     void Log(const char* label){
         if(events.size()==32)events.pop_front();
         events.emplace_back(std::to_string(ticks)+"   "+label);
@@ -47,9 +49,17 @@ class PlaySession final {
         }
         for(auto* obj:world.GetObjects())if(!obj->GetToBeRemoved())obj->RuntimeUpdate(step);
         world.Update(step);
+        physics->Step();
         world.FixedUpdate(step);
         world.LateUpdate();
         ++ticks;
+        for(const auto& event:physics->Simulation().Events()){
+            if(event.phase==Physics::Phase::Stay)continue;
+            const auto label=std::string(event.trigger?"Trigger ":"Contact ")+
+                (event.phase==Physics::Phase::Begin?"begin  ":"end  ")+
+                std::to_string(event.a)+" / "+std::to_string(event.b);
+            Log(label.c_str());
+        }
         scenes->SetPlayTime(static_cast<float>(ticks*interval));
     }
     PlaySession()=default;
@@ -78,6 +88,7 @@ class PlaySession final {
         SceneSerializer reader;
         if(!reader.RestoreSnapshot(bytes,world))throw std::runtime_error(reader.error);
         world.ActivateScene();
+        physics=std::make_unique<ScenePhysics>(world);
         scenes->SetPlayScene(&world);
         graphics->gameView=true;
         graphics->editorView=0;
@@ -103,6 +114,8 @@ public:
         graphics->gameView=originalGameView;
     }
     Scene& World(){return world;}
+    ScenePhysics& Bodies(){return *physics;}
+    bool drawColliders=true;
     bool Paused()const{return paused;}
     unsigned long long Ticks()const{return ticks;}
     void Pause(bool value){

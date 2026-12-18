@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.8.0 DX11 editor)
+# VanaheimEngine Windows test instructions (v0.8.1 DX11 editor)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -11,16 +11,35 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 12 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
 
-## x64 migration checkpoint before physics
+## v0.8.1 physics in Play
+
+1. Aim the scene camera into open space. Choose **Hierarchy → + → Physics drop test**. This inserts four editable objects ten units ahead. They have no meshes. Press Play to see their outlines.
+2. Watch the green sphere and capsule pass through the amber trigger and settle on the blue floor. Check the log for trigger entry, exit and contact. Select an object in the runtime inspector to see its ID, velocity and white outline.
+3. Press Space to pause. Drag the sphere’s position upward in the inspector. F10 advances one 60 Hz tick. Resume and check that it lands again. Toggle **Show colliders** to hide the outlines. The overlay displays the first 64 bodies.
+4. Esc stops Play. Confirm the editor still has the original heights. Undo removes the group. Redo, save a copy, reopen and repeat Play to check persistence.
+5. For your own meshes use **Inspector → Add component → Physics body**. Default bodies are static. Enable Dynamic for falling objects. Use a scene root with Spin disabled for dynamic bodies. A trigger reports overlaps without pushing the other body. Both category and mask must permit a collision. Category 2 with mask 1 interacts with category 1 if that body's mask includes 2. A zero mask disables contacts.
+6. Shapes are centered on the object. Box values are half extents. A sphere uses the largest scale axis. A capsule uses the largest horizontal scale for radius and local Y for cylinder height, excluding the two caps. Use positive scale without shear. Stop Play before changing shapes, scale or filters. This milestone uses discrete primitive collision. Fast bodies can tunnel through thin geometry. Mesh colliders, character movement and continuous collision remain open.
+
+The engine wraps [ReactPhysics3D v0.10.2](https://github.com/DanielChappuis/reactphysics3d/tree/cd958bbc0c6e84a869388cba6613f10cc645b3cb) behind PhysicsWorld.h. It builds from source for both architectures, supplies the three primitive shapes, overlap and contact callbacks, and filtered ray queries. The bundled PhysX binaries target Win32. ReactPhysics3D-LICENSE.txt travels with each packaged editor. Existing scenes stay on format 3 with optional versioned physics records. Use the new editor to open scenes with those records.
+
+Windows CI checks the drop in a runtime snapshot, including pause, step, filtered queries, rejection of a parented dynamic body and cleanup. Read smoke-physics.txt in runtime diagnostics. For an independent C++17 check from the repository root with GCC and the pinned dependency present, run
+
+```sh
+g++ -std=c++17 -I.deps/reactphysics3d/include tests/PhysicsWorldTests.cpp VanaheimEngine/PhysicsWorld.cpp $(find .deps/reactphysics3d/src -name '*.cpp') -o .deps/physics-tests
+.deps/physics-tests
+```
+
+## Building x64 and Win32
 
 Use Visual Studio 2022 with Desktop development with C++, a Windows 10/11 SDK, CMake 3.20+ and Git. From the repository root in PowerShell:
 
 ```powershell
 ./scripts/Build-Graphics.ps1
+./scripts/Fetch-Physics.ps1
 ./Libs/Premake/premake5.exe vs2022
 ```
 
-Open VanaheimEngine.sln and choose x64 Release or Debug. The script builds the pinned Microsoft FX11 and DirectXTex sources under .deps. Win32 still uses the bundled binaries and does not require the script. Visual Leak Detector and the legacy DX_Error binary are Win32 Debug only. The vendored x86 PhysX and FMOD binaries are not linked. Debug requires the development tools and DX11 debug layer.
+Open VanaheimEngine.sln and choose x64 Release or Debug. The script builds the pinned Microsoft FX11 and DirectXTex sources under .deps. Win32 uses bundled graphics binaries and skips Build-Graphics.ps1. Both architectures require Fetch-Physics.ps1. Visual Leak Detector and the legacy DX_Error binary are Win32 Debug only. The vendored x86 PhysX and FMOD binaries are not linked. Debug requires the development tools and DX11 debug layer.
 
 Each clean CI job checks its PE machine type before packaging the Release editor. Run the tests above on a physical GPU with the x64 package. Use copies of your existing projects. Load a Win32 scene with a mesh cache, save under a new name, reopen on both architectures and compare the mesh, materials, transforms and rendering. Repeat Play/Stop and check keyboard focus, window close, DPI and GPU memory. Record both BUILD files, GPU and driver with the result. Keep the prior Win32 package available until these checks pass. This is the editor build. Standalone game distribution remains a later milestone.
 
@@ -32,7 +51,7 @@ Each clean CI job checks its PE machine type before packaging the Release editor
 4. Close the window while playing with unsaved edits. Play ends before the save prompt. Cancel returns to the authored scene. The runtime has no file commands. Editing, imports and autosaving resume after Stop.
 5. Check smoke-play.txt for ten small sessions, rejected startup, close cleanup, input, edit history and a full-scene render on frame 8. Compare smoke-play.bmp with the restored scene. Live-object counts do not measure graphics-driver allocations. Repeat on a physical GPU with the debug allocator.
 
-Play uses scene format 3, including its 128 MiB limit. It needs memory for a second scene and separate mesh resources in the editor process. A missing asset or invalid snapshot cancels startup. This version supports the Spin behaviour and camera controls. Physics is scheduled for a later version.
+Play uses scene format 3, including its 128 MiB limit. It needs memory for a second scene and separate mesh resources in the editor process. A missing asset or invalid snapshot cancels startup. This version supports Spin, camera controls and optional physics bodies.
 
 ## Vanir v0.7.9
 

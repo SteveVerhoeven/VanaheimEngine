@@ -23,6 +23,9 @@ jobs:
         if: matrix.platform == 'x64'
         shell: pwsh
         run: ./scripts/Build-Graphics.ps1
+      - name: Fetch pinned physics sources
+        shell: pwsh
+        run: ./scripts/Fetch-Physics.ps1
       - name: Generate Visual Studio solution
         shell: pwsh
         run: |
@@ -73,6 +76,7 @@ jobs:
           Copy-Item VanaheimEngine/Resources "$root/VanaheimEngine/" -Recurse
           Copy-Item Game/Assets "$root/Game/" -Recurse
           Copy-Item Game/Resources "$root/Game/" -Recurse
+          Copy-Item .deps/reactphysics3d/LICENSE "$root/ReactPhysics3D-LICENSE.txt"
           Copy-Item docs/TESTING.md "$root/"
           Copy-Item docs/FOUNDATION-AUDIT.md "$root/"
           Copy-Item scripts/Launch-Vanir.cmd "$root/"
@@ -109,6 +113,8 @@ jobs:
             Add-Content "$dir/smoke-roundtrip.txt" "identicalFrameSHA256=$after"
             Get-Content "$dir/smoke-architecture.txt"
             Get-Content "$dir/smoke-result.txt"
+            if (!(Test-Path "$dir/smoke-physics.txt")) { throw 'No physics smoke result' }
+            Get-Content "$dir/smoke-physics.txt"
             if (Test-Path "$dir/smoke-errors.txt") {
               Get-Content "$dir/smoke-errors.txt"
               throw 'Engine reported runtime errors'

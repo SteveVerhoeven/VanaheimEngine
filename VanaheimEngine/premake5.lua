@@ -48,7 +48,8 @@ project "VanaheimEngine"
 
 	filter {}
 	includedirs { "%{IncludeDir.IMGUI}", "%{IncludeDir.yaml_cpp}" }
-	links { "IMGUI", "yaml-cpp" }
+	includedirs { "../.deps/reactphysics3d/include" }
+	links { "IMGUI", "yaml-cpp", "ReactPhysics3D" }
 	graphicsDependencies()
 	filter "action:vs*"
 		buildoptions { "/MP2" }

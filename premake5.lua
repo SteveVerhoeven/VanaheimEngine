@@ -22,7 +22,33 @@ workspace "VanaheimEngine"
 	
 outputdir = "%{cfg.buildcfg}-%{cfg.system}.%{cfg.architecture}"
 
+if not os.isfile(".deps/reactphysics3d/include/reactphysics3d/reactphysics3d.h") then
+    error("Run scripts/Fetch-Physics.ps1 before generating the solution.")
+end
+
 group "Dependencies"
+    project "ReactPhysics3D"
+        kind "StaticLib"
+        language "C++"
+        cppdialect "C++17"
+        staticruntime "off"
+        systemversion "latest"
+        targetdir ("bin/" .. outputdir .. "/%{prj.name}")
+        objdir ("bin-int/" .. outputdir .. "/%{prj.name}")
+        files { ".deps/reactphysics3d/src/**.cpp" }
+        includedirs { ".deps/reactphysics3d/include" }
+        filter "action:vs*"
+            buildoptions { "/MP2" }
+        filter "configurations:Debug"
+            runtime "Debug"
+            symbols "on"
+            defines { "_DEBUG" }
+        filter "configurations:Release"
+            runtime "Release"
+            optimize "on"
+            defines { "NDEBUG" }
+        filter {}
+
 	include "Libs/IMGUI"
 	include "Libs/Premake"
 	include "Libs/yaml_cpp"

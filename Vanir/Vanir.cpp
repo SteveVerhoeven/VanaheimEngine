@@ -5,6 +5,7 @@
 #include "AssetShelf.h"
 #include "Landscape.h"
 #include "PlayControls.h"
+#include "PhysicsSmoke.h"
 
 #include <SceneManager.h>
 #include <GeneratorManager.h>
@@ -400,6 +401,7 @@ try
     const auto position=eye->GetComponent<TransformComponent>()->GetPosition();
     const auto saved=ReadPlayFixture();
     check(!saved.empty() && !selection.empty(),"Missing scene or selection");
+    TestPhysicsPlay(*eye);
     Scene sample;
     auto* rotor=new GameObject("Test rotor");
     sample.AddGameObject(rotor);

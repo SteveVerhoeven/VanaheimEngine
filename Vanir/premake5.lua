@@ -24,6 +24,7 @@ project "Vanir"
 	links
 	{
 		"VanaheimEngine",
+		"ReactPhysics3D",
 		"Game"
 	}
 	defines
