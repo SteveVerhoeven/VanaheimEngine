@@ -25,6 +25,15 @@ namespace
 {
     bool CheckLightingSnapshots()
     {
+        // RestoreSnapshot replaces the active resource pool on success. Keep
+        // these empty-scene tests isolated from the editor's live yard meshes.
+        struct FixtureResources
+        {
+            ResourceManager* original=Locator::GetResourceManagerService();
+            ResourceManager pool;
+            FixtureResources() { Locator::ProvideResourceService(&pool); }
+            ~FixtureResources() { Locator::ProvideResourceService(original); }
+        } isolated;
         Scene source, restored;
         SceneSerializer serializer;
         LightingSettings settings;
