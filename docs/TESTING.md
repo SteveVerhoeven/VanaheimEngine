@@ -15,7 +15,7 @@ Do not enable that environment variable for normal play.
 
 Hover over Play, the title bar icons, hierarchy visibility and lock icons, viewport transforms, folder arrows and menu commands. Check the fade, accent border, brighter pressed state, delayed description and shortcut where available. Move off the control to dismiss the hint. With no selection, Duplicate should explain what is required. Empty Undo, Redo and folder history must stay disabled.
 
-The editor WARP run feeds mouse positions to ImGui at its 960 by 540 smoke resolution. Inspect smoke-ui01.txt for actual hover hits and smoke-ui01-2.bmp, 3.bmp and 10 through 15 for the toolbar, minimize control, disabled Redo, pointer exit and Add menu. Smoke mode removes the tooltip delay. Check normal timing and clicks separately.
+The editor WARP run feeds mouse positions to ImGui at its 960 by 540 smoke resolution. Inspect smoke-ui01.txt for actual hover hits and smoke-ui01-2.bmp, 3.bmp and 10 through 15 for disabled Duplicate, Play, the minimize control, Redo, pointer exit and the Add menu. Smoke mode removes the tooltip delay. Check normal timing and clicks separately.
 
 ## v0.9.9 Shadow submissions
 

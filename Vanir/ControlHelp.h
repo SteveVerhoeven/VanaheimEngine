@@ -17,7 +17,8 @@ inline void SmokeInput(){
     const int n=ImGui::GetFrameCount()+1;
     auto& io=ImGui::GetIO();
     io.ConfigInputTrickleEventQueue=false;
-    if(n==2 || n==3)io.AddMousePosEvent(178,65);
+    if(n==2)io.AddMousePosEvent(307,65);
+    else if(n==3)io.AddMousePosEvent(178,65);
     else if(n==10 || n==11)io.AddMousePosEvent(861,26);
     else if(n==12)io.AddMousePosEvent(414,66);
     else if(n==14 || n==15)io.AddMousePosEvent(275,109);
@@ -38,7 +39,7 @@ inline void Describe(const char* description,const char* key=nullptr,const char*
     const double now=ImGui::GetTime();
     if(hot.id && (frame>hot.frame+1 || (hot.id==id && !hover) || (hover && hot.id!=id))){
         leaving=hot;
-        leaving.start=now;
+        leaving.start=now-ImGui::GetIO().DeltaTime;
         hot={};
     }
     const auto a=ImGui::GetItemRectMin(), b=ImGui::GetItemRectMax();
@@ -70,8 +71,16 @@ inline void Describe(const char* description,const char* key=nullptr,const char*
     const float width=(std::max)(ImGui::CalcTextSize(description).x,why?ImGui::CalcTextSize(why).x:0.f)
         +2*pad+(key?ImGui::CalcTextSize(key).x+20.f:0.f);
     const float height=2*pad+line*(why?2.f:1.f);
-    const float x=(std::max)(v->Pos.x+4,(std::min)(a.x,v->Pos.x+v->Size.x-width-4));
-    const float y=b.y+height+9<v->Pos.y+v->Size.y?b.y+6:a.y-height-6;
+    float x=(std::max)(v->Pos.x+4,(std::min)(a.x,v->Pos.x+v->Size.x-width-4));
+    float y=b.y+height+9<v->Pos.y+v->Size.y?b.y+6:a.y-height-6;
+    if(ImGui::GetCurrentWindow()->Flags & ImGuiWindowFlags_Popup){
+        const auto origin=ImGui::GetWindowPos();
+        const float right=origin.x+ImGui::GetWindowWidth()+6;
+        if(right+width<v->Pos.x+v->Size.x || origin.x-width-6>v->Pos.x){
+            x=right+width<v->Pos.x+v->Size.x?right:origin.x-width-6;
+            y=(std::min)(a.y,v->Pos.y+v->Size.y-height-4);
+        }
+    }
     auto* front=ImGui::GetForegroundDrawList();
     front->AddRectFilled({x,y},{x+width,y+height},IM_COL32(13,22,32,252),5);
     front->AddRect({x,y},{x+width,y+height},color(.8f),5);

@@ -4,6 +4,15 @@ $root = Join-Path $PWD 'dist/Vanaheim'
 $game = Join-Path $PWD 'dist/Coldwatch'
 $test = Join-Path $PWD 'dist/Standalone test'
 $evidence = Join-Path $PWD 'dist/Smoke/Vanir'
+# The editor ran first. Check actual ImGui hits in the packaged editor.
+$hits = Get-Content "$evidence/smoke-ui01.txt"
+foreach ($expected in 'Copy the selected branch disabled=1','Run a temporary copy of the scene disabled=0',
+    'Minimize the editor disabled=0','Add a transform without a mesh disabled=0') {
+    if (!($hits | Select-String -Quiet -SimpleMatch -Pattern $expected)) { throw "Missing UI hover: $expected" }
+}
+foreach ($n in 2,3,10,11,12,13,14,15) {
+    if ((Get-Item "$evidence/smoke-ui01-$n.bmp").Length -lt 1024) { throw "Missing control frame $n" }
+}
 $exe = Get-Item 'bin/Release-*/Coldwatch/Coldwatch.exe'
 $bytes = [IO.File]::ReadAllBytes($exe.FullName)
 $offset = [BitConverter]::ToInt32($bytes,0x3c)
