@@ -9,6 +9,7 @@ float gWeathering = 0;
 float gOpacity = 1;
 TextureCube gEnvironment;
 float gEnvironmentStrength = 0;
+float gSkyFill = 0;
 SamplerState gProbeSampler
 {
     Filter = MIN_MAG_MIP_LINEAR;
@@ -109,23 +110,36 @@ float SampleCascade(Texture2D depthMap, float3 p, float nl)
 {
     float2 uv = p.xy * float2(0.5,-0.5) + 0.5;
     if (any(uv < 0) || any(uv > 1) || p.z < 0 || p.z > 1) return 1;
-    float depth = p.z - gShadowBias*(.42+.85*(1-nl));
+    // Bound the grazing-angle bias and account for the width of the filter.
+    float slope = min(3.0, sqrt(saturate(1-nl*nl)) / max(nl,.1));
+    float depth = p.z - .28*gShadowBias - slope*(.24*gShadowBias + .5*gShadowTexelSize.x);
+    if (gShadowTexelSize.x == 0) return depthMap.SampleCmpLevelZero(gShadowSampler,uv,depth);
     float visibility = 0;
     [unroll] for (int y=-1; y<=1; ++y)
         [unroll] for (int x=-1; x<=1; ++x)
-            visibility += depthMap.SampleCmpLevelZero(gShadowSampler,uv+float2(x,y)*gShadowTexelSize,depth);
-    return visibility / 9;
+        {
+            float weight = (2-abs(x))*(2-abs(y));
+            visibility += weight*depthMap.SampleCmpLevelZero(gShadowSampler,uv+float2(x,y)*gShadowTexelSize,depth);
+        }
+    return visibility / 16;
 }
-float ShadowVisibility(float3 worldPosition, float nl)
+float EdgeFade(float3 p, float start, float end)
 {
+    float3 extent = abs(float3(p.xy,p.z*2-1));
+    return smoothstep(start,end,max(extent.x,max(extent.y,extent.z)));
+}
+float ShadowVisibility(float3 worldPosition, float nl, out float3 coverageColor)
+{
+    coverageColor = 0;
     if (!gUseShadowMap) return 1;
     // Both maps are orthographic, w is always 1.
     float3 closePos=mul(float4(worldPosition,1),gNearProjection).xyz;
-    float3 clip=abs(float3(closePos.xy,closePos.z*2-1));
-    float fade=smoothstep(.78,.97,max(clip.x,max(clip.y,clip.z)));
-    if (fade==0) return SampleCascade(gNearMap,closePos,nl);
+    float fade=EdgeFade(closePos,.78,.97);
     float3 farPos=mul(float4(worldPosition,1),gLightViewProjection).xyz;
-    float wide=SampleCascade(gShadowMap,farPos,nl);
+    float edge=EdgeFade(farPos,.92,.995);
+    coverageColor=lerp(float3(.04,.7,.25),float3(.95,.36,.04)*(1-edge),fade);
+    if (fade==0) return SampleCascade(gNearMap,closePos,nl);
+    float wide=lerp(SampleCascade(gShadowMap,farPos,nl),1,edge);
     if (fade==1) return wide;
     return lerp(SampleCascade(gNearMap,closePos,nl),wide,fade);
 }
@@ -192,7 +206,8 @@ float4 PS(VS_OUTPUT input,out uint objectId : SV_Target1) : SV_Target0
 	}
 	float3 light = normalize(gSunDirection);
 	float3 v = normalize(gCameraPosition - input.WorldPosition + float3(0,0.00001f,0));
-	float nl = saturate(dot(n, light));
+    // Use geometric normals for shadow bias, independent of the normal texture.
+    float nl = saturate(dot(normalize(input.Normal + float3(0,.00001,0)),light));
     float2 mr = gUseMetallicRoughnessMap ? gMetallicRoughnessMap.Sample(gSamplerState, input.UV).gb : float2(1.0f, 1.0f);
 	float rough = clamp(gRoughness * mr.x, 0.045f, 1.0f);
 	float metal = saturate(gMetallic * mr.y);
@@ -238,8 +253,16 @@ float4 PS(VS_OUTPUT input,out uint objectId : SV_Target1) : SV_Target0
         n=normalize(n+float3(slope.x,0,slope.y)*.055);
         base=lerp(base,gFogColor*.6,pow(1-saturate(dot(n,v)),4));
     }
+    // Widen sub-pixel highlights from rapidly varying mapped normals.
+    float3 nx=ddx(n), ny=ddy(n);
+    float variance=min(.12,.25*(dot(nx,nx)+dot(ny,ny)));
+    rough=sqrt(saturate(rough*rough+variance));
     Coverage(input.Position.xy);
-    float3 radiance = base*gAmbientColor*(.68+.32*n.y);
+    float3 diffuseColor=base*(1-metal)*.96;
+    float3 radiance = diffuseColor*gAmbientColor*(.68+.32*n.y);
+    // Approximate diffuse irradiance with the broadest prefiltered sky mip.
+    if (gSkyFill > 0)
+        radiance += diffuseColor*max(0,gEnvironment.SampleLevel(gProbeSampler,n,5).rgb)*gSkyFill;
     if (gEnvironmentStrength > 0)
     {
         float nv = saturate(dot(n,v));
@@ -248,7 +271,9 @@ float4 PS(VS_OUTPUT input,out uint objectId : SV_Target1) : SV_Target0
         float3 probe = gEnvironment.SampleLevel(gProbeSampler,reflect(-v,n),rough*5).rgb;
         radiance += max(probe,0)*fresnel*gEnvironmentStrength;
     }
-    radiance += BRDF(n,v,light,base,rough,metal)*gSunColor*gSunIntensity*ShadowVisibility(input.WorldPosition,nl);
+    float3 cascadeColor;
+    float visibility=ShadowVisibility(input.WorldPosition,nl,cascadeColor);
+    radiance += BRDF(n,v,light,base,rough,metal)*gSunColor*gSunIntensity*visibility;
     [loop] for (int idx=0;idx<gLightCount;++idx)
     {
         float4 source=gLocalLights[idx*3];
@@ -278,6 +303,8 @@ float4 PS(VS_OUTPUT input,out uint objectId : SV_Target1) : SV_Target0
     float depthValue=gOrthoRange>0?input.Position.z*gOrthoRange:rcp(max(input.Position.w,.00001f));
     if(gViewMode==5) radiance=saturate(depthValue/80.0f).xxx;
     if(gViewMode==6) radiance=float3(.12,.6,1);
+    if(gViewMode==7) radiance=visibility.xxx;
+    if(gViewMode==8) radiance=cascadeColor;
 	// Linear scene radiance; exposure and filmic curve belong to the HDR composite.
 	return float4(min(radiance * max(gExposure, 0.0f), 10000.0f),1.0f+min(60000.0f,depthValue));
 }

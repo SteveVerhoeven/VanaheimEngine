@@ -124,7 +124,7 @@ void ViewportUI::ShowWindow()
     auto* graphics=Locator::GetGraphicsService();
     ImGui::SameLine();
     ImGui::SetNextItemWidth(108);
-    ImGui::Combo("##view",&graphics->editorView,"Lit\0Unlit\0Normals\0Roughness\0Metallic\0Depth\0Wireframe\0");
+    ImGui::Combo("##view",&graphics->editorView,"Lit\0Unlit\0Normals\0Roughness\0Metallic\0Depth\0Wireframe\0Sun visibility\0Shadow cascades\0");
     ImGui::SameLine();
     auto* activeInspector=Locator::GetEditorService()->GetUI<InspectorUI>();
     if(ImGui::Button(activeInspector->History().Isolated()?"Solo":"View")) ImGui::OpenPopup("Camera tools");

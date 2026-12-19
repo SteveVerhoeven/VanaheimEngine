@@ -21,9 +21,38 @@
 #include <array>
 #include <cstring>
 
-// Fixture uses the original Win32 .vemeta3 layout independently of size_t.
 namespace
 {
+    bool CheckLightingSnapshots()
+    {
+        Scene source, restored;
+        SceneSerializer serializer;
+        LightingSettings settings;
+        settings.skyFill=.625f;
+        settings.shadowSoftness=1.5f;
+        settings.shadowBias=.002f;
+        source.SetLighting(settings);
+        auto legacy=serializer.Snapshot(source);
+        if (!serializer.RestoreSnapshot(legacy,restored)) return false;
+        const auto& result=restored.GetLighting();
+        if (result.skyFill!=settings.skyFill || result.shadowSoftness!=settings.shadowSoftness ||
+            result.shadowBias!=settings.shadowBias) return false;
+        for (const char* key : {"skyFill:", "shadowSoftness:", "shadowBias:"})
+        {
+            const auto pos=legacy.find(key);
+            const auto end=legacy.find('\n',pos);
+            if (pos==std::string::npos || end==std::string::npos) return false;
+            auto invalid=legacy;
+            invalid.replace(pos,end-pos,std::string(key)+" 3.5");
+            if (serializer.RestoreSnapshot(invalid,restored) || result.skyFill!=settings.skyFill) return false;
+            legacy.erase(pos,end-pos);
+        }
+        const LightingSettings defaults;
+        return serializer.RestoreSnapshot(legacy,restored) && result.skyFill==defaults.skyFill &&
+            result.shadowSoftness==defaults.shadowSoftness && result.shadowBias==defaults.shadowBias;
+    }
+
+    // Fixture uses the original Win32 .vemeta3 layout independently of size_t.
     bool CheckMeshCacheLayout()
     {
         constexpr char cache[] = "smoke-compat.obj.vemeta3";
@@ -118,7 +147,7 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
 	unsigned int frames = 0;
     DirectX::XMFLOAT3 originalEye{};
     DirectX::XMFLOAT4 originalAngles{};
-    float originalEnvironment = 0;
+    LightingSettings baselineLights;
     std::vector<std::pair<Material_Basic*,float>> opacityBackup;
 	MSG msg{};
 	while (msg.message != WM_QUIT)
@@ -166,7 +195,8 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
             auto settings = active->GetLighting();
             if (frames == 2)
             {
-                originalEnvironment = settings.environment;
+                baselineLights = settings;
+                settings.skyFill = 0;
                 settings.environment = 0;
                 active->SetLighting(settings);
             }
@@ -174,7 +204,8 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
             {
                 if (FAILED(m_pGraphics->ValidateGameTarget()) ||
                     !MoveFileExA("smoke-scene.bmp","smoke-no-probe.bmp",MOVEFILE_REPLACE_EXISTING)) return 12;
-                settings.environment = originalEnvironment;
+                settings.environment = baselineLights.environment;
+                settings.skyFill = baselineLights.skyFill;
                 active->SetLighting(settings);
                 for (auto* object : active->GetObjects())
                 {
@@ -213,6 +244,8 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
                 if (baseline.size()!=variant.size() || baseline==variant) return 16;
                 trace << path << " differs from baseline" << std::endl;
             }
+            if (!CheckLightingSnapshots()) return 22;
+            trace << "lighting snapshots, legacy defaults and invalid values passed" << std::endl;
             const auto objects=active->GetObjects().size();
             const auto first=active->GetObjects().front();
             const auto lighting=active->GetLighting();
@@ -261,7 +294,29 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
                 camera->SetLocalRotation(originalAngles);
             }
         }
-        if (smoke && frames == 12)
+        // Change just one lighting control per frame, then restore for the final comparison.
+        if (smoke && frames>=12 && frames<=14)
+        {
+            auto* active=m_pSceneManager->GetActiveGameScene();
+            if (!active) return 23;
+            if (frames==12) baselineLights=active->GetLighting();
+            else
+            {
+                const char* path=frames==13 ? "smoke-sky-fill.bmp" : "smoke-hard-shadows.bmp";
+                if (FAILED(m_pGraphics->ValidateGameTarget()) ||
+                    !MoveFileExA("smoke-scene.bmp",path,MOVEFILE_REPLACE_EXISTING)) return 24;
+                std::ifstream original("smoke-before.bmp",std::ios::binary), variant(path,std::ios::binary);
+                const std::vector<char> a{std::istreambuf_iterator<char>(original),std::istreambuf_iterator<char>()};
+                const std::vector<char> b{std::istreambuf_iterator<char>(variant),std::istreambuf_iterator<char>()};
+                if (a.size()!=b.size() || a==b) return 25;
+                std::ofstream("smoke-rendering.txt",std::ios::app) << path << " differs from baseline" << std::endl;
+            }
+            auto settings=baselineLights;
+            if (frames==12) settings.skyFill=0.f;
+            if (frames==13) settings.shadowSoftness=0.f;
+            active->SetLighting(settings);
+        }
+        if (smoke && frames == 15)
 		{
 			const auto* scene = m_pSceneManager->GetActiveGameScene();
 			const HRESULT hr = m_pGraphics->ValidateGameTarget();

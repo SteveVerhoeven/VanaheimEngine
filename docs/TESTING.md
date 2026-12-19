@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.8.5 DX11 editor + Coldwatch prototype 01)
+# VanaheimEngine Windows test instructions (v0.9.0 DX11 editor + Coldwatch prototype 01)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -8,8 +8,15 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 4. Open Lighting and diagnostics. Change sun intensity, ambient color, exposure and fog; toggle directional shadows. Compare the concrete and textured steel; HDR exposure is applied during the full-screen composite. Compare the scene and confirm the shadow pass status.
 5. Check hierarchy, inspector, content browser, camera preview, scene save/open and normal editor exit. Report any freezes, visual artifacts, crashes or unexpected changes with screenshots, GPU/driver and BUILD-COMMIT.txt.
 
-CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 12 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
+CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## v0.9.0 lighting and materials
+
+- In the yard, switch the Lit menu to Sun visibility. Inspect lit surfaces and cast shadows, then use Shadow cascades to check the green near and orange far regions. Move the camera across their transition. Black on geometry indicates no coverage. Return to Lit to judge the result.
+- In the Environment controls, adjust Toward sun, Sky fill and Sky reflections separately. A directional light component overrides the scene sun. Under Shadow settings, try Softness at 0 and 1.5, inspect contact edges, then check Center, Radius and Depth bias. Save a copy, reopen it, and compare. Older scenes receive the new defaults.
+- In Signal 07, check snow grain, painted substations, steel reflections and colored spill at the red fault and green heater. Press Esc to inspect the materials and lighting in the editor.
+- Packaged WARP checks custom lighting values, rejected out-of-range values and legacy settings. Frames 13 and 14 individually disable diffuse sky fill and filter spacing. Each must change the yard capture. Frame 15 restores both controls and must match frame 5 exactly.
 
 ## Coldwatch prototype 01 — Signal 07
 
@@ -246,4 +253,4 @@ Extract the complete package before launching. Preserve your Recovery directory 
 - Lighting > Sky reflections controls a procedural HDR cubemap with six GGX-filtered roughness levels. Changing the horizon, zenith or clouds rebuilds the probe. Performance reports availability. The probe represents the sky and ground gradient, excluding local geometry. External HDRI import is outside this version.
 - Inspector > Surface > Opacity uses ordered 4x4 coverage in the main, preview and directional shadow passes. It preserves HDR depth. Expect stippling on thin surfaces. This is unsuitable for clear refractive glass.
 - Both settings persist in scene YAML. Older scenes default to 0.65 sky reflections and opaque surfaces. Setting bloom to zero skips the highlight sampling loop.
-- The smoke scene requires a ready probe. Frame 3 disables reflections and frame 4 sets basic materials to 50% coverage. Both captures must differ from restored frame 5. CI also compares frame 5 with reloaded frame 12. A difference proves that a control affects the frame, without establishing artistic quality or physical accuracy.
+- The smoke scene requires a ready probe. Frame 3 disables reflections and sky fill and frame 4 sets basic materials to 50% coverage. Both captures must differ from restored frame 5. CI also compares frame 5 with reloaded frame 15. A difference proves that a control affects the frame, without establishing artistic quality or physical accuracy.

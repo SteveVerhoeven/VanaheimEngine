@@ -12,7 +12,12 @@ inline void BuildSignalStation(Scene& scene){
     Coldwatch::Layout([&](const char* name,V p,V size,V tint,R role){
         const bool pad=role==R::Heat || role==R::Checkpoint || role==R::Arc || role==R::Exit;
         const float glow=role==R::Fuse?1.2f:role==R::Panel || pad?.85f:0.f;
-        auto* obj=PlaceCourseBlock(scene,{0,0,0},name,p,size,tint,glow);
+        CourseFinish finish{.41f,.68f,.27f}; // exposed steel
+        if(role==R::Fuse || role==R::Panel) finish={.23f,.08f,0.f};
+        else if(pad) finish={.63f,0.f,0.f};
+        else if(p.y<0) finish={.91f,0.f,.46f}; // snow deck
+        else if(role==R::Gate || tint.x==Coldwatch::rust.x) finish={.67f,.09f,.64f};
+        auto* obj=PlaceCourseBlock(scene,{0,0,0},name,p,size,tint,glow,finish);
         if(pad){
             auto& body=Components::physicsBody.Find(*obj)->settings;
             body.trigger=true;
@@ -35,8 +40,8 @@ inline void BuildSignalStation(Scene& scene){
     });
     District::Batch shell,lamps;
     Coldwatch::Scenery(shell,lamps);
-    PlaceCourseMesh(scene,"Station landscape",shell,{0,0,0},0.f);
-    PlaceCourseMesh(scene,"Station lamps",lamps,{0,0,0},1.4f);
+    PlaceCourseMesh(scene,"Station landscape",shell,{0,0,0},0.f,{.78f,.05f,.24f});
+    PlaceCourseMesh(scene,"Station lamps",lamps,{0,0,0},1.4f,{.25f,0.f,0.f});
     auto player=std::make_unique<GameObject>("Signal engineer");
     player->GetComponent<TransformComponent>()->SetLocalPosition({0,1,0});
     Components::controller.Attach(*player,false);
@@ -44,7 +49,12 @@ inline void BuildSignalStation(Scene& scene){
     scene.AddGameObject(player.get());
     player.release();
     LightingSettings l;
-    l.intensity=1.44f;
+    l.intensity=1.65f;
+    l.direction[0]=-.68f;l.direction[1]=.55f;l.direction[2]=-.42f;
+    l.skyFill=.4f;
+    l.environment=.93f;
+    l.shadowSoftness=1.32f;
+    l.shadowBias=.0008f;
     l.color[0]=.72f;l.color[1]=.82f;l.color[2]=1.f;
     l.ambient[0]=.095f;l.ambient[1]=.145f;l.ambient[2]=.235f;
     l.fogDensity=.012f;
@@ -56,6 +66,9 @@ inline void BuildSignalStation(Scene& scene){
     l.lights[1]={{5,3,8.5f},6,{1,.46f,.14f},48,{0,-1,0},-1};
     l.lights[2]={{0,4,17},7,{1,.52f,.18f},75,{0,-1,0},-1};
     l.lights[3]={{0,2,25},6,{.08f,.82f,1},36,{0,-1,0},-1};
+    // Light spilling from the fault and heater marks the two routes in the snow.
+    l.lights[4]={{-5,.65f,5.6f},3.7f,{1,.035f,.008f},6,{0,-1,0},-1};
+    l.lights[5]={{5,.65f,7.2f},3.3f,{.025f,1,.28f},5,{0,-1,0},-1};
     scene.SetLighting(l);
     scene.EnableShadows(true);
 }

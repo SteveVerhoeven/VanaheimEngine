@@ -275,6 +275,9 @@ namespace
         node["antiAlias"] = l.antiAlias;
         node["fogDensity"] = l.fogDensity;
         node["shadowRadius"] = l.shadowRadius;
+        node["skyFill"] = l.skyFill;
+        node["shadowBias"] = l.shadowBias;
+        node["shadowSoftness"] = l.shadowSoftness;
         for (const auto& lamp : l.lights)
         {
             YAML::Node entry;
@@ -325,6 +328,9 @@ namespace
         l.antiAlias = Bounded(node["antiAlias"],0.0f,1.0f);
         l.fogDensity = Bounded(node["fogDensity"],0.0f,1.0f);
         l.shadowRadius = Bounded(node["shadowRadius"],0.001f,1000000.0f);
+        if (node["skyFill"]) l.skyFill = Bounded(node["skyFill"],0.f,2.f);
+        if (node["shadowBias"]) l.shadowBias = Bounded(node["shadowBias"],0.f,.005f);
+        if (node["shadowSoftness"]) l.shadowSoftness = Bounded(node["shadowSoftness"],0.f,2.f);
         if (l.direction[0]*l.direction[0]+l.direction[1]*l.direction[1]+l.direction[2]*l.direction[2]<1e-8f)
             throw std::runtime_error("Invalid sun direction");
         const auto lights = node["lights"];

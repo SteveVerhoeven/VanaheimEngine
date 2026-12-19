@@ -676,7 +676,21 @@ void Vanir::Render()
                 if(ImGui::Button("Mist")) { light.fogDensity=.036f; light.clouds=.85f; light.intensity=.6f; }
                 ImGui::TreePop();
             }
+            float sun[3]={light.direction[0],light.direction[1],light.direction[2]};
+            if (ImGui::SliderFloat3("Toward sun",sun,-1.f,1.f,"%.2f",ImGuiSliderFlags_AlwaysClamp) &&
+                sun[0]*sun[0]+sun[1]*sun[1]+sun[2]*sun[2]>1.e-6f)
+                std::copy(sun,sun+3,light.direction);
             ImGui::SliderFloat("Sun intensity", &light.intensity, 0.0f, 8.0f);
+            ImGui::SliderFloat("Sky fill", &light.skyFill, 0.f, 2.f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+            if (ImGui::TreeNode("Shadow settings"))
+            {
+                ImGui::DragFloat3("Center",light.shadowCenter,.1f);
+                ImGui::DragFloat("Radius",&light.shadowRadius,.25f,1.f,10000.f,"%.1f",ImGuiSliderFlags_AlwaysClamp);
+                ImGui::SliderFloat("Softness",&light.shadowSoftness,0.f,2.f,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+                ImGui::SliderFloat("Depth bias",&light.shadowBias,0.f,.005f,"%.5f",ImGuiSliderFlags_AlwaysClamp);
+                ImGui::TextWrapped("Shadow cascades view shows near in green and far in orange. Black is outside coverage.");
+                ImGui::TreePop();
+            }
             ImGui::ColorEdit3("Sun color", light.color);
             ImGui::ColorEdit3("Ambient", light.ambient);
             ImGui::SliderFloat("Sky reflections", &light.environment, 0.f, 4.f);

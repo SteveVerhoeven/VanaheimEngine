@@ -109,7 +109,7 @@ HRESULT SceneRenderer::UpdateEnvironment(ID3D11Device* device, const LightingSet
 void SceneRenderer::Prepare(Graphics& graphics, const std::vector<GameObject*>& objects,
                             const LightingSettings& lighting, bool shadows)
 {
-    m_environmentStatus = lighting.environment > 0 ? UpdateEnvironment(graphics.GetDevice(), lighting) : S_FALSE;
+    m_environmentStatus = (lighting.environment > 0 || lighting.skyFill > 0) ? UpdateEnvironment(graphics.GetDevice(), lighting) : S_FALSE;
     m_status = S_FALSE;
     m_shadowDraws = 0;
     if (!shadows) return;
@@ -241,11 +241,12 @@ void SceneRenderer::Render(const std::vector<GameObject*>& objects, const Lighti
             if (SUCCEEDED(hr))
                 hr = material->SetLocalLights(l);
             if (SUCCEEDED(hr))
-                hr = material->SetEnvironment(m_environmentStatus == S_OK ? m_environment : nullptr, l.environment);
+                hr = material->SetEnvironment(m_environmentStatus == S_OK ? m_environment : nullptr, l.environment, l.skyFill);
             if (SUCCEEDED(hr))
                 hr = material->SetAtmosphere(1.0f, l.fogDensity, {l.fogColor[0], l.fogColor[1], l.fogColor[2]});
             if (SUCCEEDED(hr))
-                hr = material->SetShadowMap(m_status == S_OK ? m_cascades[0].view : nullptr, m_cascades[0].projection, Resolution);
+                hr = material->SetShadowMap(m_status == S_OK ? m_cascades[0].view : nullptr, m_cascades[0].projection,
+                    Resolution, l.shadowBias, l.shadowSoftness);
             if (SUCCEEDED(hr))
                 hr = material->SetNearShadow(m_status == S_OK ? m_cascades[1].view : nullptr, m_cascades[1].projection);
             LOG_HRESULT(hr, "SceneRenderer::Render", __FILE__, std::to_string(__LINE__));

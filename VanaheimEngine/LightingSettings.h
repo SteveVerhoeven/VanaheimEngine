@@ -31,4 +31,7 @@ struct LightingSettings
     float skyZenith[3] = { 0.13f, 0.20f, 0.28f };
     float shadowCenter[3] = { 0.0f, 0.0f, 0.0f };
     float shadowRadius = 50.0f;
+    float shadowSoftness = 1.f; // PCF sample spacing in texels
+    float shadowBias = .001f; // fraction of each cascade's depth range
+    float skyFill = .3f; // diffuse light from the sky probe
 };

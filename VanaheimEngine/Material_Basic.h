@@ -72,13 +72,15 @@ class Material_Basic final : public Material
             m_surface.water=water;
             return S_OK;
         }
-        HRESULT SetEnvironment(ID3D11ShaderResourceView* view, float strength)
+        HRESULT SetEnvironment(ID3D11ShaderResourceView* view, float strength, float skyFill)
         {
             if (!m_pDirectXEffect) return E_UNEXPECTED;
             auto* probe = m_pDirectXEffect->GetVariableByName("gEnvironment")->AsShaderResource();
             auto* level = m_pDirectXEffect->GetVariableByName("gEnvironmentStrength")->AsScalar();
-            if (!probe->IsValid() || !level->IsValid()) return E_FAIL;
-            const HRESULT hr = probe->SetResource(view);
+            auto* fill = m_pDirectXEffect->GetVariableByName("gSkyFill")->AsScalar();
+            if (!probe->IsValid() || !level->IsValid() || !fill->IsValid()) return E_FAIL;
+            HRESULT hr = probe->SetResource(view);
+            if (SUCCEEDED(hr)) hr = fill->SetFloat(view ? skyFill : 0.f);
             return FAILED(hr) ? hr : level->SetFloat(view ? strength : 0.f);
         }
         HRESULT SetOpacity(float value)
@@ -137,7 +139,7 @@ class Material_Basic final : public Material
 		HRESULT SetMetallicRoughnessMap(ID3D11ShaderResourceView* texture)
 		{ return SetPBRTexture("gMetallicRoughnessMap", "gUseMetallicRoughnessMap", texture); }
 		// Matrix follows the same row-vector convention as the mesh shader.
-		HRESULT SetShadowMap(ID3D11ShaderResourceView* texture, const DirectX::XMFLOAT4X4& lightViewProjection, UINT resolution, float bias = 0.001f)
+		HRESULT SetShadowMap(ID3D11ShaderResourceView* texture, const DirectX::XMFLOAT4X4& lightViewProjection, UINT resolution, float bias, float softness)
 		{
 			if (!m_pDirectXEffect || !m_pDirectXEffect->IsValid()) return E_UNEXPECTED;
 			if (texture && (!resolution || !(bias >= 0.0f))) return E_INVALIDARG;
@@ -149,7 +151,7 @@ class Material_Basic final : public Material
 			float m[16];
 			for (UINT row = 0; row < 4; ++row)
 				for (UINT col = 0; col < 4; ++col) m[row*4+col] = lightViewProjection.m[row][col];
-			float size[4] = {1.0f/resolution, 1.0f/resolution, 0, 0};
+			float size[4] = {softness/resolution, softness/resolution, 0, 0};
 			HRESULT hr = matrix->SetMatrix(m);
 			if (FAILED(hr)) return hr;
 			hr = texel->SetFloatVector(size);
