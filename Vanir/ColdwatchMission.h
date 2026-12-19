@@ -47,8 +47,10 @@ inline void BuildSignalStation(Scene& scene){
     auto keeper=Assets::Decode("../Game/Assets/Characters/SignalKeeper.gltf");
     if(keeper.parts.size()!=1 || !keeper.parts.front().rig)throw std::runtime_error("Signal Keeper rig missing");
     keeper.parts.front().name="Signal Keeper";
-    if(!Assets::Place(scene,keeper.parts.front(),{1.72f,0,5.25f}))
+    auto* worker=Assets::Place(scene,keeper.parts.front(),{1.72f,0,5.25f});
+    if(!worker || keeper.parts.front().rig->clips.size()!=2)
         throw std::runtime_error("Could not place Signal Keeper");
+    worker->GetComponent<ModelComponent>()->GetMesh()->SetPlayback({1,1.f,0.f,true,0,6.f,.35f,.25f});
     auto player=std::make_unique<GameObject>("Signal engineer");
     player->GetComponent<TransformComponent>()->SetLocalPosition({0,1,0});
     Components::controller.Attach(*player,false);
@@ -102,7 +104,7 @@ inline void TestSignalStation(GameObject& eye){
     auto* mesh=model?model->GetMesh():nullptr;
     auto* context=Locator::GetGraphicsService()->GetDeviceContext();
     if(!mesh || !mesh->Skin() || mesh->Skin()->rig->bones.size()!=15 ||
-       mesh->Skin()->rig->clips.size()!=1 || !mesh->UploadPose(context))
+       mesh->Skin()->rig->clips.size()!=2 || !mesh->UploadPose(context))
         throw std::runtime_error("Signal Keeper snapshot or pose upload failed");
     const auto& skin=*mesh->Skin();
     const auto first=skin.posed;
@@ -111,7 +113,12 @@ inline void TestSignalStation(GameObject& eye){
     play->Advance(.1f);
     if(skin.time!=start)throw std::runtime_error("Paused rig advanced");
     play->Step();
-    if(skin.time<=start)throw std::runtime_error("Rig did not single-step");
+    if(skin.time<=start || !skin.controller.entered || skin.controller.Weight()<=0 ||
+       skin.controller.Weight()>=1 || !mesh->UploadPose(context))
+        throw std::runtime_error("Rig did not single-step into a crossfade");
+    const float frozen=skin.controller.Weight();
+    play->Advance(.2f);
+    if(skin.controller.Weight()!=frozen)throw std::runtime_error("Blend advanced on Pause");
     play->Pause(false);
     step(29);step(30,0,-1);
     if(!mesh->UploadPose(context) || skin.dirty)throw std::runtime_error("Wave upload failed");
@@ -121,14 +128,23 @@ inline void TestSignalStation(GameObject& eye){
         const auto& q=first[i].Position;
         travel=(std::max)(travel,std::abs(p.x-q.x)+std::abs(p.y-q.y)+std::abs(p.z-q.z));
     }
-    if(travel<.15f)throw std::runtime_error("Signal Keeper did not move");
+    const auto markers=std::count_if(play->events.begin(),play->events.end(),[](const std::string& line){
+        return line.find("Signal Keeper / Signal wave / marker")!=std::string::npos;
+    });
+    if(travel<.15f || markers!=1 || skin.controller.Weight()!=1)
+        throw std::runtime_error("Signal Keeper wave or marker failed");
     std::ofstream("smoke-skeleton.txt")<<"Signal Keeper passed. Snapshot, pause, single step, 15 joints, "
-        <<first.size()<<" vertices, two DX11 uploads, max L1 travel "<<travel<<std::endl;
+        <<first.size()<<" vertices, three DX11 uploads, max L1 travel "<<travel<<std::endl;
     step(246,1);step(1,0,0,true);
+    if(skin.controller.active || skin.controller.Weight()!=0 || !mesh->UploadPose(context))
+        throw std::runtime_error("Signal Keeper did not return to watch");
     if(a.Active(gate) || a.Feedback().find("Locked")==std::string::npos)
         throw std::runtime_error("Signal desk lock failed");
     play->input.reset=true;
     step(30);
+    if(!skin.controller.active || skin.controller.Weight()!=1)
+        throw std::runtime_error("Signal Keeper did not react after reset");
+    std::ofstream("smoke-controller.txt")<<"Controller passed. Watch, proximity, paused blend, marker, return and re-entry."<<std::endl;
     step(57,1);step(75,0,-1);step(51,1);step(1,0,0,true);
     if(!hp.Checkpoint() || hp.Current()!=80 || a.Secured()!=1)
         throw std::runtime_error("West substation failed");

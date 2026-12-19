@@ -311,6 +311,8 @@ void Mesh_Base::SetPlayback(Skeletal::Playback playback)
 {
     if(!m_skin || !Skeletal::Valid(*m_skin->rig,playback))return;
     m_skin->playback=playback;
+    m_skin->controller={};
+    m_skin->requested=false;
     m_skin->time=playback.start;
     m_skin->dirty=true;
 }
@@ -321,6 +323,7 @@ void Mesh_Base::AdvanceSkin(float dt)
     auto& state=*m_skin;
     const auto& clip=state.rig->clips[state.playback.clip];
     const float next=Skeletal::Advance(state.time,dt,clip,state.playback);
+    if(state.controller.Tick(*state.rig,state.playback,dt,state.requested))state.dirty=true;
     if(next!=state.time){state.time=next;state.dirty=true;}
 }
 
@@ -330,7 +333,8 @@ bool Mesh_Base::UploadPose(ID3D11DeviceContext* context)
     if(!m_skin || !m_skin->dirty)return true;
     auto& state=*m_skin;
     if(!context || !m_pVBuffer || state.bind.size()!=m_AmountVertices ||
-        !state.palette.Evaluate(*state.rig,state.playback.clip,state.time))return false;
+        !state.palette.Evaluate(*state.rig,state.playback.clip,state.time,state.playback.response,
+            state.controller.time,state.controller.Weight()))return false;
     for(size_t i=0;i<state.bind.size();++i){
         const auto& p=state.bind[i].Position;
         const auto& n=state.bind[i].Normal;

@@ -18,7 +18,8 @@ class EditorHistory final {
         int custom=0,preview=1,light=0;
         int clip=0;
         float speed=1,start=0;
-        int loop=1;
+        int loop=1,response=-1;
+        float radius=6,fade=.35f,marker=.25f;
         LightProperties lamp{};
         size_t seed=0,octaves=0;
         DirectX::XMINT2 mapSize{};
@@ -45,6 +46,7 @@ class EditorHistory final {
             if(auto* mesh=Animated(o)){
                 const auto& p=mesh->Skin()->playback;
                 v.clip=p.clip;v.speed=p.speed;v.start=p.start;v.loop=p.loop;
+                v.response=p.response;v.radius=p.radius;v.fade=p.fade;v.marker=p.marker;
             }
             id=o->ObjectId();
             registered=Components::CaptureAll(*o);
@@ -74,7 +76,7 @@ class EditorHistory final {
                 registered==r.registered && name==r.name && folder==r.folder && albedo==r.albedo && mr==r.mr && normal==r.normal;
         }
         void Apply(GameObject* o) const {
-            if(auto* mesh=Animated(o))mesh->SetPlayback({v.clip,v.speed,v.start,v.loop!=0});
+            if(auto* mesh=Animated(o))mesh->SetPlayback({v.clip,v.speed,v.start,v.loop!=0,v.response,v.radius,v.fade,v.marker});
             o->GetComponent<NameComponent>()->SetName(name);
             o->customPivot=v.custom!=0;o->editorPivot=v.pivot;
             o->folder=folder;o->hidden=v.hidden;o->locked=v.locked;

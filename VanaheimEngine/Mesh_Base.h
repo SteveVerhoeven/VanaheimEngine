@@ -30,6 +30,8 @@ class Mesh_Base
             std::shared_ptr<const Skeletal::Rig> rig;
             Skeletal::Playback playback;
             Skeletal::Palette palette;
+            Skeletal::Controller controller;
+            bool requested=false;
             std::vector<Vertex_Input> bind,posed;
             float time=0;
             bool dirty=true;
@@ -38,6 +40,7 @@ class Mesh_Base
                         Skeletal::Playback playback={});
         const SkinState* Skin() const { return m_skin.get(); }
         void SetPlayback(Skeletal::Playback playback);
+        void RequestResponse(bool value) { if(m_skin)m_skin->requested=value; }
         void AdvanceSkin(float dt);
         bool UploadPose(ID3D11DeviceContext* context);
         const DirectX::BoundingBox& Bounds() const { return m_bounds; }

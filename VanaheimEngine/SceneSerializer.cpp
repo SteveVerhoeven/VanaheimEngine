@@ -259,6 +259,10 @@ namespace
         out["speed"]=state.playback.speed;
         out["start"]=state.playback.start;
         out["loop"]=state.playback.loop;
+        out["response"]=state.playback.response;
+        out["radius"]=state.playback.radius;
+        out["fade"]=state.playback.fade;
+        out["marker"]=state.playback.marker;
         out["clips"]=YAML::Node(YAML::NodeType::Sequence);
         for(const auto& clip:state.rig->clips){
             YAML::Node item;
@@ -302,7 +306,11 @@ namespace
         }
         Validate(*rig,vertices.size());
         mesh.AttachSkin(rig,vertices,{node["clip"].as<int>(),node["speed"].as<float>(),
-            node["start"].as<float>(),node["loop"].as<bool>()});
+            node["start"].as<float>(),node["loop"].as<bool>(),
+            node["response"]?node["response"].as<int>():-1,
+            node["radius"]?node["radius"].as<float>():6.f,
+            node["fade"]?node["fade"].as<float>():.35f,
+            node["marker"]?node["marker"].as<float>():.25f});
     }
     // A loader needs the same services as a normal scene. Restore on every exit.
     struct SceneLoadScope

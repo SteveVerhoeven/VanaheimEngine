@@ -56,6 +56,8 @@ struct Playback
     int clip=0;
     float speed=1, start=0;
     bool loop=true;
+    int response=-1; // optional second state, disabled on legacy scenes
+    float radius=6.f, fade=.35f, marker=.25f;
 };
 inline void Check(bool valid,const char* why)
 {
@@ -161,6 +163,10 @@ inline void Validate(Rig& rig,size_t count)
 }
 inline bool Valid(const Rig& rig,const Playback& p)
 {
+    if(p.response< -1 || (p.response>=0 && (size_t(p.response)>=rig.clips.size() ||
+        p.response==p.clip || rig.clips[p.response].duration<=0)))return false;
+    if(!(p.radius>=.1f && p.radius<=100.f && p.fade>=0 && p.fade<=3 &&
+         p.marker>=.01f && p.marker<=1.f))return false;
     return p.speed>=0 && p.speed<=4 && p.start>=0 && (rig.clips.empty()?
         p.clip==0 && p.start==0 : p.clip>=0 && size_t(p.clip)<rig.clips.size() && p.start<=rig.clips[p.clip].duration);
 }
@@ -171,18 +177,45 @@ inline float Advance(float t,float dt,const Clip& clip,const Playback& p)
     const double end=double(t)+double(dt)*p.speed;
     return p.loop?float(std::fmod(end,double(clip.duration))):float((std::min)(end,double(clip.duration)));
 }
-inline Vec Sample(const Track& track,float t)
+// Two independent clocks allow a transition to reverse without a pose jump.
+// Edges and the clip marker are one-tick events, consumed by the Play host.
+struct Controller
 {
-    const auto& keys=track.keys;
-    if(t<=keys.front().time)return keys.front().value;
-    if(t>=keys.back().time)return keys.back().value;
-    const auto it=std::upper_bound(keys.begin(),keys.end(),t,[](float time,const Key& k){return time<k.time;});
-    const auto& prev=*(it-1);
-    if(track.step)return prev.value;
-    const float u=(t-prev.time)/(it->time-prev.time);
+    bool active=false, entered=false, exited=false, marked=false;
+    float phase=0, time=0;
+    float Weight()const { return phase*phase*(3.f-2.f*phase); }
+    bool InRange(const Playback& p,float distance)const
+    {
+        return distance>=0 && distance<=p.radius*(active?1.125f:1.f);
+    }
+    bool Tick(const Rig& rig,const Playback& p,float dt,bool requested)
+    {
+        entered=exited=marked=false;
+        if(p.response<0 || !(dt>0) || !std::isfinite(dt) || p.speed==0)return false;
+        entered=requested && !active;
+        exited=!requested && active;
+        active=requested;
+        if(!active && phase==0)return false;
+        const float before=phase;
+        const float delta=p.fade>0?dt/p.fade:1.f;
+        phase=std::clamp(phase+(active?delta:-delta),0.f,1.f);
+        if(phase==0){time=0;return true;}
+        const auto& clip=rig.clips[p.response];
+        const float prev=time;
+        time=Advance(time,dt,clip,p);
+        const float cue=p.marker*clip.duration;
+        // A tick can straddle the loop seam, including a marker at 100%.
+        const bool wrapped=p.loop && double(prev)+double(dt)*p.speed>=clip.duration;
+        marked=active && (wrapped?(prev<cue || time>=cue || double(dt)*p.speed>=clip.duration)
+                                     :(prev<cue && time>=cue));
+        return before!=phase || time!=prev;
+    }
+};
+inline Vec Interpolate(const Vec& from,const Vec& to,float u,bool rotation)
+{
     float a=1-u,b=u;
-    if(track.path==Rotation){
-        const float cosine=Dot(prev.value,it->value);
+    if(rotation){
+        const float cosine=Dot(from,to);
         if(std::abs(cosine)<.9995f){
             const float angle=std::acos(std::abs(cosine));
             const float inv=1.f/std::sin(angle);
@@ -192,23 +225,52 @@ inline Vec Sample(const Track& track,float t)
         if(cosine<0)b=-b;
     }
     Vec result{};
-    for(int j=0;j<4;++j)result[j]=prev.value[j]*a+it->value[j]*b;
-    return track.path==Rotation?Unit(result):result;
+    for(int j=0;j<4;++j)result[j]=from[j]*a+to[j]*b;
+    return rotation?Unit(result):result;
+}
+inline Vec Sample(const Track& track,float t)
+{
+    const auto& keys=track.keys;
+    if(t<=keys.front().time)return keys.front().value;
+    if(t>=keys.back().time)return keys.back().value;
+    const auto it=std::upper_bound(keys.begin(),keys.end(),t,[](float time,const Key& k){return time<k.time;});
+    const auto& prev=*(it-1);
+    if(track.step)return prev.value;
+    const float u=(t-prev.time)/(it->time-prev.time);
+    return Interpolate(prev.value,it->value,u,track.path==Rotation);
 }
 struct Palette
 {
-    std::vector<Pose> poses;
+    std::vector<Pose> poses,responsePose;
     std::vector<Matrix> global,skin,normal;
-    bool Evaluate(const Rig& rig,int clip,float time)
+    static void SampleLocals(std::vector<Pose>& local,const Rig& rig,int clip,float time)
     {
-        if(!std::isfinite(time) || clip<0 || (rig.clips.empty()?clip!=0:size_t(clip)>=rig.clips.size()))return false;
-        const size_t count=rig.bones.size();
-        poses.resize(count);global.resize(count);skin.resize(count);normal.resize(count);
-        for(size_t i=0;i<count;++i)poses[i]=rig.bones[i].rest;
+        local.resize(rig.bones.size());
+        for(size_t i=0;i<local.size();++i)local[i]=rig.bones[i].rest;
         if(!rig.clips.empty())for(const auto& track:rig.clips[clip].tracks){
-            auto& p=poses[track.bone];
+            auto& p=local[track.bone];
             auto& value=track.path==Rotation?p.q:track.path==Scale?p.s:p.t;
             value=Sample(track,time);
+        }
+    }
+    bool Evaluate(const Rig& rig,int clip,float time,int response=-1,float second=0,float weight=0)
+    {
+        if(!std::isfinite(time) || clip<0 || (rig.clips.empty()?clip!=0:size_t(clip)>=rig.clips.size()))return false;
+        if(!(weight>=0 && weight<=1) || (weight>0 && (response<0 ||
+           size_t(response)>=rig.clips.size() || !std::isfinite(second))))return false;
+        const size_t count=rig.bones.size();
+        global.resize(count);skin.resize(count);normal.resize(count);
+        if(weight==1)SampleLocals(poses,rig,response,second);
+        else SampleLocals(poses,rig,clip,time);
+        if(weight>0 && weight<1){
+            SampleLocals(responsePose,rig,response,second);
+            for(size_t i=0;i<count;++i){
+                auto& pose=poses[i];
+                const auto& target=responsePose[i];
+                pose.t=Interpolate(pose.t,target.t,weight,false);
+                pose.q=Interpolate(pose.q,target.q,weight,true);
+                pose.s=Interpolate(pose.s,target.s,weight,false);
+            }
         }
         for(size_t i=0;i<count;++i){
             const auto& bone=rig.bones[i];

@@ -4,6 +4,8 @@
 #include "SceneSerializer.h"
 #include "SpinComponent.h"
 #include "Graphics.h"
+#include "Mesh.h"
+#include "NameComponent.h"
 #include <algorithm>
 #include <cmath>
 #include <deque>
@@ -47,7 +49,32 @@ class PlaySession final {
             pos.z+=(forward.z*input.forward+right.z*input.side)*speed;
             eye->Translate(pos);
         }
-        for(auto* obj:world.GetObjects())if(!obj->GetToBeRemoved())obj->RuntimeUpdate(step);
+        // A player drives nearby reactions. Free-camera previews use the eye instead.
+        auto observer=eye->GetPosition();
+        if(const auto* player=physics->Player()){
+            const auto body=physics->Simulation().GetPose(player->Body()).position;
+            observer={body.x,body.y,body.z};
+        }
+        for(auto* obj:world.GetObjects()){
+            if(obj->GetToBeRemoved())continue;
+            auto* model=obj->GetComponent<ModelComponent>();
+            auto* mesh=model?model->GetMesh():nullptr;
+            const auto* skin=mesh?mesh->Skin():nullptr;
+            if(!skin || skin->playback.response<0){obj->RuntimeUpdate(step);continue;}
+            const auto matrix=obj->GetComponent<TransformComponent>()->WorldNow();
+            const auto delta=DirectX::XMVectorSubtract(matrix.r[3],DirectX::XMLoadFloat3(&observer));
+            const float distance=DirectX::XMVectorGetX(DirectX::XMVector3Length(delta));
+            const auto& controller=skin->controller;
+            mesh->RequestResponse(controller.InRange(skin->playback,distance));
+            obj->RuntimeUpdate(step);
+            if(controller.entered || controller.exited || controller.marked){
+                const auto& settings=skin->playback;
+                const auto& name=skin->rig->clips[controller.active?settings.response:settings.clip].name;
+                const auto prefix=obj->GetComponent<NameComponent>()->GetName()+" / "+name;
+                if(controller.entered || controller.exited)Log((prefix+" / enter").c_str());
+                if(controller.marked)Log((prefix+" / marker").c_str());
+            }
+        }
         world.Update(step);
         physics->Step(input);
         input.jump=input.reset=false;

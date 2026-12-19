@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.9.1 DX11 editor + Coldwatch prototype 01)
+# VanaheimEngine Windows test instructions (v0.9.2 DX11 editor + Coldwatch prototype 01)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -11,12 +11,20 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
 
+## v0.9.2 animation controllers
+
+1. Launch Coldwatch. The Signal Keeper starts within range and waves. Walk toward the signal desk, look back and check the change to Platform watch. Return or press R to trigger the wave again. This visual reaction does not change the mission or physics.
+2. In the station editor, select Signal Keeper and expand Skeletal animation. Clip is the base pose. Nearby clip selects an optional response. The default 6 m entry radius has a 6.75 m exit distance to avoid rapid switching. Crossfade blends local joint positions, rotations and scales over 0.35 seconds. Reverse direction during the transition to test smooth recovery.
+3. In regular F5 Play, check the event log for state changes and one marker per active wave at 25% of its duration. Pause freezes both clips and the transition. Step advances one tick. A disabled loop holds the final pose. Speed 0 freezes playback. The response restarts after fully returning to the base clip.
+4. Save, reopen, undo and redo changes. For a single clip choose Off under Nearby clip. Older v0.9.1 scenes default to Off. The controller measures 3D distance from the player or the free camera when no player exists. It uses two clips per mesh and one configurable marker on the response clip.
+5. The packaged controller test checks the mission snapshot, first blended step, freeze, full wave, marker, return at the desk and re-entry after reset. Check smoke-controller.txt in the diagnostic archive. The portable tests also check interruption, threshold hysteresis, loop seams and invalid settings.
+
 ## v0.9.1 skeletal animation
 
-1. Run Launch-Coldwatch.cmd and watch the orange Signal Keeper on the right of the central divider. The three-second wave should repeat smoothly. Check the moving arm and its shadow as you walk past. This character is decorative and has no collision or dialogue.
+1. Run Launch-Coldwatch.cmd and watch the orange Signal Keeper on the right of the central divider. The three-second wave should repeat smoothly while nearby. Check the moving arm and its shadow as you walk past. This character is decorative and has no collision or dialogue.
 2. Pause with P and check that motion stops. Resume and finish the mission. Press Esc to edit the station. Select Signal Keeper in the hierarchy. The Skeletal animation inspector lets you select a clip, scrub its Start pose, set speed from 0 to 4 and choose whether to loop. Zero speed holds the starting pose. With Loop clip off playback holds its last frame.
 3. Try a start of 0.75 seconds, speed 0.5 and Loop clip off. Check undo and redo. Save a copy, reopen and press F5. Check Pause, Step, Resume and Stop. The editable pose and playback settings must survive. Snapshots include the bind mesh, hierarchy, weights and animation keys.
-4. To try your own model, place a trusted .gltf or .glb under Game/Assets. Use the existing asset importer and scale the resulting object in the editor. Each skinned primitive supports up to 100,000 vertices, four influences per vertex, 128 parent-first nodes after importing ancestors, 32 clips and 100,000 keys combined. Use TRS nodes with positive scale, affine inverse binds, JOINTS_0 and WEIGHTS_0, LINEAR or STEP translation, quaternion rotation and scale channels. Keep prefab scale at 1. Sparse animation data, cubic splines, morph targets and controller blending are outside this version.
+4. To try your own model, place a trusted .gltf or .glb under Game/Assets. Use the existing asset importer and scale the resulting object in the editor. Each skinned primitive supports up to 100,000 vertices, four influences per vertex, 128 parent-first nodes after importing ancestors, 32 clips and 100,000 keys combined. Use TRS nodes with positive scale, affine inverse binds, JOINTS_0 and WEIGHTS_0, LINEAR or STEP translation, quaternion rotation and scale channels. Keep prefab scale at 1. Sparse animation data, cubic splines and morph targets remain unsupported.
 5. The CPU samples the pose and deforms vertices once per changed rendered pose. Color and shadow passes share a dynamic DX11 buffer. Check frame time on hardware before using crowds. The packaged editor test writes smoke-skeleton.txt with the snapshot, pause, single-step and pose upload results. The portable tests exercise the actual glTF and invalid data.
 
 ## v0.9.0 lighting and materials

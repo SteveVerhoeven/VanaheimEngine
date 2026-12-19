@@ -445,6 +445,7 @@ void InspectorUI::DrawComponents()
                     ImGui::PushID(i);
                     if(ImGui::Selectable(clips[i].name.c_str(),config.clip==i)){
                         config.clip=i;config.start=0;edited=true;
+                        if(i==config.response)config.response=-1;
                     }
                     ImGui::PopID();
                 }
@@ -454,6 +455,27 @@ void InspectorUI::DrawComponents()
             if(length>0)edited|=ImGui::SliderFloat("Start pose",&config.start,0.f,length,"%.2f s",ImGuiSliderFlags_AlwaysClamp);
             edited|=ImGui::SliderFloat("Playback speed",&config.speed,0.f,4.f,"%.2fx",ImGuiSliderFlags_AlwaysClamp);
             edited|=ImGui::Checkbox("Loop clip",&config.loop);
+            if(clips.size()>1){
+                if(ImGui::BeginCombo("Nearby clip",config.response<0?"Off":clips[config.response].name.c_str())){
+                    if(ImGui::Selectable("Off",config.response<0)){config.response=-1;edited=true;}
+                    for(int i=0;i<static_cast<int>(clips.size());++i){
+                        if(i==config.clip || clips[i].duration<=0)continue;
+                        ImGui::PushID(i);
+                        if(ImGui::Selectable(clips[i].name.c_str(),config.response==i)){config.response=i;edited=true;}
+                        ImGui::PopID();
+                    }
+                    ImGui::EndCombo();
+                }
+                if(config.response>=0){
+                    edited|=ImGui::DragFloat("Enter radius",&config.radius,.05f,.1f,100.f,"%.2f m",ImGuiSliderFlags_AlwaysClamp);
+                    edited|=ImGui::SliderFloat("Crossfade",&config.fade,0.f,3.f,"%.2f s",ImGuiSliderFlags_AlwaysClamp);
+                    float percent=config.marker*100;
+                    if(ImGui::SliderFloat("Event marker",&percent,1,100,"%.0f%%",ImGuiSliderFlags_AlwaysClamp)){
+                        config.marker=percent/100;edited=true;
+                    }
+                    ImGui::TextWrapped("Returns to the base clip beyond %.2f m. Marker events appear in Play.",config.radius*1.125f);
+                }
+            }
             if(edited){History().Label("Animation playback");animated->SetPlayback(config);}
             ImGui::TextWrapped("Drag Start pose to preview. Press F5 to play.");
         }
