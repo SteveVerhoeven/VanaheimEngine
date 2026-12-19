@@ -16,7 +16,7 @@
 #include <stdexcept>
 
 namespace {
-constexpr unsigned smokeFrames=10;
+constexpr unsigned smokeFrames=16;
 constexpr const char* fontPath="../VanaheimEngine/Resources/Fonts/Roboto/Roboto-Regular.ttf";
 
 void SelectGameDirectory(){
@@ -52,6 +52,11 @@ class GameHost final : public Application {
 
     // Exercise the same session and replay path as the player in a short WARP run.
     void SmokeUpdate(){
+        // Render one identical simulation tick through both shadow paths.
+        if(frame==11 || frame==12){
+            play->World().UseReferenceShadows(frame==11);
+            if(frame==12)return;
+        }
         if(frame==8)restart=true;
         if(restart){
             Start();
@@ -202,9 +207,20 @@ public:
             const auto path="smoke-v097-runtime-0"+std::to_string(frame)+".bmp";
             if(FAILED(gfx->CaptureSmokeFrame(path.c_str())))throw std::runtime_error("Runtime capture failed");
         }
-        if(frame>=8 && frame<=smokeFrames){
+        if(frame>=8 && frame<=10){
             const auto path=std::string("smoke-v098-pack-")+(frame<10?"0":"")+std::to_string(frame)+".bmp";
             if(FAILED(gfx->CaptureSmokeFrame(path.c_str())))throw std::runtime_error("Pack capture failed");
+        }
+        if(frame==11 || frame==12){
+            const char* scene=frame==11?"smoke-v099-reference.bmp":"smoke-v099-optimized.bmp";
+            if(FAILED(gfx->CapturePlay()) || !MoveFileExA("smoke-play.bmp",scene,MOVEFILE_REPLACE_EXISTING))
+                throw std::runtime_error("Shadow comparison capture failed");
+        }
+        // The profiler displays the last completed frame. Frame 12 shows
+        // the reference sample, 13 shows the optimized sample at the same tick.
+        if(frame>=12 && frame<=smokeFrames){
+            const auto path="smoke-v099-shadows-"+std::to_string(frame)+".bmp";
+            if(FAILED(gfx->CaptureSmokeFrame(path.c_str())))throw std::runtime_error("Shadow overlay capture failed");
         }
         if(frame==smokeFrames){
             if(Locator::GetEditorService() || !play->World().GetShadowDraws() || !play->Ticks())

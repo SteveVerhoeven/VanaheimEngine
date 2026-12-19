@@ -13,6 +13,6 @@ Recover the west and east fuses, restore the signal at the desk and reach the ex
 | R | Reset to the start |
 | Esc or P | Pause or resume. The pause menu includes audio settings, restart and quit. |
 | Enter or Esc after evacuation | Replay or quit |
-| F8 | Toggle the frame profiler and asset pack details |
+| F8 | Show frame times, shadow draws sent and skipped, and pack details |
 
 This development build has no Steam integration. See BUILD-COMMIT.txt for the exact revision.

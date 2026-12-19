@@ -15,7 +15,7 @@ using Id = std::uint64_t;
 struct Sample {
     Id id=0, indices=0;
     double update=0, render=0, ui=0, present=0, gpu=-1;
-    unsigned draws=0, shadows=0, culled=0, fixedSteps=0;
+    unsigned draws=0, shadows=0, culled=0, fixedSteps=0, shadowCulled=0;
     std::int32_t status=0;
     bool playing=false;
     double Total() const { return update+render+ui+present; }
@@ -71,7 +71,7 @@ public:
         std::ofstream out(path);
         if(!out)return false;
         out.imbue(std::locale::classic());
-        out<<"frame,mode,cpu_ms,update_ms,render_ms,ui_ms,present_ms,gpu_ms,fixed_steps,draws,indices,shadow_draws,culled,present_status\n"
+        out<<"frame,mode,cpu_ms,update_ms,render_ms,ui_ms,present_ms,gpu_ms,fixed_steps,draws,indices,shadow_draws,culled,present_status,shadow_culled\n"
            <<std::fixed<<std::setprecision(6);
         for(unsigned i=0;i<count;++i){
             const auto& s=At(i);
@@ -79,7 +79,7 @@ public:
                <<','<<s.render<<','<<s.ui<<','<<s.present<<',';
             if(s.gpu>=0)out<<s.gpu;
             out<<','<<s.fixedSteps<<','<<s.draws<<','<<s.indices<<','<<s.shadows
-               <<','<<s.culled<<','<<s.status<<'\n';
+               <<','<<s.culled<<','<<s.status<<','<<s.shadowCulled<<'\n';
         }
         out.close();
         return out.good();

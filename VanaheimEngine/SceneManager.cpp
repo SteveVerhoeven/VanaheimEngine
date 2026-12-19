@@ -82,6 +82,7 @@ bool SceneManager::Render(Application& vEditor, FrameBackend& backend)
         sample.playing=Playing();
         if(scene){
             sample.shadows=scene->GetShadowDraws();
+            sample.shadowCulled=scene->ShadowCulled();
             sample.culled=scene->Culled();
         }
         backend.SetMainRenderTarget();

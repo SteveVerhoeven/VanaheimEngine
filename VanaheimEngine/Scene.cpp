@@ -134,6 +134,9 @@ HRESULT Scene::GetShadowStatus() const
 }
 unsigned int Scene::Culled() const { return m_renderer->Culled(); }
 
+unsigned Scene::ShadowCulled() const { return m_renderer->ShadowCulled(); }
+void Scene::UseReferenceShadows(bool enabled) { m_renderer->UseReferenceShadows(enabled); }
+
 unsigned int Scene::GetShadowDraws() const
 {
     return m_renderer->GetShadowDraws();

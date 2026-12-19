@@ -1,5 +1,6 @@
 #include "VanaheimPCH.h"
 #include "SceneRenderer.h"
+#include "ShadowVisibility.h"
 #include "Graphics.h"
 #include <cmath>
 #include "Mesh.h"
@@ -112,6 +113,8 @@ void SceneRenderer::Prepare(Graphics& graphics, const std::vector<GameObject*>& 
     m_environmentStatus = (lighting.environment > 0 || lighting.skyFill > 0) ? UpdateEnvironment(graphics.GetDevice(), lighting) : S_FALSE;
     m_status = S_FALSE;
     m_shadowDraws = 0;
+    m_shadowCulled = 0;
+    m_casters.clear();
     for (auto* object : objects)
     {
         if (!object || object->GetToBeRemoved() || object->Hidden()) continue;
@@ -123,6 +126,18 @@ void SceneRenderer::Prepare(Graphics& graphics, const std::vector<GameObject*>& 
             LOG_HRESULT(m_status, "SceneRenderer::UploadPose", __FILE__, std::to_string(__LINE__));
             return;
         }
+        // Collect once for both cascades, preserving scene order. Keep the
+        // full depth pass for animated meshes and multi-placement surfaces.
+        if(!shadows || !mesh || mesh->GetAmountInstances()>0)continue;
+        auto* renderer=object->GetComponent<RenderComponent>();
+        auto* material=dynamic_cast<Material_Basic*>(model->GetMaterial());
+        auto* transform=object->GetComponent<TransformComponent>();
+        if(!renderer || !renderer->GetCanRenderComponent() || !material || !transform)continue;
+        const auto& world=transform->GetWorld();
+        const bool bounded=!m_referenceShadows && !mesh->Skin() && material->GetSurface().scatter.empty();
+        DirectX::BoundingBox bounds{};
+        if(bounded)mesh->Bounds().Transform(bounds,DirectX::XMLoadFloat4x4(&world));
+        m_casters.push_back({object,mesh,renderer,material,world,bounds,bounded});
     }
     if (!shadows) return;
     if (!graphics.GetDeviceContext()) { m_status = E_UNEXPECTED; return; }
@@ -152,36 +167,36 @@ void SceneRenderer::Prepare(Graphics& graphics, const std::vector<GameObject*>& 
         cascade.projection._41 = std::round(cascade.projection._41*halfSize)/halfSize;
         cascade.projection._42 = std::round(cascade.projection._42*halfSize)/halfSize;
         Graphics::ShadowPass pass(graphics.GetDeviceContext(), cascade.depth, Resolution);
-        m_status = pass.IsActive() ? RenderShadowCasters(graphics, objects, cascade.projection) : E_FAIL;
+        m_status = pass.IsActive() ? RenderShadowCasters(graphics, cascade.projection) : E_FAIL;
         if (FAILED(m_status)) return;
     }
 }
 
-HRESULT SceneRenderer::RenderShadowCasters(Graphics& graphics, const std::vector<GameObject*>& objects,
+HRESULT SceneRenderer::RenderShadowCasters(Graphics& graphics,
                                            const DirectX::XMFLOAT4X4& projection)
 {
-    for (auto* object : objects)
-    {
-        if (!object || object->GetToBeRemoved() || object->Hidden()) continue;
-        auto* model = object->GetComponent<ModelComponent>();
-        auto* renderer = object->GetComponent<RenderComponent>();
-        if (!model || !renderer || !model->GetMesh()) continue;
-        auto* material = dynamic_cast<Material_Basic*>(model->GetMaterial());
-        if (!material) continue;
-        material->Update(object);
-        auto* effect = material->GetEffect();
-        if (!effect || !effect->IsValid()) return E_UNEXPECTED;
-        auto* matrix = effect->GetVariableByName("gLightViewProjection")->AsMatrix();
-        if (!matrix->IsValid()) return E_FAIL;
-        float values[16];
-        for (UINT row = 0; row < 4; ++row)
-            for (UINT col = 0; col < 4; ++col)
-                values[row*4+col] = projection.m[row][col];
-        HRESULT hr = matrix->SetMatrix(values);
-        if (FAILED(hr)) return hr;
-        hr = renderer->RenderShadowMesh(graphics.GetDeviceContext(), model->GetMesh(), material);
-        if (FAILED(hr)) return hr;
-        if (hr == S_OK) ++m_shadowDraws;
+    for(const auto& caster:m_casters){
+        if(caster.bounded && ShadowVisibility::Outside(caster.bounds,projection,Resolution)){
+            ++m_shadowCulled;
+            continue;
+        }
+        HRESULT hr;
+        if(m_referenceShadows){
+            // Reproduce the original full material update for the WARP comparison.
+            caster.material->Update(caster.object);
+            auto* effect=caster.material->GetEffect();
+            if(!effect || !effect->IsValid())return E_UNEXPECTED;
+            auto* matrix=effect->GetVariableByName("gLightViewProjection")->AsMatrix();
+            if(!matrix->IsValid())return E_FAIL;
+            auto light=projection;
+            hr=matrix->SetMatrix(&light._11);
+        }else{
+            hr=caster.material->BindShadow(caster.world,projection);
+        }
+        if(FAILED(hr))return hr;
+        hr=caster.renderer->RenderShadowMesh(graphics.GetDeviceContext(),caster.mesh,caster.material);
+        if(FAILED(hr))return hr;
+        if(hr==S_OK)++m_shadowDraws;
     }
     return S_OK;
 }

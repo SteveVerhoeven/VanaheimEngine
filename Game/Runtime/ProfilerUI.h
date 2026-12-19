@@ -36,7 +36,7 @@ inline bool Overlay(const Profiling::History& frames,bool smoke,const char* asse
     ImGui::SetNextWindowViewport(view->ID);
     ImGui::SetNextWindowPos({view->Pos.x+view->Size.x-12,view->Pos.y+48},ImGuiCond_Always,{1,0});
     ImGui::SetNextWindowSize({(std::min)(view->Size.x-24,24.f*font),
-        (assets?10.f:9.f)*ImGui::GetTextLineHeightWithSpacing()+48.f+ImGui::GetStyle().WindowPadding.y});
+        (assets?11.f:10.f)*ImGui::GetTextLineHeightWithSpacing()+48.f+ImGui::GetStyle().WindowPadding.y});
     ImGui::SetNextWindowBgAlpha(.97f);
     constexpr auto flags=ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoInputs|
         ImGuiWindowFlags_NoDocking|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoFocusOnAppearing;
@@ -48,8 +48,10 @@ inline bool Overlay(const Profiling::History& frames,bool smoke,const char* asse
         Metrics(frames);
         if(frames.Count()){
             const auto& s=frames.Latest();
-            ImGui::TextDisabled("%s  #%llu    %u draws    %u shadows",
-                s.playing?"Play":"Editor",static_cast<unsigned long long>(s.id),s.draws,s.shadows);
+            ImGui::TextDisabled("%s  #%llu    %u total draws",
+                s.playing?"Play":"Editor",static_cast<unsigned long long>(s.id),s.draws);
+            ImGui::TextColored({.36f,.88f,.76f,1.f},"Shadow draws    %u sent    /    %u skipped",
+                s.shadows,s.shadowCulled);
         }
     }
     ImGui::End();

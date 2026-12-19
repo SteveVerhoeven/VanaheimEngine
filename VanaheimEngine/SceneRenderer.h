@@ -1,9 +1,13 @@
 #pragma once
 #include <vector>
+#include <DirectXCollision.h>
 #include "LightingSettings.h"
 
 class Graphics;
 class GameObject;
+class Mesh;
+class RenderComponent;
+class Material_Basic;
 
 // Engine-owned DX11 render orchestration. Scene supplies objects and settings;
 // the renderer owns the camera-independent shadow resource and pass lifecycle.
@@ -22,8 +26,23 @@ public:
     HRESULT GetShadowStatus() const { return m_status; }
     unsigned int Culled() const { return m_culled; }
     unsigned int GetShadowDraws() const { return m_shadowDraws; }
+    unsigned ShadowCulled() const { return m_shadowCulled; }
+    void UseReferenceShadows(bool enabled) { m_referenceShadows=enabled; }
 private:
-    HRESULT RenderShadowCasters(Graphics& graphics, const std::vector<GameObject*>& objects,
+    struct Caster {
+        GameObject* object;
+        Mesh* mesh;
+        RenderComponent* renderer;
+        Material_Basic* material;
+        DirectX::XMFLOAT4X4 world;
+        DirectX::BoundingBox bounds;
+        bool bounded;
+    };
+    // Rebuilt during Prepare. Never reuse object pointers across frames.
+    std::vector<Caster> m_casters;
+    unsigned m_shadowCulled=0;
+    bool m_referenceShadows=false;
+    HRESULT RenderShadowCasters(Graphics& graphics,
                                 const DirectX::XMFLOAT4X4& projection);
     HRESULT UpdateEnvironment(ID3D11Device* device, const LightingSettings& lighting);
     ID3D11ShaderResourceView* m_environment = nullptr;

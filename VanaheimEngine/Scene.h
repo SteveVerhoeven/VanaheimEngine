@@ -36,6 +36,8 @@ class Scene
         HRESULT GetShadowStatus() const;
 		unsigned int Culled() const;
         unsigned int GetShadowDraws() const;
+        unsigned ShadowCulled() const;
+        void UseReferenceShadows(bool enabled);
 
 		// Add prefabs
 		void AddEmptyGameObject();

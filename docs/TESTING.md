@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.9.8 DX11 editor + Coldwatch prototype 01)
+# VanaheimEngine Windows test instructions (v0.9.9 DX11 editor + Coldwatch prototype 01)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,14 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## v0.9.9 Shadow submissions
+
+Press F8 in the editor or standalone game. Each object may submit one draw per cascade. The skipped count covers static casters outside a light projection. Animated meshes and scatter groups remain eligible in both cascades. The CSV appends shadow_culled after present_status.
+
+The x64 standalone WARP run renders simulation tick data twice. Frame 11 uses full material updates without shadow culling. Frame 12 uses depth-only matrix bindings and per-cascade culling. CI compares the resolved game images byte for byte via SHA256 and requires fewer shadow draws, total draws and submitted indices. See smoke-shadow-comparison.txt and smoke-v099-reference.bmp / smoke-v099-optimized.bmp. Consecutive smoke-v099-shadows-12.bmp through 16.bmp show the F8 overlay. It displays the previous completed frame.
+
+For portable checks, compile tests/ShadowVisibilityTests.cpp and tests/FrameProfilerTests.cpp separately with C++17 and the VanaheimEngine include directory. On physical hardware, check offscreen casters, moving shadows, switching cameras and toggling shadows. Measure representative gameplay after warm-up with capture disabled. WARP timings include readbacks and cannot establish a hardware FPS gain.
 
 ## v0.9.8 Packed runtime assets
 
@@ -24,7 +32,7 @@ Do not enable that environment variable for normal play.
 1. On x64, Launch-Coldwatch.cmd starts Coldwatch/Coldwatch.exe. The separate coldwatch-windows-x64 archive contains no editor. Extract to a path containing spaces, launch the executable from another working directory and check that Signal 07 loads directly. Check that no editor layout or recovery files appear.
 2. Use Esc for pause, audio, restart and quit. Check Alt+Tab pause and F8 profiling. Complete both fuse objectives, restore the signal and replay with Enter. Verify input, output audio, window focus and GPU behaviour manually.
 3. Vanir.exe --coldwatch remains the editor preview path on both architectures. The x86 launcher uses that path and Esc returns to editing. References to opening the editor from a mission below apply to this preview.
-4. The Windows x64 WARP job launches a separate copy of the game with no Vanir directory. Check smoke-standalone.txt, ten rows in smoke-runtime-profile.txt and consecutive captures smoke-v097-runtime-02.bmp through 07.bmp. The test advances movement, pauses, resumes and starts a fresh session.
+4. The Windows x64 WARP job launches a separate copy of the game with no Vanir directory. Check smoke-standalone.txt, 16 rows in smoke-runtime-profile.txt and consecutive captures smoke-v097-runtime-02.bmp through 07.bmp. The test advances movement, pauses, resumes and starts a fresh session.
 
 ## v0.9.6 Frame profiler
 

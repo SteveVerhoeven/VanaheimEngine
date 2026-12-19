@@ -29,7 +29,8 @@ class Material_Basic final : public Material
         void Initialize(ID3D11Device* pDevice) override;
 		void Update(GameObject* pParentGameObject) override;
 
-		HRESULT SetLocalLights(const LightingSettings& scene)
+		HRESULT BindShadow(const DirectX::XMFLOAT4X4& world,const DirectX::XMFLOAT4X4& projection);
+        HRESULT SetLocalLights(const LightingSettings& scene)
         {
             if (!m_pDirectXEffect) return E_UNEXPECTED;
             float values[LightingSettings::Capacity * 12]{};
@@ -221,6 +222,9 @@ class Material_Basic final : public Material
 	protected:
 
 	private:
+        // Borrowed from this material's effect.
+        ID3DX11EffectMatrixVariable* m_shadowWorld=nullptr;
+        ID3DX11EffectMatrixVariable* m_shadowProjection=nullptr;
         Surface m_surface{};
         std::shared_ptr<Texture> m_base,m_mr,m_normals;
 

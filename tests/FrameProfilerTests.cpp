@@ -18,11 +18,13 @@ int main(){
     profiler.current.playing=true;
     profiler.current.indices=5000000000ULL;
     profiler.current.status=-1;
+    profiler.current.shadowCulled=17;
     profiler.Finish(start+milliseconds(10));
     const auto& s=h.Latest();
     assert(s.id==1 && s.update==1 && s.render==2 && s.ui==3 && s.present==4);
     assert(s.Total()==10 && s.gpu<0);
     h.Append({});
+    assert(h.Latest().shadowCulled==0);
     h.ResolveGpu(1,2.25);
     h.ResolveGpu(2,-1);
     h.ResolveGpu(2,std::nan(""));
@@ -33,8 +35,8 @@ int main(){
     {
         std::ifstream input(path);
         std::string line;
-        assert(std::getline(input,line) && line.find("gpu_ms")!=std::string::npos);
-        assert(std::getline(input,line) && line=="1,play,10.000000,1.000000,2.000000,3.000000,4.000000,2.250000,0,0,5000000000,0,0,-1");
+        assert(std::getline(input,line) && line.find("present_status,shadow_culled")!=std::string::npos);
+        assert(std::getline(input,line) && line=="1,play,10.000000,1.000000,2.000000,3.000000,4.000000,2.250000,0,0,5000000000,0,0,-1,17");
         assert(std::getline(input,line) && line.find("2,editor,")==0 && line.find(",,")!=std::string::npos);
         assert(!std::getline(input,line));
     }

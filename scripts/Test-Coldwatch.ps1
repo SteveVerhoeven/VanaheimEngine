@@ -59,7 +59,7 @@ try {
     if ((Test-Path "$dir/imgui.ini") -or (Test-Path "$dir/Recovery")) { throw 'Editor settings in standalone' }
     Get-Content "$dir/smoke-standalone.txt"
     $rows = @(Import-Csv "$dir/smoke-runtime-profile.txt")
-    if ($rows.Count -ne 10 -or ($rows | Where-Object { $_.mode -ne 'play' -or [int]$_.draws -lt 1 })) {
+    if ($rows.Count -ne 16 -or ($rows | Where-Object { $_.mode -ne 'play' -or [int]$_.draws -lt 1 })) {
         throw 'Invalid standalone frame profile'
     }
     foreach ($n in 2..7) {
@@ -68,6 +68,29 @@ try {
     foreach ($n in '08','09','10') {
         if ((Get-Item "$dir/smoke-v098-pack-$n.bmp").Length -lt 1024) { throw "Missing pack frame $n" }
     }
+    $baseline = $rows[10]
+    $optimized = $rows[11]
+    $skipped = [int]$optimized.shadow_culled
+    if ([int]$baseline.frame -ne 11 -or [int]$optimized.frame -ne 12 -or
+        [int]$baseline.shadow_culled -ne 0 -or $skipped -lt 1 -or [int]$optimized.shadow_draws -lt 1 -or
+        ([int]$baseline.shadow_draws - [int]$optimized.shadow_draws) -ne $skipped -or
+        ([int]$baseline.draws - [int]$optimized.draws) -ne $skipped -or
+        [long]$optimized.indices -ge [long]$baseline.indices) {
+        throw 'Shadow submissions did not decrease as expected'
+    }
+    $before = (Get-FileHash "$dir/smoke-v099-reference.bmp" -Algorithm SHA256).Hash
+    $after = (Get-FileHash "$dir/smoke-v099-optimized.bmp" -Algorithm SHA256).Hash
+    if ($before -ne $after) { throw 'Shadow optimization changed the resolved game frame' }
+    foreach ($n in 12..16) {
+        if ((Get-Item "$dir/smoke-v099-shadows-$n.bmp").Length -lt 1024) { throw "Missing shadow frame $n" }
+    }
+    @(
+        "Signal 07 | x64 DX11 WARP | same simulation tick, frames 11 and 12"
+        "shadow draws $($baseline.shadow_draws) -> $($optimized.shadow_draws) | skipped $skipped"
+        "total draws $($baseline.draws) -> $($optimized.draws) | indices $($baseline.indices) -> $($optimized.indices)"
+        "identicalFrameSHA256=$after"
+    ) | Set-Content "$dir/smoke-shadow-comparison.txt"
+    Get-Content "$dir/smoke-shadow-comparison.txt"
     Get-Content "$dir/smoke-pack.txt"
     Copy-Item "$dir/smoke-play.bmp" "$evidence/smoke-standalone-scene.bmp"
 } finally {
