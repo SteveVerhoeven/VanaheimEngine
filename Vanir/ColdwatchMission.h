@@ -93,6 +93,14 @@ inline void TestSignalStation(GameObject& eye){
     auto play=PlaySession::Start(bytes,eye);
     const auto& a=play->Bodies().Actions();
     const auto& hp=play->Bodies().Health();
+    const auto& sound=play->audio;
+    if(!sound.Enabled())throw std::runtime_error("Signal station audio sources missing");
+    for(int i=0;i<StationSounds::Count;++i){
+        const auto& samples=StationSounds::Samples(static_cast<StationSounds::Cue>(i));
+        if(samples.empty() || samples.front()!=0 || samples.back()!=0 ||
+           *std::max_element(samples.begin(),samples.end())<500)
+            throw std::runtime_error("Signal station audio sample failed");
+    }
     auto step=[&](int count,float forward=0,float side=0,bool use=false){
         play->input.forward=forward;
         play->input.side=side;
@@ -116,11 +124,22 @@ inline void TestSignalStation(GameObject& eye){
     if(skin.time<=start || !skin.controller.entered || skin.controller.Weight()<=0 ||
        skin.controller.Weight()>=1 || !mesh->UploadPose(context))
         throw std::runtime_error("Rig did not single-step into a crossfade");
+    const auto west=sound.Gains(StationSounds::Cable);
+    const auto east=sound.Gains(StationSounds::Heater);
+    if(!sound.Suspended() || !(west.left>west.right && west.right>0 &&
+       east.right>east.left && east.left>0))
+        throw std::runtime_error("Station listener or suspended audio failed");
     const float frozen=skin.controller.Weight();
     play->Advance(.2f);
     if(skin.controller.Weight()!=frozen)throw std::runtime_error("Blend advanced on Pause");
     play->Pause(false);
-    step(29);step(30,0,-1);
+    play->audio.muted=true;
+    step(1);
+    if(sound.Suspended() || sound.Gains(StationSounds::Cable).left!=0 ||
+       sound.Gains(StationSounds::Wind).left!=0 || sound.Gains(StationSounds::Score).right!=0)
+        throw std::runtime_error("Station resume or mute failed");
+    play->audio.muted=false;
+    step(28);step(30,0,-1);
     if(!mesh->UploadPose(context) || skin.dirty)throw std::runtime_error("Wave upload failed");
     float travel=0;
     for(size_t i=0;i<first.size();++i){
@@ -154,6 +173,12 @@ inline void TestSignalStation(GameObject& eye){
     if(!a.Active(gate))throw std::runtime_error("Signal desk failed to open gate");
     step(30,0,1);step(135,1);
     if(!play->Complete() || hp.Deaths()!=0)throw std::runtime_error("Station extraction failed");
+    if(!sound.Suspended() || sound.Triggers(StationSounds::WestFuse)!=1 ||
+       sound.Triggers(StationSounds::EastFuse)!=1 || sound.Triggers(StationSounds::Gate)!=1 ||
+       sound.Gains(StationSounds::Cable).left!=0 || sound.Gains(StationSounds::Heater).right!=0)
+        throw std::runtime_error("Station audio events or distance cutoff failed");
+    std::ofstream("smoke-audio.txt")<<"Offline PCM and mix passed. Cable L, heater R, mute, pause, "
+        "resume, two pickup cues, gate, distance cutoff, completion. No hardware playback tested.\n";
     play.reset();
     if(GameObject::LiveCount()!=before || SceneSerializer{}.Snapshot(source)!=bytes)
         throw std::runtime_error("Station source changed");

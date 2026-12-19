@@ -1,6 +1,7 @@
 #pragma once
 #include "Scene.h"
 #include "ScenePhysics.h"
+#include "StationAudio.h"
 #include "SceneSerializer.h"
 #include "SpinComponent.h"
 #include "Graphics.h"
@@ -84,6 +85,12 @@ class PlaySession final {
         input.interact=false;
         world.FixedUpdate(step);
         world.LateUpdate();
+        if(audio.Enabled()){
+            const auto& p=eye->GetPosition();
+            audio.Update({{p.x,p.y,p.z},eye->GetLocalRotationRadians().y},
+                         physics->Simulation(),physics->Actions());
+            if(Complete())audio.Suspend(true);
+        }
         ++ticks;
         auto show=[&](const std::string& feedback){
             if(feedback.empty())return;
@@ -135,12 +142,16 @@ class PlaySession final {
             camera.FixedUpdate(0.f);
         }
         scenes->SetPlayScene(&world);
-        if(physics->Actions().HasObjective())drawColliders=false;
+        if(physics->Actions().HasObjective()){
+            drawColliders=false;
+            audio.Attach(world,physics->Simulation());
+        }
         graphics->gameView=true;
         graphics->editorView=0;
         Log("Play started");
     }
 public:
+    StationAudio audio;
     Physics::Command input;
     std::string notice;
     unsigned long long noticeUntil=0;
@@ -178,6 +189,7 @@ public:
     void Pause(bool value){
         if(Complete())return;
         paused=value;
+        audio.Suspend(value);
         remainder=0;
         input={};
         Log(value?"Paused":"Resumed");

@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.9.2 DX11 editor + Coldwatch prototype 01)
+# VanaheimEngine Windows test instructions (v0.9.3 DX11 editor + Coldwatch prototype 01)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,14 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## v0.9.3 spatial audio
+
+1. Launch Coldwatch from the extracted Windows package. Use stereo headphones at low volume. In Audio, lower Music and Ambience separately. Check that the electrical crackle is left of spawn and the heater hum is on the right. Turn 180 degrees to swap sides. Walk closer to each source and then to the exit to check attenuation.
+2. Collect both fuses. Each plays a different chime once. The locked desk should stay quiet. Opening the gate produces a short mechanical sound at the gate. Check that Effects changes these cues independently of wind and music.
+3. Check Mute, P to pause and resume, completion, replay and Esc. In editor Play, Step while paused should stay silent. There should be no overlapping sound after replay or audio after Stop. Mixer settings last for one Play session.
+4. Start without a working output device. Audio offline should allow normal gameplay. Restore the device and restart Play. The native Windows XAudio2 output uses a stereo mix with 3D distance and listener yaw. This is not HRTF or occlusion. The station binds to named physics objects (Faulted cable, Heater, West fuse, East fuse and Track gate) when Play starts.
+5. The station smoke test runs offline, verifies generated PCM, source direction, cutoffs, pause and cue counts, and writes smoke-audio.txt. Run the separate portable checks with `g++ -std=c++17 tests/SpatialAudioTests.cpp -o audio-tests && ./audio-tests`. Neither check establishes audible output or physical GPU acceptance.
 
 ## v0.9.2 animation controllers
 

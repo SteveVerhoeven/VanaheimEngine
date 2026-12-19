@@ -58,6 +58,20 @@ inline bool DrawPlayControls(PlaySession& play,bool mission=false){
     ImGui::SameLine(0,16);
     if(mission)ImGui::TextDisabled("%.1f s",play.Ticks()/60.);
     else ImGui::TextDisabled("Tick %llu    %.2f s    %zu objects",play.Ticks(),play.Ticks()/60.,play.World().GetObjects().size());
+    if(play.audio.Enabled()){
+        auto& sound=play.audio;
+        ImGui::SameLine();
+        if(ImGui::Button(!sound.Available()?"Audio offline":sound.muted?"Muted":"Audio"))
+            ImGui::OpenPopup("Station mixer");
+        if(ImGui::BeginPopup("Station mixer")){
+            if(!sound.Available())ImGui::TextDisabled("No output. Check your device and restart Play.");
+            ImGui::Checkbox("Mute",&sound.muted);
+            ImGui::SliderFloat("Effects",&sound.effects,0.f,1.f,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat("Ambience",&sound.ambience,0.f,1.f,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+            ImGui::SliderFloat("Music",&sound.music,0.f,1.f,"%.2f",ImGuiSliderFlags_AlwaysClamp);
+            ImGui::EndPopup();
+        }
+    }
     ImGui::Separator();
 
     const auto room=ImGui::GetContentRegionAvail();
