@@ -1,6 +1,7 @@
 #pragma once
 #include "PlaySession.h"
 #include "PhysicsOverlay.h"
+#include "StationMap.h"
 #include "ComponentRegistry.h"
 #include <cstdio>
 
@@ -10,14 +11,18 @@ inline std::string ObjectiveHint(PlaySession& play){
     const auto& world=play.Bodies().Simulation();
     auto label=actions.Objective();
     if(!motor || !actions.Target() || !world.GetSettings(actions.Target()))return label;
-    const auto goal=world.GetPose(actions.Target()).position;
+    auto goal=world.GetPose(actions.Target()).position;
+    const auto& path=play.navigation.Route();
+    if(play.navigation.Enabled() && path.empty() && actions.Focus()!=actions.Target())return label+"    No route";
+    const bool guide=path.size()>1 && Navigation::Distance(path.front(),path[1])>.35f && actions.Focus()!=actions.Target();
+    if(guide){goal.x=path[1].x;goal.z=path[1].z;}
     const auto p=world.GetPose(motor->Body()).position;
     const float x=goal.x-p.x,z=goal.z-p.z;
     const float c=std::cos(motor->Yaw()),s=std::sin(motor->Yaw());
     const float forward=x*s+z*c,side=x*c-z*s;
     const char* direction=forward<0?"Behind":std::abs(side)<.35f?"Ahead":side>0?"Right":"Left";
     char suffix[64]{};
-    std::snprintf(suffix,sizeof(suffix),"    %s  %.1f m",direction,std::hypot(x,z));
+    std::snprintf(suffix,sizeof(suffix),"    %s%s  %.1f m",guide?"Next  ":"",direction,std::hypot(x,z));
     return label+suffix;
 }
 
@@ -58,6 +63,11 @@ inline bool DrawPlayControls(PlaySession& play,bool mission=false){
     ImGui::SameLine(0,16);
     if(mission)ImGui::TextDisabled("%.1f s",play.Ticks()/60.);
     else ImGui::TextDisabled("Tick %llu    %.2f s    %zu objects",play.Ticks(),play.Ticks()/60.,play.World().GetObjects().size());
+    if(play.navigation.Enabled() && !finished){
+        ImGui::SameLine();
+        if(ImGui::Button(play.navigation.showMap?"Hide map  N":"Map  N") || pressed(ImGuiKey_N))
+            play.navigation.showMap=!play.navigation.showMap;
+    }
     if(play.audio.Enabled()){
         auto& sound=play.audio;
         ImGui::SameLine();
@@ -87,6 +97,7 @@ inline bool DrawPlayControls(PlaySession& play,bool mission=false){
     auto* gfx=Locator::GetGraphicsService();
     ImGui::Image(gfx->GetShaderResourceView_Game(),{width,height});
     if(play.drawColliders && play.Bodies().Count())DrawPhysicsOverlay(play,ImGui::GetItemRectMin(),width,height);
+    if(play.navigation.Enabled())DrawStationMap(play,ImGui::GetItemRectMin(),width,height);
     const auto& actions=play.Bodies().Actions();
     const auto& health=play.Bodies().Health();
     if(player && (!actions.Empty() || health.Enabled()) && (!play.Paused() || finished)){
@@ -179,6 +190,12 @@ inline bool DrawPlayControls(PlaySession& play,bool mission=false){
         if(player)ImGui::Text("Items collected   %u",actions.Collected());
         else ImGui::TextWrapped("Add a Player controller to use interactions.");
     }
+    if(play.navigation.Enabled()){
+        ImGui::Checkbox("Navigation cells",&play.navigation.showCells);
+        ImGui::SameLine();
+        ImGui::TextDisabled("%zu cells",play.navigation.Surface().Count());
+        if(!play.navigation.Surface().Count())ImGui::TextWrapped("Navigation requires a flat station deck and static boxes.");
+    }
     if(play.Bodies().MissingStaticSupport())
         ImGui::TextWrapped("No solid static collider. Stop and select a floor mesh, then choose Make solid floor.");
     if(play.Bodies().Count()){
@@ -206,6 +223,7 @@ inline bool DrawPlayControls(PlaySession& play,bool mission=false){
         if(ImGui::DragFloat3("##position",&p.x,.05f,-100000.f,100000.f,"%.2f",ImGuiSliderFlags_AlwaysClamp)){
             t->Translate(p);
             play.Bodies().SyncEdits(selected);
+            play.navigation.Rebuild(play.World(),play.Bodies());
             play.FollowPlayer();
             play.World().FixedUpdate(0.f);
         }

@@ -82,6 +82,68 @@ inline void BuildSignalStation(Scene& scene){
     scene.EnableShadows(true);
 }
 
+// Second run follows the planner's waypoints with ordinary controller input.
+// This is a package test only. No movement or aiming is automated in Play.
+inline void TestStationNavigation(const std::string& bytes,GameObject& eye){
+    auto session=PlaySession::Start(bytes,eye);
+    auto& bodies=session->Bodies();
+    const auto& nav=session->navigation;
+    const auto& actions=bodies.Actions();
+    const auto* motor=bodies.Player();
+    if(!motor || !nav.Enabled() || nav.Hazards().empty() ||
+       !nav.Surface().Find({0,0},{0,25}).empty())
+        throw std::runtime_error("Navigation: invalid deck or closed gate crossed");
+    const auto position=[&](){return bodies.Simulation().GetPose(motor->Body()).position;};
+    const auto advance=[&](){session->Advance(1.f/60.f);};
+    const auto first=nav.Route();
+    session->Pause(true);
+    advance();
+    if(first.empty() || session->Ticks()!=0 || nav.Route().size()!=first.size())
+        throw std::runtime_error("Navigation: missing initial path or pause failed");
+    session->Pause(false);
+    float distance=0;
+    for(int leg=0;leg<4;++leg){
+        const auto target=actions.Target();
+        const auto path=nav.Route();
+        if(!target || nav.Target()!=target || path.size()<2 || !nav.AvoidingDamage())
+            throw std::runtime_error("Navigation: missing safe objective route "+std::to_string(leg));
+        distance+=Navigation::Length(path);
+        for(size_t i=1;i<path.size() && !session->Complete();++i){
+            if(!nav.Surface().Clear(path[i-1],path[i]))
+                throw std::runtime_error("Navigation: route cuts a solid");
+            for(int frame=0;!session->Complete();++frame){
+                const auto p=position();
+                const float dx=path[i].x-p.x,dz=path[i].z-p.z;
+                const float remaining=std::hypot(dx,dz);
+                if(remaining<.012f)break;
+                if(frame>=600)throw std::runtime_error("Navigation: movement stalled on leg "+std::to_string(leg));
+                const float c=std::cos(motor->Yaw()),s=std::sin(motor->Yaw());
+                const float divisor=(std::max)(remaining,Physics::Movement{}.speed/60.f);
+                session->input.side=(dx*c-dz*s)/divisor;
+                session->input.forward=(dx*s+dz*c)/divisor;
+                advance();
+            }
+        }
+        if(leg==3)break;
+        const auto goal=nav.Destination();
+        const auto p=position();
+        const float dx=goal.x-p.x,dz=goal.z-p.z;
+        session->input={};
+        session->input.lookX=std::atan2(dx,dz)-motor->Yaw();
+        session->input.lookY=std::atan2(p.y+.72f-goal.y,std::hypot(dx,dz))-motor->Pitch();
+        session->input.interact=true;
+        advance();
+        if(actions.Target()==target)
+            throw std::runtime_error("Navigation: interaction out of reach on leg "+std::to_string(leg));
+    }
+    const auto& hp=bodies.Health();
+    if(!session->Complete() || hp.Deaths()!=0 || hp.Current()!=hp.Maximum() ||
+       actions.Secured()!=2 || !nav.Route().empty())
+        throw std::runtime_error("Navigation: evacuation, health or route cleanup failed");
+    std::ofstream("smoke-navigation.txt")<<"Station route passed. Closed gate, pause, two fuses, desk, "
+        "open gate, evacuation, full health. Planned metres "<<distance<<", ticks "<<session->Ticks()<<std::endl;
+}
+
 // Use the actual mission and normal movement commands, including a failed
 // unlock before either fuse has been collected. No teleport or test grants.
 inline void TestSignalStation(GameObject& eye){
@@ -180,6 +242,7 @@ inline void TestSignalStation(GameObject& eye){
     std::ofstream("smoke-audio.txt")<<"Offline PCM and mix passed. Cable L, heater R, mute, pause, "
         "resume, two pickup cues, gate, distance cutoff, completion. No hardware playback tested.\n";
     play.reset();
+    TestStationNavigation(bytes,eye);
     if(GameObject::LiveCount()!=before || SceneSerializer{}.Snapshot(source)!=bytes)
         throw std::runtime_error("Station source changed");
     std::ofstream("smoke-station.txt")<<"Station passed. Locked desk, reset, checkpoint, arc, heater, both fuses, gate, extraction and Stop.\n";

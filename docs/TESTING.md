@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.9.3 DX11 editor + Coldwatch prototype 01)
+# VanaheimEngine Windows test instructions (v0.9.4 DX11 editor + Coldwatch prototype 01)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,14 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## v0.9.4 station navigation
+
+1. Launch Coldwatch from the extracted Windows package. N hides or shows the north-up station map. The white arrow shows your position and facing. Gold marks the objective and red shows damage zones. Follow the mint line and the next waypoint hint. The map distance follows the entire route to a reachable stopping point. Aim at the object and press F when prompted.
+2. Walk toward the west fuse. The route should go around the cable. If you enter the red zone, an orange route can cross hazards until you reach safe ground. R resets movement and recalculates the path. Back away from a wall if the controller is inside the extra 4 cm navigation margin.
+3. Collect the fuses in either order. The route should update to the remaining fuse, the signal desk, then evacuation. The gate blocks the mesh until raised. No route means the query has no usable path. Pause, resume, finish and replay. Check that the gate and pickups reset.
+4. In editor Play, enable Navigation cells with the map visible. Pause and move a station obstacle using the runtime inspector. Check that cell boundaries and guidance refresh. Stop should discard runtime changes. The station uses one flat, unrotated Platform 07 box and static box obstacles. The mesh accounts for the player capsule and uses conservative bounds for rotated obstacles. It does not cover stairs, stacked floors or moving crowds.
+5. The packaged smoke test also follows a second route through the actual mission using controller input, aim and interaction. Check smoke-navigation.txt for successful extraction at full health. Portable checks run with `g++ -std=c++17 tests/NavigationTests.cpp -o nav-tests && ./nav-tests`. Verify map readability, controls and hardware rendering separately on a Windows desktop.
 
 ## v0.9.3 spatial audio
 

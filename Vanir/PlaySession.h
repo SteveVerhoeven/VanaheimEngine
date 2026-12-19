@@ -2,6 +2,7 @@
 #include "Scene.h"
 #include "ScenePhysics.h"
 #include "StationAudio.h"
+#include "StationNavigation.h"
 #include "SceneSerializer.h"
 #include "SpinComponent.h"
 #include "Graphics.h"
@@ -85,6 +86,7 @@ class PlaySession final {
         input.interact=false;
         world.FixedUpdate(step);
         world.LateUpdate();
+        navigation.Update(world,*physics);
         if(audio.Enabled()){
             const auto& p=eye->GetPosition();
             audio.Update({{p.x,p.y,p.z},eye->GetLocalRotationRadians().y},
@@ -145,6 +147,7 @@ class PlaySession final {
         if(physics->Actions().HasObjective()){
             drawColliders=false;
             audio.Attach(world,physics->Simulation());
+            navigation.Attach(world,*physics);
         }
         graphics->gameView=true;
         graphics->editorView=0;
@@ -152,6 +155,7 @@ class PlaySession final {
     }
 public:
     StationAudio audio;
+    StationNavigation navigation;
     Physics::Command input;
     std::string notice;
     unsigned long long noticeUntil=0;
