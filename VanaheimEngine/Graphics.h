@@ -146,6 +146,12 @@ class Graphics final : public FrameBackend
         std::vector<GameObject*> PickRect(float left,float top,float right,float bottom);
         unsigned RegisterVisible(GameObject* object);
         GameObject* Pick(float u,float v);
+        HRESULT CaptureProfile(unsigned frame) const {
+            if(!m_smokeCapture || frame<12 || frame>15)return E_INVALIDARG;
+            const char* names[]={"smoke-v096-profile-12.bmp","smoke-v096-profile-13.bmp",
+                                 "smoke-v096-profile-14.bmp","smoke-v096-profile-15.bmp"};
+            return CaptureTarget(m_pRenderTargetBuffer_Main,names[frame-12]);
+        }
         HRESULT CaptureWire() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-wire.bmp"); }
         HRESULT CaptureNormals() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-normals.bmp"); }
         HRESULT CapturePlay() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-play.bmp"); }
@@ -170,6 +176,7 @@ class Graphics final : public FrameBackend
 			ID3D11Query* disjoint = nullptr;
 			ID3D11Query* begin = nullptr;
 			ID3D11Query* end = nullptr;
+            Profiling::Id frame = 0;
 			bool pending = false;
 		};
 		GpuTimerSlot m_gpuTimers[3]{};

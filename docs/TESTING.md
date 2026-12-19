@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.9.5 DX11 editor + Coldwatch prototype 01)
+# VanaheimEngine Windows test instructions (v0.9.6 DX11 editor + Coldwatch prototype 01)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,14 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## v0.9.6 Frame profiler
+
+1. Open Performance and press F8. Check that the overlay also works during F5 Play and a direct Coldwatch launch. F8 toggles the read-only overlay without pausing gameplay. The panel retains the most recent 240 completed frames even when hidden. Clear history before recording a new scenario.
+2. Watch mean, nearest-rank P95, peak and the count above the 60 FPS budget (16.67 ms). Times are wall-clock milliseconds on the CPU thread. Update includes input and fixed steps. Render includes frame setup, scene submissions and resolves. UI includes drawing and submission. Present includes the swap chain call. Fixed steps count engine iterations, independent of Play's internal ticks.
+3. Choose Export CSV to replace frame-profile.csv in the working directory. Check chronological frame IDs, editor/play transitions, phase totals, draw calls, 64-bit index totals, shadows, culling and signed Present status. GPU queries resolve asynchronously against their original frame. Empty GPU cells indicate unavailable or outstanding results. Recheck the file after Clear history to ensure no older rows return on the next export.
+4. In the runtime diagnostics, smoke-profile.txt is CSV for 15 editor smoke frames including Play on frame 8. Inspect smoke-v096-profile-12.bmp through smoke-v096-profile-15.bmp for consecutive views of the profiler over the rendered editor. The overlay displays the last completed frame. WARP, fixture work and image readbacks affect timings. Assess performance separately on a physical GPU.
+5. Portable checks run from the repository root with `g++ -std=c++17 -IVanaheimEngine tests/FrameProfilerTests.cpp -o profiler-test && ./profiler-test`.
 
 ## v0.9.5 Signal Keeper behaviour
 

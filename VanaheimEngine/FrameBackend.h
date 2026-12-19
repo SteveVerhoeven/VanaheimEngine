@@ -1,10 +1,12 @@
 #pragma once
+#include "FrameProfiler.h"
 struct LightingSettings;
 
 // Borrowed by the scene manager for a single frame. Device state stays in the backend.
 class FrameBackend
 {
 public:
+    Profiling::FrameProfiler profiler;
     virtual ~FrameBackend() = default;
     virtual void ClearBackbuffer() = 0;
     virtual void SetGameRenderTarget() = 0;

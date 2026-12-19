@@ -1,5 +1,6 @@
 #include "VanirPCH.h"
 #include "Vanir.h"
+#include "ProfilerUI.h"
 #include "EditorHistory.h"
 #include "EditorSession.h"
 #include "AssetShelf.h"
@@ -737,21 +738,21 @@ void Vanir::Render()
     if (ImGui::Begin("Performance") && scene)
     {
         auto* graphics = Locator::GetGraphicsService();
-        const float fps = ImGui::GetIO().Framerate;
-        const float ms = fps>0 ? 1000.f/fps : 0.f;
-        const float gpu = graphics->GetGpuMilliseconds();
+        auto& frames=graphics->profiler.history;
+        ImGui::Text("%.1f FPS    /    %u live objects",ImGui::GetIO().Framerate,GameObject::LiveCount());
+        ProfilerUI::Metrics(frames);
+        ImGui::Checkbox("Profiler overlay (F8)",&m_showProfiler);
+        if(ImGui::Button("Export CSV"))
+            m_profileNotice=frames.Save("frame-profile.csv")?"Saved frame-profile.csv":"No frames or write failed";
+        ImGui::SameLine();
+        if(ImGui::Button("Clear history")){
+            frames.Clear();
+            m_profileNotice=nullptr;
+        }
+        if(m_profileNotice)ImGui::TextWrapped("%s",m_profileNotice);
+        ImGui::Separator();
         ImGui::Text("%u culled | Sky probe  %s",scene->Culled(), scene->GetEnvironmentStatus()==S_OK ? "ready" :
             (scene->GetEnvironmentStatus()==S_FALSE ? "off" : "unavailable"));
-        static float history[120]{};
-        static int cursor=0;
-        history[cursor]=ImGui::GetIO().DeltaTime*1000.f;
-        cursor=(cursor+1)%120;
-        ImGui::Text("%u objects live including history",GameObject::LiveCount());
-        ImGui::Text("%.1f FPS    %.2f ms/frame",fps,ms);
-        ImGui::SameLine();
-        if (gpu>=0) ImGui::Text("    GPU  %.2f ms",gpu);
-        else ImGui::TextDisabled("    GPU  pending");
-        ImGui::PlotLines("##Frame time",history,120,cursor,nullptr,0.f,(std::max)(33.f,ms*2),{-1,28});
         ImGui::Text("%u draws    %llu indices    %u shadow draws", graphics->GetDrawCalls(),
             graphics->GetSubmittedIndices(),scene->GetShadowDraws());
         ImGui::TextDisabled("DX11    HDR    Shadows %s    Present 0x%08lX",
@@ -777,8 +778,17 @@ void Vanir::Postrender()
         CloseDockSpace();
     }
 
+    if(!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F8,false))
+        m_showProfiler=!m_showProfiler;
+    const int frame=ImGui::GetFrameCount();
+    const bool capture=frame>=12 && frame<=15 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0);
+    auto* graphics=Locator::GetGraphicsService();
+    const bool visible=(capture || m_showProfiler) && ProfilerUI::Overlay(graphics->profiler.history,capture);
     ImGui::Render();
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    // Read the composed backbuffer before Present, including the profiler itself.
+    if(capture && (!visible || FAILED(graphics->CaptureProfile(static_cast<unsigned>(frame)))))
+        std::ofstream("smoke-errors.txt",std::ios::app)<<"Profiler capture failed on frame "<<frame<<std::endl;
 
     // Update and Render additional Platform Windows
     ImGuiIO& io = ImGui::GetIO();

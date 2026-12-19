@@ -161,6 +161,8 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
 	MSG msg{};
 	while (msg.message != WM_QUIT)
 	{
+        auto& profile=m_pGraphics->profiler;
+        profile.Begin();
 		// Update engine
 		m_pTimer->Update();
 
@@ -175,6 +177,7 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
 		// Update game
 		while (m_pTimer->GetLag() >= timeEachUpdate)
 		{
+            ++profile.current.fixedSteps;
 			vEditor.FixedUpdate();
 			m_pSceneManager->FixedUpdate(timeEachUpdate);
 			m_pTimer->SubtractFixedUpdateFromLag();
@@ -184,12 +187,14 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
 		m_pSceneManager->LateUpdate();
 
 		// Render game
+        profile.Render();
 		if (!m_pSceneManager->Render(vEditor, *m_pGraphics))
         {
             m_pInputManager->QuitGame();
             return 4;
         }
-		if (smoke) ++frames;
+        profile.Finish();
+        if (smoke) ++frames;
         // Direct Play launch checks use a separate process and skip editor fixtures.
         if(smoke && frames==2 && GetEnvironmentVariableA("VANAHEIM_SMOKE_PLAY",nullptr,0)){
             const bool valid=m_pSceneManager->Playing() && m_pGraphics->GetDrawCalls()>0 &&
@@ -329,7 +334,11 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
 		{
 			const auto* scene = m_pSceneManager->GetActiveGameScene();
 			const HRESULT hr = m_pGraphics->ValidateGameTarget();
-			std::ofstream report("smoke-result.txt");
+            const auto& samples=profile.history;
+            if(samples.Count()!=frames || !samples.At(7).playing || samples.Latest().playing ||
+               samples.Latest().draws==0 || samples.Latest().shadows==0 ||
+               !(samples.Stats().mean>0) || !samples.Save("smoke-profile.txt"))return 26;
+            std::ofstream report("smoke-result.txt");
 			report << "frames=" << frames << "\nreadback=" << std::hex << hr
 				<< "\nenvironment=" << (scene ? scene->GetEnvironmentStatus() : E_FAIL)
                 << "\nshadow=" << (scene ? scene->GetShadowStatus() : E_FAIL)

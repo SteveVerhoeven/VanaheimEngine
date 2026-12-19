@@ -517,6 +517,9 @@ void Graphics::PresentBackbuffer()
         if (FAILED(captured)) { m_presentStatus=captured; return; }
     }
     m_presentStatus = m_pSwapChain->Present(0, DXGI_PRESENT_DO_NOT_WAIT);
+    profiler.current.draws=m_drawCalls;
+    profiler.current.indices=m_submittedIndices;
+    profiler.current.status=static_cast<std::int32_t>(m_presentStatus);
 }
 
 unsigned Graphics::RegisterVisible(GameObject* object)
@@ -839,14 +842,18 @@ void Graphics::BeginGpuTimer()
         if (FAILED(hr)) { slot.pending = false; continue; }
         if (m_pDeviceContext->GetData(slot.begin, &start, sizeof(start), flags) != S_OK ||
             m_pDeviceContext->GetData(slot.end, &end, sizeof(end), flags) != S_OK) continue;
-        if (!timing.Disjoint && timing.Frequency && end >= start)
-            m_gpuMilliseconds = static_cast<float>(1000.0 * static_cast<double>(end-start) / static_cast<double>(timing.Frequency));
+        if (!timing.Disjoint && timing.Frequency && end >= start){
+            const double ms=1000.0*static_cast<double>(end-start)/static_cast<double>(timing.Frequency);
+            profiler.history.ResolveGpu(slot.frame,ms);
+            m_gpuMilliseconds=static_cast<float>(ms);
+        }
         slot.pending = false;
     }
     for (int i = 0; i < 3; ++i)
     {
         auto& slot = m_gpuTimers[i];
         if (!slot.disjoint || slot.pending) continue;
+        slot.frame=profiler.history.NextId();
         m_pDeviceContext->Begin(slot.disjoint);
         m_pDeviceContext->End(slot.begin);
         m_activeGpuTimer = i;

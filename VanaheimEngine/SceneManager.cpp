@@ -77,16 +77,27 @@ bool SceneManager::Render(Application& vEditor, FrameBackend& backend)
 	backend.ClearBackbuffer();
 	vEditor.Prerender();
 	
+    auto finishFrame=[&](const Scene* scene){
+        auto& sample=backend.profiler.current;
+        sample.playing=Playing();
+        if(scene){
+            sample.shadows=scene->GetShadowDraws();
+            sample.culled=scene->Culled();
+        }
+        backend.SetMainRenderTarget();
+        backend.profiler.UI();
+        vEditor.Render();
+        vEditor.Postrender();
+        backend.profiler.Present();
+        backend.PresentBackbuffer();
+    };
     if(Playing()){
         backend.SetGameRenderTarget();
         Locator::GetResourceManagerService()->ResetInstancedMeshes();
         m_playScene->PrepareRender();
         m_playScene->Render();
         const bool ok=backend.ResolveGame(m_playScene->GetLighting());
-        backend.SetMainRenderTarget();
-        vEditor.Render();
-        vEditor.Postrender();
-        backend.PresentBackbuffer();
+        finishFrame(m_playScene);
         return ok;
     }
 	SetSceneCameraAsMain();
@@ -117,11 +128,7 @@ bool SceneManager::Render(Application& vEditor, FrameBackend& backend)
 		SetSceneCameraAsMain();
 	}
 	
-	backend.SetMainRenderTarget();		// Set the render target for the entire program window
-	vEditor.Render();
-
-	vEditor.Postrender();
-	backend.PresentBackbuffer();
+    finishFrame(activeScene);
 	return success;
 }
 

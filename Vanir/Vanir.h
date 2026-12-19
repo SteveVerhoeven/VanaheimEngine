@@ -44,6 +44,8 @@ class Vanir final : public Application
         void StopPlay();
         bool CloseDocument(const std::function<bool()>& confirm);
         void TestPlay();
+        bool m_showProfiler=false;
+        const char* m_profileNotice=nullptr;
         bool m_focusViewport = false;
         bool m_EngineFullScreen;
 		TitlebarUI* m_pTitlebarUI;
