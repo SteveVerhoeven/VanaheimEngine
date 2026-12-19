@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.9.4 DX11 editor + Coldwatch prototype 01)
+# VanaheimEngine Windows test instructions (v0.9.5 DX11 editor + Coldwatch prototype 01)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,15 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## v0.9.5 Signal Keeper behaviour
+
+1. Launch Coldwatch and watch the Keeper turn and wave. The blue dot on the N map tracks the Keeper. In editor Play, the runtime inspector and session log show its current state and transitions.
+2. Walk left of the central divider and hide behind it. The wave should end even within the detection radius. The Keeper faces a visible player in range from any direction. The default 6 m entry and 6.75 m exit distances prevent rapid switching near the boundary.
+3. Walk to the signal desk. After losing sight the Keeper watches for 1.25 seconds, patrols around the divider, stops at the west post for 1.5 seconds and returns. Watch both footsteps and the map. The Keeper uses the safe mesh, never routes through the cable and waits if the destination is blocked. In editor Play, try moving a solid box onto the west post at X -1.72, Z 8. Restore the box and check that patrol resumes.
+4. Approach again to interrupt patrol. P freezes movement, Step advances one tick in editor Play and R resets the Keeper to its start. Finish, replay and Stop. This friendly character has no collision body and cannot block objectives or deal damage.
+5. The generated station adds a third stride clip to its copy of the rig. The source glTF, older two-clip saves and custom clip selections retain their existing animation behaviour. Use a fresh station for the AI test.
+6. Check smoke-keeper.txt in the runtime diagnostics for the packaged Play test. Portable test command is `g++ -std=c++17 -IVanaheimEngine tests/KeeperTests.cpp -o keeper-test && ./keeper-test`. Confirm motion, sight lines and readability manually on hardware.
 
 ## v0.9.4 station navigation
 

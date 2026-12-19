@@ -47,8 +47,13 @@ inline void BuildSignalStation(Scene& scene){
     auto keeper=Assets::Decode("../Game/Assets/Characters/SignalKeeper.gltf");
     if(keeper.parts.size()!=1 || !keeper.parts.front().rig)throw std::runtime_error("Signal Keeper rig missing");
     keeper.parts.front().name="Signal Keeper";
+    auto rig=std::make_shared<Skeletal::Rig>(*keeper.parts.front().rig);
+    if(rig->bones.size()!=15 || rig->clips.size()!=2)throw std::runtime_error("Unexpected Keeper rig");
+    rig->clips.push_back(Coldwatch::KeeperStride());
+    Skeletal::Validate(*rig,keeper.parts.front().vertices.size());
+    keeper.parts.front().rig=rig;
     auto* worker=Assets::Place(scene,keeper.parts.front(),{1.72f,0,5.25f});
-    if(!worker || keeper.parts.front().rig->clips.size()!=2)
+    if(!worker)
         throw std::runtime_error("Could not place Signal Keeper");
     worker->GetComponent<ModelComponent>()->GetMesh()->SetPlayback({1,1.f,0.f,true,0,6.f,.35f,.25f});
     auto player=std::make_unique<GameObject>("Signal engineer");
@@ -174,8 +179,13 @@ inline void TestSignalStation(GameObject& eye){
     auto* mesh=model?model->GetMesh():nullptr;
     auto* context=Locator::GetGraphicsService()->GetDeviceContext();
     if(!mesh || !mesh->Skin() || mesh->Skin()->rig->bones.size()!=15 ||
-       mesh->Skin()->rig->clips.size()!=2 || !mesh->UploadPose(context))
+       mesh->Skin()->rig->clips.size()!=3 || !mesh->UploadPose(context))
         throw std::runtime_error("Signal Keeper snapshot or pose upload failed");
+    using KeeperState=Coldwatch::KeeperBrain::State;
+    const auto* agent=play->Keeper();
+    if(!agent || agent->Current()!=KeeperState::Watch)
+        throw std::runtime_error("Signal Keeper controller missing");
+    const auto home=agent->Position();
     const auto& skin=*mesh->Skin();
     const auto first=skin.posed;
     const auto start=skin.time;
@@ -183,7 +193,7 @@ inline void TestSignalStation(GameObject& eye){
     play->Advance(.1f);
     if(skin.time!=start)throw std::runtime_error("Paused rig advanced");
     play->Step();
-    if(skin.time<=start || !skin.controller.entered || skin.controller.Weight()<=0 ||
+    if(agent->Current()!=KeeperState::Greet || skin.time<=start || !skin.controller.entered || skin.controller.Weight()<=0 ||
        skin.controller.Weight()>=1 || !mesh->UploadPose(context))
         throw std::runtime_error("Rig did not single-step into a crossfade");
     const auto west=sound.Gains(StationSounds::Cable);
@@ -216,15 +226,44 @@ inline void TestSignalStation(GameObject& eye){
         throw std::runtime_error("Signal Keeper wave or marker failed");
     std::ofstream("smoke-skeleton.txt")<<"Signal Keeper passed. Snapshot, pause, single step, 15 joints, "
         <<first.size()<<" vertices, three DX11 uploads, max L1 travel "<<travel<<std::endl;
-    step(246,1);step(1,0,0,true);
+    // Still within six metres, but the insulated divider blocks the ray.
+    step(128,1);
+    const auto playerPos=play->Bodies().Simulation().GetPose(play->Bodies().Player()->Body()).position;
+    if(Navigation::Distance(home,{playerPos.x,playerPos.z})>=6.f ||
+       agent->Current()!=KeeperState::Watch || skin.controller.active)
+        throw std::runtime_error("Signal Keeper sees through divider");
+    step(118,1);step(1,0,0,true);
     if(skin.controller.active || skin.controller.Weight()!=0 || !mesh->UploadPose(context))
         throw std::runtime_error("Signal Keeper did not return to watch");
     if(a.Active(gate) || a.Feedback().find("Locked")==std::string::npos)
         throw std::runtime_error("Signal desk lock failed");
+    bool patrolled=false,returned=false;
+    for(int tick=0;tick<800 && !returned;++tick){
+        const auto old=agent->Position();
+        step(1);
+        const auto current=agent->Position();
+        if(!play->navigation.SafeSurface().Clear(old,current))
+            throw std::runtime_error("Signal Keeper left safe mesh");
+        if(!patrolled && agent->Current()==KeeperState::Patrol && agent->Walking()){
+            if(skin.playback.clip!=2 || !mesh->UploadPose(context))
+                throw std::runtime_error("Signal Keeper stride upload failed");
+            play->Pause(true);
+            play->Advance(.1f);
+            if(Navigation::Distance(current,agent->Position())!=0)
+                throw std::runtime_error("Paused Keeper moved");
+            play->Pause(false);
+            patrolled=true;
+        }
+        returned=agent->Current()==KeeperState::Return && agent->Walking();
+    }
+    if(!patrolled || !returned || Navigation::Distance(home,agent->Position())<2.f)
+        throw std::runtime_error("Signal Keeper failed patrol and return");
     play->input.reset=true;
     step(30);
-    if(!skin.controller.active || skin.controller.Weight()!=1)
+    if(!skin.controller.active || skin.controller.Weight()!=1 || agent->Current()!=KeeperState::Greet ||
+       Navigation::Distance(home,agent->Position())!=0)
         throw std::runtime_error("Signal Keeper did not react after reset");
+    std::ofstream("smoke-keeper.txt")<<"Keeper passed. Sight, occlusion, patrol, safe path, stride upload, pause, return, reset and greeting."<<std::endl;
     std::ofstream("smoke-controller.txt")<<"Controller passed. Watch, proximity, paused blend, marker, return and re-entry."<<std::endl;
     step(57,1);step(75,0,-1);step(51,1);step(1,0,0,true);
     if(!hp.Checkpoint() || hp.Current()!=80 || a.Secured()!=1)

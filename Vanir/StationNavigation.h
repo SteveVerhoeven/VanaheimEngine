@@ -24,6 +24,7 @@ class StationNavigation final {
     std::vector<Rect> hazards;
     Rect deck;
     bool avoiding=false;
+    unsigned revision=0;
 
     // Project the scaled local box, including its rotated centre offset.
     static Box Bounds(const Physics::Settings& s,const Physics::Pose& pose){
@@ -82,6 +83,8 @@ public:
     bool Enabled() const {return floorId!=0;}
     bool AvoidingDamage() const {return avoiding;}
     const Navigation::Mesh& Surface() const {return walk;}
+    const Navigation::Mesh& SafeSurface() const {return safe;}
+    unsigned Revision() const {return revision;}
     const Path& Route() const {return route;}
     const Rect& Deck() const {return deck;}
     const std::vector<Rect>& Hazards() const {return hazards;}
@@ -96,6 +99,7 @@ public:
     }
     void Rebuild(Scene& scene,ScenePhysics& bodies){
         if(!Enabled())return;
+        ++revision;
         route.clear();
         walk={};
         safe={};

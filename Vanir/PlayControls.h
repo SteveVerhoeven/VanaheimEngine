@@ -190,6 +190,8 @@ inline bool DrawPlayControls(PlaySession& play,bool mission=false){
         if(player)ImGui::Text("Items collected   %u",actions.Collected());
         else ImGui::TextWrapped("Add a Player controller to use interactions.");
     }
+    if(const auto* agent=play.Keeper())
+        ImGui::Text("Signal Keeper   %s",agent->Label());
     if(play.navigation.Enabled()){
         ImGui::Checkbox("Navigation cells",&play.navigation.showCells);
         ImGui::SameLine();

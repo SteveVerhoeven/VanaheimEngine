@@ -3,6 +3,7 @@
 #include "ScenePhysics.h"
 #include "StationAudio.h"
 #include "StationNavigation.h"
+#include "KeeperBehaviour.h"
 #include "SceneSerializer.h"
 #include "SpinComponent.h"
 #include "Graphics.h"
@@ -34,6 +35,57 @@ class PlaySession final {
         if(events.size()==32)events.pop_front();
         events.emplace_back(std::to_string(ticks)+"   "+label);
     }
+    GameObject::Id keeperId=0;
+    Coldwatch::KeeperBrain keeper;
+    Navigation::Point keeperStart{};
+    float keeperHeading=0;
+    Skeletal::Playback watch;
+    void AttachKeeper(){
+        auto* obj=world.GetObjectByName("Signal Keeper");
+        if(!obj || obj->Parent() || !navigation.Enabled() || physics->Simulation().GetSettings(obj->ObjectId()))return;
+        auto* model=obj->GetComponent<ModelComponent>();
+        auto* mesh=model?model->GetMesh():nullptr;
+        const auto* skin=mesh?mesh->Skin():nullptr;
+        // Leave older two-clip saves and custom animation setups alone.
+        if(!skin || skin->playback.clip!=1 || skin->playback.response!=0 ||
+           skin->rig->clips.size()!=3 || skin->rig->clips[2].name!="Keeper patrol")return;
+        auto* transform=obj->GetComponent<TransformComponent>();
+        const auto p=transform->GetPosition();
+        keeperId=obj->ObjectId();
+        keeperStart={p.x,p.z};
+        keeperHeading=transform->GetLocalRotationRadians().y;
+        watch=skin->playback;
+        keeper.Reset(keeperStart,keeperHeading);
+    }
+    void TickKeeper(GameObject& obj,Mesh_Base& mesh,const DirectX::XMFLOAT3& player,float dt){
+        auto* transform=obj.GetComponent<TransformComponent>();
+        auto pos=transform->GetPosition();
+        const auto previous=keeper.Current();
+        if(input.reset)keeper.Reset(keeperStart,keeperHeading);
+        else if(pos.x!=keeper.Position().x || pos.z!=keeper.Position().z)
+            keeper.Reset({pos.x,pos.z},transform->GetLocalRotationRadians().y);
+        const auto origin=keeper.Position();
+        const float distance=std::hypot(std::hypot(origin.x-player.x,origin.z-player.z),pos.y-player.y);
+        const bool nearPlayer=mesh.Skin()->controller.InRange(watch,distance);
+        // Triggers never obstruct sight. A solid between eye and player torso does.
+        const bool sees=nearPlayer && !input.reset && !physics->Simulation().Raycast(
+            {origin.x,pos.y+1.6f,origin.z},{player.x,player.y,player.z},65535,physics->Player()->Body());
+        keeper.Tick(dt*watch.speed,navigation.SafeSurface(),navigation.Revision(),{player.x,player.z},sees);
+        const auto p=keeper.Position();
+        if(pos.x!=p.x || pos.z!=p.z)transform->SetLocalPosition({p.x,pos.y,p.z});
+        auto rotation=transform->GetLocalRotationRadians();
+        if(rotation.y!=keeper.Yaw()){
+            rotation.y=keeper.Yaw();
+            transform->SetLocalRotation(rotation);
+        }
+        if(keeper.Walking()!=(mesh.Skin()->playback.clip==2)){
+            auto playback=watch;
+            if(keeper.Walking()){playback.clip=2;playback.loop=true;playback.start=0;}
+            mesh.SetPlayback(playback);
+        }
+        mesh.RequestResponse(keeper.Current()==Coldwatch::KeeperBrain::State::Greet);
+        if(previous!=keeper.Current())Log((std::string("Signal Keeper / ")+keeper.Label()).c_str());
+    }
     void Tick(){
         constexpr float step=static_cast<float>(interval);
         auto* eye=camera.GetComponent<TransformComponent>();
@@ -63,11 +115,14 @@ class PlaySession final {
             auto* mesh=model?model->GetMesh():nullptr;
             const auto* skin=mesh?mesh->Skin():nullptr;
             if(!skin || skin->playback.response<0){obj->RuntimeUpdate(step);continue;}
-            const auto matrix=obj->GetComponent<TransformComponent>()->WorldNow();
-            const auto delta=DirectX::XMVectorSubtract(matrix.r[3],DirectX::XMLoadFloat3(&observer));
-            const float distance=DirectX::XMVectorGetX(DirectX::XMVector3Length(delta));
             const auto& controller=skin->controller;
-            mesh->RequestResponse(controller.InRange(skin->playback,distance));
+            if(obj->ObjectId()==keeperId && physics->Player())TickKeeper(*obj,*mesh,observer,step);
+            else{
+                const auto matrix=obj->GetComponent<TransformComponent>()->WorldNow();
+                const auto delta=DirectX::XMVectorSubtract(matrix.r[3],DirectX::XMLoadFloat3(&observer));
+                const float distance=DirectX::XMVectorGetX(DirectX::XMVector3Length(delta));
+                mesh->RequestResponse(controller.InRange(skin->playback,distance));
+            }
             obj->RuntimeUpdate(step);
             if(controller.entered || controller.exited || controller.marked){
                 const auto& settings=skin->playback;
@@ -148,6 +203,7 @@ class PlaySession final {
             drawColliders=false;
             audio.Attach(world,physics->Simulation());
             navigation.Attach(world,*physics);
+            AttachKeeper();
         }
         graphics->gameView=true;
         graphics->editorView=0;
@@ -156,6 +212,7 @@ class PlaySession final {
 public:
     StationAudio audio;
     StationNavigation navigation;
+    const Coldwatch::KeeperBrain* Keeper() const {return keeperId?&keeper:nullptr;}
     Physics::Command input;
     std::string notice;
     unsigned long long noticeUntil=0;

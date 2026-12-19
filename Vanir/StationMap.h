@@ -41,6 +41,12 @@ inline void DrawStationMap(PlaySession& play,ImVec2 origin,float width,float hei
         draw->AddCircleFilled(marker,4.f,IM_COL32(255,191,79,255));
         draw->AddCircle(marker,6.f,IM_COL32(255,191,79,180));
     }
+    if(const auto* agent=play.Keeper()){
+        const auto point=agent->Position();
+        const auto dot=map(point.x,point.z);
+        draw->AddCircleFilled(dot,4.5f,IM_COL32(6,16,24,255));
+        draw->AddCircleFilled(dot,3.f,IM_COL32(147,171,255,255));
+    }
     const auto p=play.Bodies().Simulation().GetPose(motor->Body()).position;
     const auto center=map(p.x,p.z);
     const float c=std::cos(motor->Yaw()),s=std::sin(motor->Yaw());
