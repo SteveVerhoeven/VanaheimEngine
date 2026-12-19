@@ -245,6 +245,65 @@ namespace
         std::memcpy(result.data(),data.data(),data.size());
         return result;
     }
+    // Keep bind vertices, hierarchy and keyframes in the snapshot. No source
+    // file access is needed to duplicate a rig, enter Play or reopen a scene.
+    static_assert(sizeof(Skeletal::Bone)==100 && sizeof(Skeletal::Weights)==24 &&
+                  sizeof(Skeletal::Key)==20,"Update the LE skin payload version");
+    YAML::Node EncodeSkin(const Mesh_Base::SkinState& state)
+    {
+        YAML::Node out;
+        out["version"]=1;
+        out["bones"]=Payload(state.rig->bones);
+        out["weights"]=Payload(state.rig->influences);
+        out["clip"]=state.playback.clip;
+        out["speed"]=state.playback.speed;
+        out["start"]=state.playback.start;
+        out["loop"]=state.playback.loop;
+        out["clips"]=YAML::Node(YAML::NodeType::Sequence);
+        for(const auto& clip:state.rig->clips){
+            YAML::Node item;
+            item["name"]=clip.name;
+            for(const auto& track:clip.tracks){
+                YAML::Node channel;
+                channel["bone"]=track.bone;
+                channel["path"]=track.path;
+                channel["step"]=track.step;
+                channel["keys"]=Payload(track.keys);
+                item["tracks"].push_back(channel);
+            }
+            out["clips"].push_back(item);
+        }
+        return out;
+    }
+    void RestoreSkin(const YAML::Node& node,Mesh& mesh,const std::vector<Vertex_Input>& vertices)
+    {
+        using namespace Skeletal;
+        Check(node["version"].as<int>()==1,"Unknown skin layout");
+        auto rig=std::make_shared<Rig>();
+        rig->bones=Decode<Bone>(node["bones"],128);
+        rig->influences=Decode<Weights>(node["weights"],100000);
+        const auto clips=node["clips"];
+        Check(clips.IsSequence() && clips.size()<=32,"Clip limit");
+        size_t remaining=100000;
+        for(size_t i=0;i<clips.size();++i){
+            auto& clip=rig->clips.emplace_back();
+            clip.name=clips[i]["name"].as<std::string>();
+            const auto tracks=clips[i]["tracks"];
+            Check(tracks.IsSequence() && tracks.size()<=384,"Track limit");
+            for(size_t j=0;j<tracks.size();++j){
+                const auto channel=tracks[j];
+                auto& track=clip.tracks.emplace_back();
+                track.bone=channel["bone"].as<int>();
+                track.path=channel["path"].as<int>();
+                track.step=channel["step"].as<bool>();
+                track.keys=Decode<Key>(channel["keys"],remaining);
+                remaining-=track.keys.size();
+            }
+        }
+        Validate(*rig,vertices.size());
+        mesh.AttachSkin(rig,vertices,{node["clip"].as<int>(),node["speed"].as<float>(),
+            node["start"].as<float>(),node["loop"].as<bool>()});
+    }
     // A loader needs the same services as a normal scene. Restore on every exit.
     struct SceneLoadScope
     {
@@ -812,10 +871,14 @@ void SceneSerializer::SerializeMesh(YAML::Emitter& out, ModelComponent* pModelCo
 	const std::string& filePath{ pMesh->m_FilePath };
 	if (filePath == "")
 	{
-		// Get the actual vertices from the Vertexbuffer
-		ID3D11Buffer* pVBuffer{ pMesh->m_pVBuffer };
-		size_t sizeVBuffer{ pMesh->m_AmountVertices * sizeof(Vertex_Input) };
-		const std::vector<Vertex_Input>& vertices{ ReadBufferData<Vertex_Input>(pVBuffer, sizeVBuffer, pMesh->m_AmountVertices) };
+        if(const auto* skin=pMesh->Skin()){
+            out << YAML::Key << "Skin" << YAML::Value << EncodeSkin(*skin);
+            out << YAML::Key << "Vertices" << YAML::Value << Payload(skin->bind);
+        }else{
+            const auto vertices=ReadBufferData<Vertex_Input>(pMesh->m_pVBuffer,
+                pMesh->m_AmountVertices*sizeof(Vertex_Input),pMesh->m_AmountVertices);
+            out << YAML::Key << "Vertices" << YAML::Value << Payload(vertices);
+        }
 
 		// Get the actual indices from the Indexbuffer
 		ID3D11Buffer* pIBuffer{ pMesh->m_pIBuffer };
@@ -826,7 +889,6 @@ void SceneSerializer::SerializeMesh(YAML::Emitter& out, ModelComponent* pModelCo
         if (!pMesh->terrainGrid.empty()) out << YAML::Key << "Grid33" << YAML::Value << true;
         out << YAML::Key << "Layout" << YAML::Value << "VertexInput22f-LE-v1";
         static_assert(sizeof(Vertex_Input)==22*sizeof(float), "Update scene vertex layout version");
-        out << YAML::Key << "Vertices" << YAML::Value << Payload(vertices);
         out << YAML::Key << "Indices" << YAML::Value << Payload(indices);
 	}
 	else
@@ -1086,6 +1148,10 @@ void SceneSerializer::DeserializeModelComponent(const YAML::detail::iterator_val
             for (float value : values) if (!std::isfinite(value)) throw std::runtime_error("Mesh value");
         }
         auto mesh=std::make_unique<Mesh>();
+        if(geo["Skin"]){
+            Skeletal::Check(type=="Basic" && !geo["Grid33"].as<bool>(false),"Incompatible skin material");
+            RestoreSkin(geo["Skin"],*mesh,vertices);
+        }
         mesh->Initialize(vertices,indices);
         if(geo["Grid33"].as<bool>(false))
         {

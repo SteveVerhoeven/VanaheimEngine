@@ -3,6 +3,8 @@
 #include <DirectXCollision.h>
 #include "VertexInput.h"
 #include <string>
+#include <memory>
+#include "Skeleton.h"
 
 class Material;
 struct Vertex_Input;
@@ -23,6 +25,21 @@ class Mesh_Base
         bool SurfaceHit(const DirectX::XMMATRIX& world,const DirectX::XMVECTOR& start,
             const DirectX::XMVECTOR& ray,bool vertex,DirectX::XMFLOAT3& result) const;
         void SwapGeometry(Mesh_Base& other);
+        struct SkinState
+        {
+            std::shared_ptr<const Skeletal::Rig> rig;
+            Skeletal::Playback playback;
+            Skeletal::Palette palette;
+            std::vector<Vertex_Input> bind,posed;
+            float time=0;
+            bool dirty=true;
+        };
+        void AttachSkin(std::shared_ptr<const Skeletal::Rig> rig,const std::vector<Vertex_Input>& vertices,
+                        Skeletal::Playback playback={});
+        const SkinState* Skin() const { return m_skin.get(); }
+        void SetPlayback(Skeletal::Playback playback);
+        void AdvanceSkin(float dt);
+        bool UploadPose(ID3D11DeviceContext* context);
         const DirectX::BoundingBox& Bounds() const { return m_bounds; }
 		void Initialize(const std::vector<Vertex_Input>& vertices, const std::vector<uint32_t>& indices);
 		virtual void PostInitialize(Material* pMaterial);
@@ -71,6 +88,7 @@ class Mesh_Base
 		virtual HRESULT CreateInstanceBuffer(ID3D11Device* pDevice) = 0;
 
     private:
+        std::unique_ptr<SkinState> m_skin;
         std::vector<DirectX::XMFLOAT3> m_points;
         std::vector<uint32_t> m_triangles;
 

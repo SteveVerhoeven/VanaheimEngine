@@ -112,6 +112,18 @@ void SceneRenderer::Prepare(Graphics& graphics, const std::vector<GameObject*>& 
     m_environmentStatus = (lighting.environment > 0 || lighting.skyFill > 0) ? UpdateEnvironment(graphics.GetDevice(), lighting) : S_FALSE;
     m_status = S_FALSE;
     m_shadowDraws = 0;
+    for (auto* object : objects)
+    {
+        if (!object || object->GetToBeRemoved() || object->Hidden()) continue;
+        auto* model=object->GetComponent<ModelComponent>();
+        auto* mesh=model?model->GetMesh():nullptr;
+        if(mesh && mesh->Skin() && !mesh->UploadPose(graphics.GetDeviceContext()))
+        {
+            m_status=E_FAIL;
+            LOG_HRESULT(m_status, "SceneRenderer::UploadPose", __FILE__, std::to_string(__LINE__));
+            return;
+        }
+    }
     if (!shadows) return;
     if (!graphics.GetDeviceContext()) { m_status = E_UNEXPECTED; return; }
     auto* camera = Locator::GetSceneCameraService();

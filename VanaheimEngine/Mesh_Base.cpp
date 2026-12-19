@@ -71,6 +71,7 @@ void Mesh_Base::SwapGeometry(Mesh_Base& other)
     std::swap(m_AmountIndices,other.m_AmountIndices);
     std::swap(m_bounds,other.m_bounds);
     terrainGrid.swap(other.terrainGrid);
+    m_skin.swap(other.m_skin);
     m_points.swap(other.m_points);
     m_triangles.swap(other.m_triangles);
 }
@@ -271,10 +272,10 @@ HRESULT Mesh_Base::CreateVertexBuffer(ID3D11Device* pDevice, const std::vector<V
     }
 	D3D11_BUFFER_DESC vbd{};
 	ZeroMemory(&vbd, sizeof(vbd));
-	vbd.Usage = D3D11_USAGE_IMMUTABLE;
+	vbd.Usage = m_skin ? D3D11_USAGE_DYNAMIC : D3D11_USAGE_IMMUTABLE;
 	vbd.ByteWidth = static_cast<UINT>(sizeof(Vertex_Input) * m_AmountVertices);
 	vbd.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-	vbd.CPUAccessFlags = 0;
+	vbd.CPUAccessFlags = m_skin ? static_cast<UINT>(D3D11_CPU_ACCESS_WRITE) : 0u;
 	vbd.MiscFlags = 0;
 
 	D3D11_SUBRESOURCE_DATA initData_VBuffer{};
@@ -289,4 +290,62 @@ HRESULT Mesh_Base::CreateVertexBuffer(ID3D11Device* pDevice, const std::vector<V
 	// Explanation for all parameters in link below
 	// Reference: https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11device-createbuffer
 	return pDevice->CreateBuffer(pVBufferDesc, pInitialData_VBuffer, ppVBuffer);
+}
+
+void Mesh_Base::AttachSkin(std::shared_ptr<const Skeletal::Rig> rig,const std::vector<Vertex_Input>& vertices,
+                           Skeletal::Playback playback)
+{
+    Skeletal::Check(!m_pVBuffer && rig && rig->influences.size()==vertices.size() &&
+        Skeletal::Valid(*rig,playback),"Invalid skin or playback settings");
+    auto state=std::make_unique<SkinState>();
+    state->rig=std::move(rig);
+    state->bind=vertices;
+    state->posed=vertices;
+    state->time=playback.start;
+    state->playback=playback;
+    Skeletal::Check(state->palette.Evaluate(*state->rig,playback.clip,state->time),"Invalid initial pose");
+    m_skin=std::move(state);
+}
+
+void Mesh_Base::SetPlayback(Skeletal::Playback playback)
+{
+    if(!m_skin || !Skeletal::Valid(*m_skin->rig,playback))return;
+    m_skin->playback=playback;
+    m_skin->time=playback.start;
+    m_skin->dirty=true;
+}
+
+void Mesh_Base::AdvanceSkin(float dt)
+{
+    if(!m_skin || m_skin->rig->clips.empty())return;
+    auto& state=*m_skin;
+    const auto& clip=state.rig->clips[state.playback.clip];
+    const float next=Skeletal::Advance(state.time,dt,clip,state.playback);
+    if(next!=state.time){state.time=next;state.dirty=true;}
+}
+
+// Upload at most once per rendered pose, before both cascades and all color views.
+bool Mesh_Base::UploadPose(ID3D11DeviceContext* context)
+{
+    if(!m_skin || !m_skin->dirty)return true;
+    auto& state=*m_skin;
+    if(!context || !m_pVBuffer || state.bind.size()!=m_AmountVertices ||
+        !state.palette.Evaluate(*state.rig,state.playback.clip,state.time))return false;
+    for(size_t i=0;i<state.bind.size();++i){
+        const auto& p=state.bind[i].Position;
+        const auto& n=state.bind[i].Normal;
+        Skeletal::Vec position,normal;
+        state.palette.Deform(state.rig->influences[i],{p.x,p.y,-p.z,1},{n.x,n.y,-n.z,0},position,normal);
+        if(!Skeletal::Finite(position) || !Skeletal::Finite(normal))return false;
+        state.posed[i].Position={position[0],position[1],-position[2]};
+        state.posed[i].Normal={normal[0],normal[1],-normal[2]};
+    }
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if(FAILED(context->Map(m_pVBuffer,0,D3D11_MAP_WRITE_DISCARD,0,&mapped)))return false;
+    std::memcpy(mapped.pData,state.posed.data(),state.posed.size()*sizeof(Vertex_Input));
+    context->Unmap(m_pVBuffer,0);
+    DirectX::BoundingBox::CreateFromPoints(m_bounds,state.posed.size(),&state.posed.front().Position,sizeof(Vertex_Input));
+    for(size_t i=0;i<m_points.size();++i)m_points[i]=state.posed[i].Position;
+    state.dirty=false;
+    return true;
 }

@@ -20,6 +20,7 @@ class ModelComponent final : public Component
 		ModelComponent& operator=(ModelComponent&&) noexcept = delete;
 
 		void Render();
+        void RuntimeUpdate(float seconds) override;
 		
 		void AddMaterial(Material* pMaterial);
 		void SetMesh(Mesh* pMesh) { m_pMesh = pMesh; };

@@ -1,5 +1,6 @@
 #pragma once
 #include "Scene.h"
+#include "Mesh.h"
 #include "ComponentRegistry.h"
 #include "SceneSerializer.h"
 #include "Material_Basic.h"
@@ -15,6 +16,9 @@ class EditorHistory final {
     struct Values {
         DirectX::XMFLOAT3 position,scale,pivot;
         int custom=0,preview=1,light=0;
+        int clip=0;
+        float speed=1,start=0;
+        int loop=1;
         LightProperties lamp{};
         size_t seed=0,octaves=0;
         DirectX::XMINT2 mapSize{};
@@ -32,7 +36,16 @@ class EditorHistory final {
             auto* model=o->GetComponent<ModelComponent>();
             return model?dynamic_cast<Material_Basic*>(model->GetMaterial()):nullptr;
         }
+        static Mesh* Animated(GameObject* o){
+            auto* model=o->GetComponent<ModelComponent>();
+            auto* mesh=model?model->GetMesh():nullptr;
+            return mesh && mesh->Skin()?mesh:nullptr;
+        }
         explicit Record(GameObject* o){
+            if(auto* mesh=Animated(o)){
+                const auto& p=mesh->Skin()->playback;
+                v.clip=p.clip;v.speed=p.speed;v.start=p.start;v.loop=p.loop;
+            }
             id=o->ObjectId();
             registered=Components::CaptureAll(*o);
             parent=o->Parent()?o->Parent()->ObjectId():0;
@@ -61,6 +74,7 @@ class EditorHistory final {
                 registered==r.registered && name==r.name && folder==r.folder && albedo==r.albedo && mr==r.mr && normal==r.normal;
         }
         void Apply(GameObject* o) const {
+            if(auto* mesh=Animated(o))mesh->SetPlayback({v.clip,v.speed,v.start,v.loop!=0});
             o->GetComponent<NameComponent>()->SetName(name);
             o->customPivot=v.custom!=0;o->editorPivot=v.pivot;
             o->folder=folder;o->hidden=v.hidden;o->locked=v.locked;

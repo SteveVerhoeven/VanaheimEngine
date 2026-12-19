@@ -15,6 +15,8 @@
 #define CGLTF_IMPLEMENTATION
 #include "../Libs/cgltf/cgltf.h"
 #pragma warning(pop)
+#undef CGLTF_IMPLEMENTATION
+#include "GltfSkin.h"
 
 namespace Assets
 {
@@ -166,18 +168,18 @@ static void Gltf(const fs::path& path,Package& result)
         while(root->parent) { Require(++depth<256,"Deep node hierarchy"); root=root->parent; }
         auto* scene=raw->scene?raw->scene:(raw->scenes_count?raw->scenes:nullptr);
         if(scene && (!scene->nodes_count || std::find(scene->nodes,scene->nodes+scene->nodes_count,root)==scene->nodes+scene->nodes_count)) continue;
-        Require(!node->skin,"Skinned meshes are unsupported");
+        // A skin supplies world transforms through joints and inverse binds.
         float matrix[16];
         cgltf_node_transform_world(node,matrix);
         XMFLOAT4X4 world(matrix);
-        auto transform=XMLoadFloat4x4(&world)*XMMatrixScaling(1,1,-1);
+        auto transform=(node->skin?XMMatrixIdentity():XMLoadFloat4x4(&world))*XMMatrixScaling(1,1,-1);
         float det=XMVectorGetX(XMMatrixDeterminant(transform));
         Require(std::abs(det)>1e-12f,"Singular node");
         auto normalMatrix=XMMatrixTranspose(XMMatrixInverse(nullptr,transform));
         for(size_t k=0;k<node->mesh->primitives_count;++k)
         {
             const auto& prim=node->mesh->primitives[k];
-            Require(prim.type==cgltf_primitive_type_triangles && !prim.has_draco_mesh_compression && result.parts.size()<64,"Expected static triangles");
+            Require(prim.type==cgltf_primitive_type_triangles && !prim.has_draco_mesh_compression && result.parts.size()<64,"Expected triangles");
             auto* pos=cgltf_find_accessor(&prim,cgltf_attribute_type_position,0);
             auto* norm=cgltf_find_accessor(&prim,cgltf_attribute_type_normal,0);
             auto* uv=cgltf_find_accessor(&prim,cgltf_attribute_type_texcoord,0);
@@ -185,6 +187,7 @@ static void Gltf(const fs::path& path,Package& result)
             Require(pos && pos->count<=500000-total,"Missing positions or excessive mesh");
             total+=pos->count;
             auto& p=result.parts.emplace_back();
+            if(node->skin)p.rig=Skeletal::DecodeSkin(*raw,*node->skin,prim,pos->count);
             XMFLOAT3 tint{1,1,1};
             if(auto* mat=prim.material)
             {
@@ -251,7 +254,7 @@ Package Decode(const fs::path& input)
     if(path.extension()==".obj") result.parts.push_back(Obj(path));
     else if(path.extension()==".gltf" || path.extension()==".glb") Gltf(path,result);
     else throw std::runtime_error("Expected .obj, .gltf, .glb or .prefab");
-    Require(!result.parts.empty(),"No static meshes in scene");
+    Require(!result.parts.empty(),"No meshes in scene");
     size_t i=0;
     for(auto& part:result.parts)
     {
@@ -271,6 +274,7 @@ Package Decode(const fs::path& input)
             part.opacity=value("opacity",part.opacity,1);
             float scale=value("scale",1,1000);
             Require(scale>.0001f,"Invalid scale");
+            Require(!part.rig || scale==1.f,"Scale a skinned model using its object transform");
             for(auto& vertex:part.vertices)
             {
                 auto& xyz=vertex.Position;
@@ -294,6 +298,7 @@ GameObject* Place(Scene& scene,const Part& p,XMFLOAT3 position)
 {
     if (p.vertices.empty() || p.indices.empty()) return nullptr;
     auto mesh=std::make_unique<Mesh>();
+    if(p.rig)mesh->AttachSkin(p.rig,p.vertices);
     mesh->Initialize(p.vertices,p.indices);
     if(p.grid) mesh->terrainGrid=p.vertices;
     if(!mesh->GetVBuffer() || !mesh->GetIBuffer()) return nullptr;
@@ -321,6 +326,7 @@ bool Replace(GameObject& object,const Part& p)
     auto* surface=model?dynamic_cast<Material_Basic*>(model->GetMaterial()):nullptr;
     if(!surface || !model->GetMesh() || p.vertices.empty() || p.indices.empty()) return false;
     Mesh staged;
+    if(p.rig)staged.AttachSkin(p.rig,p.vertices);
     staged.Initialize(p.vertices,p.indices);
     if(p.grid) staged.terrainGrid=p.vertices;
     if(!staged.GetVBuffer() || !staged.GetIBuffer()) return false;

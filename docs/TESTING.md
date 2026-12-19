@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.9.0 DX11 editor + Coldwatch prototype 01)
+# VanaheimEngine Windows test instructions (v0.9.1 DX11 editor + Coldwatch prototype 01)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,14 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## v0.9.1 skeletal animation
+
+1. Run Launch-Coldwatch.cmd and watch the orange Signal Keeper on the right of the central divider. The three-second wave should repeat smoothly. Check the moving arm and its shadow as you walk past. This character is decorative and has no collision or dialogue.
+2. Pause with P and check that motion stops. Resume and finish the mission. Press Esc to edit the station. Select Signal Keeper in the hierarchy. The Skeletal animation inspector lets you select a clip, scrub its Start pose, set speed from 0 to 4 and choose whether to loop. Zero speed holds the starting pose. With Loop clip off playback holds its last frame.
+3. Try a start of 0.75 seconds, speed 0.5 and Loop clip off. Check undo and redo. Save a copy, reopen and press F5. Check Pause, Step, Resume and Stop. The editable pose and playback settings must survive. Snapshots include the bind mesh, hierarchy, weights and animation keys.
+4. To try your own model, place a trusted .gltf or .glb under Game/Assets. Use the existing asset importer and scale the resulting object in the editor. Each skinned primitive supports up to 100,000 vertices, four influences per vertex, 128 parent-first nodes after importing ancestors, 32 clips and 100,000 keys combined. Use TRS nodes with positive scale, affine inverse binds, JOINTS_0 and WEIGHTS_0, LINEAR or STEP translation, quaternion rotation and scale channels. Keep prefab scale at 1. Sparse animation data, cubic splines, morph targets and controller blending are outside this version.
+5. The CPU samples the pose and deforms vertices once per changed rendered pose. Color and shadow passes share a dynamic DX11 buffer. Check frame time on hardware before using crowds. The packaged editor test writes smoke-skeleton.txt with the snapshot, pause, single-step and pose upload results. The portable tests exercise the actual glTF and invalid data.
 
 ## v0.9.0 lighting and materials
 
@@ -226,7 +234,7 @@ Extract the complete package before launching. Preserve your Recovery directory 
 2. Open Lighting > Asset sources. Expand the source for dependencies. Editing a source or an external dependency triggers a reload about once per second while watching. The CPU importer runs asynchronously, with texture decode and GPU creation on the main thread. The queue accepts one job. Reload replaces source material values and geometry but retains object transforms. Drop the source again if the number of primitives changes. A failed multi-part GPU reload can update earlier parts.
 3. For a single-part source, edit the surface and click Save surface prefab under Asset sources. This creates a sibling .prefab with the model filename and numeric surface properties, without replacing an existing file. Refresh the browser. The prefab does not store texture overrides or transforms. Saving a scene bakes the meshes and surfaces, ending live source tracking when reopened. Texture references remain external.
 4. In Textures, drag an image onto a Surface > Texture slots button. Albedo uses sRGB. Roughness is green and metallic blue. Right-click a PNG, BMP or JPG and choose Bake BC3 DDS to generate a separate mipmapped texture. Use multiples of four up to 4096 pixels per side. The browser caches image previews for small files among its first 48 entries. Meshes use icons.
-5. The static importer uses cgltf 1.15 (MIT, licence in Libs/cgltf/cgltf.h). Use trusted local assets inside Game/Assets. Supported inputs include triangle glTF/GLB with ordinary, non-sparse accessors, external UV0 images and uncompressed geometry. Use external textures even for GLB. No animations, skins, morph playback, Draco or material extensions. OBJ supports polygon fans, relative references and UVs, without MTL. Use lowercase file extensions. Each source file is limited to 32 MiB.
+5. The static importer uses cgltf 1.15 (MIT, licence in Libs/cgltf/cgltf.h). Use trusted local assets inside Game/Assets. Supported inputs include triangle glTF/GLB with ordinary, non-sparse accessors, external UV0 images and uncompressed geometry. Use external textures even for GLB. For skeletal playback see v0.9.1 above. Morph playback, Draco and material extensions remain unsupported. OBJ supports polygon fans, relative references and UVs, without MTL. Use lowercase file extensions. Each source file is limited to 32 MiB.
 
 ## v0.6 landscape
 

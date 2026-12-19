@@ -1,5 +1,7 @@
 #pragma once
 #include <filesystem>
+#include <memory>
+namespace Skeletal { struct Rig; }
 #include <vector>
 #include <string>
 #include <DirectXMath.h>
@@ -13,6 +15,7 @@ namespace Assets
     struct Part
     {
         std::vector<Vertex_Input> vertices;
+        std::shared_ptr<const Skeletal::Rig> rig;
         std::vector<uint32_t> indices;
         std::string name, base, mr, normal;
         std::vector<DirectX::XMFLOAT4> scatter;

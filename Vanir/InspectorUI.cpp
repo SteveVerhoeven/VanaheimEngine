@@ -431,6 +431,33 @@ void InspectorUI::DrawComponents()
     });
     auto* model = m_pGameObject->GetComponent<ModelComponent>();
     auto* surface = model ? dynamic_cast<Material_Basic*>(model->GetMaterial()) : nullptr;
+    if(auto* animated=model?model->GetMesh():nullptr;animated && animated->Skin() &&
+        ImGui::CollapsingHeader("Skeletal animation",ImGuiTreeNodeFlags_DefaultOpen)){
+        const auto& state=*animated->Skin();
+        const auto& clips=state.rig->clips;
+        ImGui::TextDisabled("%u nodes  /  %u clips",static_cast<unsigned>(state.rig->bones.size()),
+            static_cast<unsigned>(clips.size()));
+        if(!clips.empty()){
+            auto config=state.playback;
+            bool edited=false;
+            if(ImGui::BeginCombo("Clip",clips[config.clip].name.c_str())){
+                for(int i=0;i<static_cast<int>(clips.size());++i){
+                    ImGui::PushID(i);
+                    if(ImGui::Selectable(clips[i].name.c_str(),config.clip==i)){
+                        config.clip=i;config.start=0;edited=true;
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndCombo();
+            }
+            const float length=clips[config.clip].duration;
+            if(length>0)edited|=ImGui::SliderFloat("Start pose",&config.start,0.f,length,"%.2f s",ImGuiSliderFlags_AlwaysClamp);
+            edited|=ImGui::SliderFloat("Playback speed",&config.speed,0.f,4.f,"%.2fx",ImGuiSliderFlags_AlwaysClamp);
+            edited|=ImGui::Checkbox("Loop clip",&config.loop);
+            if(edited){History().Label("Animation playback");animated->SetPlayback(config);}
+            ImGui::TextWrapped("Drag Start pose to preview. Press F5 to play.");
+        }
+    }
     if (surface && ImGui::CollapsingHeader("Surface", ImGuiTreeNodeFlags_DefaultOpen))
     {
         const auto& s = surface->GetSurface();

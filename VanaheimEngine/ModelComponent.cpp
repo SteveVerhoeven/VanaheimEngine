@@ -45,6 +45,10 @@ void ModelComponent::Update(const float /*elapsedSec*/)
 }
 void ModelComponent::FixedUpdate(const float /*timeEachUpdate*/)
 {}
+void ModelComponent::RuntimeUpdate(float seconds)
+{
+    if(m_pMesh)m_pMesh->AdvanceSkin(seconds);
+}
 void ModelComponent::Render()
 {
 	if (!m_pMesh || !m_pMaterial)
