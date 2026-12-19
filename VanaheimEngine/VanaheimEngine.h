@@ -21,7 +21,7 @@ class VanaheimEngine final
 		VanaheimEngine& operator=(VanaheimEngine&&) = delete;
 
 		bool Initialize(HINSTANCE instance);
-		int EngineLoop(Application& vEditor);
+		int EngineLoop(Application& vEditor, unsigned runtimeSmokeFrames=0);
 
 	protected:
 	private:

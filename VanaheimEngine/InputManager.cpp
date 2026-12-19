@@ -5,9 +5,7 @@
 #include "Command.h"
 #include "Window.h"
 #include "Mouse.h"
-#include "SceneSerializer.h"
 
-#include "../Vanir/HierarchyUI.h"
 
 InputManager::InputManager()
 			 : m_ControllerState()

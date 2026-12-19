@@ -64,17 +64,7 @@ int CALLBACK WinMain(HINSTANCE hInstance, HINSTANCE /*hPrevInstance*/, LPSTR com
     const bool station=commandLine && std::strcmp(commandLine,"--coldwatch")==0;
     if(station){
         try{
-            auto* scenes=Locator::GetSceneManagerService();
-            auto* scene=new Scene();
-            scenes->AddGameScene(scene);
-            scene->ActivateScene();
-            scenes->Initialize();
-            scenes->PostInitialize();
-            auto* eye=scene->GetSceneCamera();
-            eye->GetComponent<CameraComponent>()->SetFOV(DirectX::XMConvertToRadians(65.f));
-            eye->GetComponent<TransformComponent>()->Translate(0,5,-4);
-            eye->GetComponent<TransformComponent>()->Rotate(14,0,0);
-            BuildSignalStation(*scene);
+            CreateSignalStation();
             vanir.RequestMission();
         }catch(const std::exception& ex){
             if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))

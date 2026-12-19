@@ -114,6 +114,11 @@ jobs:
             Add-Content "$dir/smoke-roundtrip.txt" "identicalFrameSHA256=$after"
             Get-Content "$dir/smoke-architecture.txt"
             Get-Content "$dir/smoke-result.txt"
+            $samples = @(Import-Csv "$dir/smoke-profile.txt")
+            if ($samples.Count -ne 15 -or $samples[7].mode -ne 'play') { throw 'Invalid editor profile' }
+            foreach ($n in 12..15) {
+              if ((Get-Item "$dir/smoke-v096-profile-$n.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing profiler frame $n" }
+            }
             if (!(Test-Path "$dir/smoke-physics.txt")) { throw 'No physics smoke result' }
             Get-Content "$dir/smoke-physics.txt"
             if (!(Test-Path "$dir/smoke-player.txt")) { throw 'No player smoke result' }
@@ -157,6 +162,17 @@ jobs:
             if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
             Remove-Item Env:VANAHEIM_SMOKE,Env:VANAHEIM_SMOKE_PLAY -ErrorAction SilentlyContinue
           }
+      - name: Test standalone game without editor (DX11 WARP)
+        if: matrix.platform == 'x64'
+        shell: pwsh
+        run: ./scripts/Test-Coldwatch.ps1
+      - name: Upload verified standalone game
+        if: matrix.platform == 'x64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coldwatch-windows-x64-${{ github.sha }}
+          path: dist/Coldwatch/
+          if-no-files-found: error
       - name: Upload runtime diagnostics
         if: always()
         uses: actions/upload-artifact@v4

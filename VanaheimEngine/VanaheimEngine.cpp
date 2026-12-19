@@ -138,12 +138,12 @@ bool VanaheimEngine::Initialize(HINSTANCE instance)
 	InitializeEngineUI();
 	return true;
 }
-int VanaheimEngine::EngineLoop(Application& vEditor)
+int VanaheimEngine::EngineLoop(Application& vEditor, unsigned runtimeSmokeFrames)
 {
 	const float timeEachUpdate{ m_pTimer->GetMsEachUpdate() };
 
 	const bool smoke = GetEnvironmentVariableA("VANAHEIM_SMOKE", nullptr, 0) != 0;
-    if (smoke)
+    if (smoke && !runtimeSmokeFrames)
     {
         const auto window = m_pWindow->GetWindowHandle();
         const bool pointerOK = GetWindowLongPtrW(window, GWLP_USERDATA) == reinterpret_cast<LONG_PTR>(m_pWindow);
@@ -195,6 +195,14 @@ int VanaheimEngine::EngineLoop(Application& vEditor)
         }
         profile.Finish();
         if (smoke) ++frames;
+        // Game hosts can opt into a bounded run without editor fixtures.
+        if(smoke && runtimeSmokeFrames){
+            if(!m_pSceneManager->Playing() || !profile.history.Latest().playing ||
+               !m_pGraphics->GetDrawCalls() || FAILED(m_pGraphics->GetLastPresentStatus()))return 27;
+            if(frames>=runtimeSmokeFrames)
+                return SUCCEEDED(m_pGraphics->CapturePlay()) && profile.history.Save("smoke-runtime-profile.txt")?0:28;
+            continue;
+        }
         // Direct Play launch checks use a separate process and skip editor fixtures.
         if(smoke && frames==2 && GetEnvironmentVariableA("VANAHEIM_SMOKE_PLAY",nullptr,0)){
             const bool valid=m_pSceneManager->Playing() && m_pGraphics->GetDrawCalls()>0 &&

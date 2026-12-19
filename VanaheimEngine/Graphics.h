@@ -146,6 +146,9 @@ class Graphics final : public FrameBackend
         std::vector<GameObject*> PickRect(float left,float top,float right,float bottom);
         unsigned RegisterVisible(GameObject* object);
         GameObject* Pick(float u,float v);
+        HRESULT CaptureSmokeFrame(const char* path) const {
+            return m_smokeCapture?CaptureTarget(m_pRenderTargetBuffer_Main,path):E_ACCESSDENIED;
+        }
         HRESULT CaptureProfile(unsigned frame) const {
             if(!m_smokeCapture || frame<12 || frame>15)return E_INVALIDARG;
             const char* names[]={"smoke-v096-profile-12.bmp","smoke-v096-profile-13.bmp",
