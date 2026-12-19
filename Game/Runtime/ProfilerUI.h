@@ -16,7 +16,7 @@ inline void Metrics(const Profiling::History& frames){
         std::array<float,Profiling::History::Capacity> times;
         for(unsigned i=0;i<frames.Count();++i)times[i]=static_cast<float>(frames.At(i).Total());
         ImGui::PlotLines("##CPU",times.data(),static_cast<int>(frames.Count()),0,nullptr,
-                         0.f,static_cast<float>((std::max)(stats.peak,33.34)),{-1,38});
+                         0.f,static_cast<float>((std::max)(stats.peak,33.34)),{(std::max)(16.f,ImGui::GetContentRegionAvail().x),38.f});
     }
     ImGui::Text("%u over 16.67 ms    /    %u fixed steps",stats.slow,last.fixedSteps);
     ImGui::Text("Update %6.2f    Render  %6.2f",last.update,last.render);
