@@ -1,6 +1,9 @@
 #include "VanaheimPCH.h"
 #include "Material.h"
 #include <cmath>
+#include <iterator>
+#include <unordered_map>
+#include <wrl/client.h>
 
 #include "GameObject.h"
 
@@ -119,61 +122,49 @@ void Material::Update(GameObject* pParentGameObject)
 		LOG_HRESULT(hr, "Material::Update", __FILE__, std::to_string(__LINE__));
 }
 
-// ------------------------------------
-// Code from: DirectX project 
-// During Graphics Programming 1 - DAE
-// Author: Matthieu Delaere
-// ------------------------------------
+// Keep only compiled bytes across scene loads. Effects own mutable material
+// bindings, so each instance still gets its own effect on the current device.
 ID3DX11Effect* Material::LoadEffect(ID3D11Device* pDevice, const std::string& effectFilePath)
 {
-	HRESULT result = S_OK;
-	ID3D10Blob* pErrorBlob{ nullptr };
-	ID3DX11Effect* pEffect{ nullptr };
-
-	DWORD shaderFlags = 0;
-
+    using Microsoft::WRL::ComPtr;
+    struct CompiledEffect
+    {
+        std::string source;
+        ComPtr<ID3DBlob> bytes;
+    };
+    static thread_local std::unordered_map<std::string,CompiledEffect> cache;
+    std::ifstream file(effectFilePath,std::ios::binary);
+    if(!file || !pDevice)return nullptr;
+    std::string source{std::istreambuf_iterator<char>(file),std::istreambuf_iterator<char>()};
+    if(file.bad() || source.empty())return nullptr;
+    auto& compiled=cache[effectFilePath];
+    // All current .fx sources are self-contained. Compare their contents so a
+    // file edit is visible on the next material load, even at the same timestamp.
+    if(!compiled.bytes || compiled.source!=source)
+    {
+        UINT flags=0;
 #if defined(DEBUG) || defined(_DEBUG)
-	shaderFlags |= D3DCOMPILE_DEBUG;
-	shaderFlags |= D3DCOMPILE_SKIP_OPTIMIZATION;
+        flags=D3DCOMPILE_DEBUG | D3DCOMPILE_SKIP_OPTIMIZATION;
 #endif
-
-	result = D3DX11CompileEffectFromFile(std::wstring(effectFilePath.begin(), effectFilePath.end()).c_str(),
-		nullptr,
-		nullptr,
-		shaderFlags,
-		0,
-		pDevice,
-		&pEffect,
-		&pErrorBlob);
-	if (FAILED(result))
-	{
-		// -------------
-		// Log the error
-		// -------------
-		LOG_HRESULT(result, "Material::LoadEffect", __FILE__, std::to_string(__LINE__));
-		if (pErrorBlob != nullptr)
-		{
-			char* pErrors = (char*)pErrorBlob->GetBufferPointer();
-			std::wstringstream ss;
-			for (unsigned int i{}; i < pErrorBlob->GetBufferSize(); ++i)
-				ss << pErrors[i];
-
-			OutputDebugStringW(ss.str().c_str());
-			pErrorBlob->Release();
-			pErrorBlob = nullptr;
-
-			std::wcout << ss.str() << std::endl;
-		}
-		else
-		{
-			std::wstringstream ss;
-			ss << "EffectLoader: Failed to CreateEffectFromFile!\nPath: " << std::wstring(effectFilePath.begin(), effectFilePath.end());
-			std::wcout << ss.str() << std::endl;
-			return nullptr;
-		}
-	}
-
-	return pEffect;
+        ComPtr<ID3DBlob> bytes,errors;
+        const HRESULT hr=D3DCompile(source.data(),source.size(),effectFilePath.c_str(),nullptr,nullptr,
+            nullptr,"fx_5_0",flags,0,bytes.GetAddressOf(),errors.GetAddressOf());
+        if(FAILED(hr)){
+            if(errors)OutputDebugStringA(static_cast<const char*>(errors->GetBufferPointer()));
+            LOG_HRESULT(hr,"Material::CompileEffect",__FILE__,std::to_string(__LINE__));
+            return nullptr;
+        }
+        compiled.source=std::move(source);
+        compiled.bytes=std::move(bytes);
+    }
+    ComPtr<ID3DX11Effect> effect;
+    const HRESULT hr=D3DX11CreateEffectFromMemory(compiled.bytes->GetBufferPointer(),
+        compiled.bytes->GetBufferSize(),0,pDevice,effect.GetAddressOf());
+    if(FAILED(hr)){
+        LOG_HRESULT(hr,"Material::LoadEffect",__FILE__,std::to_string(__LINE__));
+        return nullptr;
+    }
+    return effect.Detach();
 }
 
 ID3DX11EffectTechnique* Material::BindTechniqueVariable(const std::string& techniqueName)
