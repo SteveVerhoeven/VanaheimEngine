@@ -1,4 +1,5 @@
 #include "VanirPCH.h"
+#include "ControlHelp.h"
 #include "TitlebarUI.h"
 #include "Glyph.h"
 
@@ -135,6 +136,7 @@ void TitlebarUI::MinimizeButton(const ImVec2& size, const ImVec2& posOffset, con
         }
 
         ImDrawList* pDrawList = ImGui::GetForegroundDrawList();
+        ControlHelp::Describe("Minimize the editor");
         Glyph::Draw(pDrawList,ImGui::GetItemRectMin(),size.x,Glyph::Minimize,buttonColorNormal);
     }
 }
@@ -153,6 +155,7 @@ void TitlebarUI::MaximizeButton(const ImVec2& size, const ImVec2& posOffset, con
         }
 
         ImDrawList* pDrawList = ImGui::GetForegroundDrawList();
+        ControlHelp::Describe(isMaximized?"Restore window size":"Maximize the editor");
         Glyph::Draw(pDrawList,ImGui::GetItemRectMin(),size.x,Glyph::Maximize,buttonColorNormal);
 
     }
@@ -173,6 +176,7 @@ void TitlebarUI::CloseButton(const ImVec2& size, const ImVec2& posOffset, const 
         }
 
         auto* drawList = ImGui::GetForegroundDrawList();
+        ControlHelp::Describe("Close the editor","Alt+F4");
         Glyph::Draw(drawList,ImGui::GetItemRectMin(),size.x,Glyph::Close,buttonColorNormal);
     }
 }

@@ -1,4 +1,5 @@
 #include "VanirPCH.h"
+#include "ControlHelp.h"
 #include "Vanir.h"
 #include "ProfilerUI.h"
 #include "EditorHistory.h"
@@ -188,6 +189,7 @@ void Vanir::Prerender()
 {
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
+    ControlHelp::SmokeInput();
     ImGui::NewFrame();
     if(m_play)return;
 
@@ -786,6 +788,11 @@ void Vanir::Postrender()
     const bool visible=(capture || m_showProfiler) && ProfilerUI::Overlay(graphics->profiler.history,capture);
     ImGui::Render();
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    if(ControlHelp::Smoke() && (frame==2 || frame==3 || (frame>=10 && frame<=15))){
+        const auto file="smoke-ui01-"+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"UI capture failed "<<frame<<std::endl;
+    }
     // Read the composed backbuffer before Present, including the profiler itself.
     if(capture && (!visible || FAILED(graphics->CaptureProfile(static_cast<unsigned>(frame)))))
         std::ofstream("smoke-errors.txt",std::ios::app)<<"Profiler capture failed on frame "<<frame<<std::endl;

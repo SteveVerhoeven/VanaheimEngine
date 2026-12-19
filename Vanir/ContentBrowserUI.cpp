@@ -1,4 +1,5 @@
 #include "VanirPCH.h"
+#include "ControlHelp.h"
 #include "ContentBrowserUI.h"
 #include <Texture.h>
 #include "AssetShelf.h"
@@ -125,17 +126,17 @@ void ContentBrowserUI::ShowWindow()
 	BeginWindowBase(window_flags);
 	auto travel=[&](const char* title,auto& from,auto& to){
         ImGui::BeginDisabled(from.empty());
-        if(ImGui::SmallButton(title) && !from.empty()){
+        if(ControlHelp::Small(title,*title=='<'?"Go back one folder":"Go forward one folder",nullptr,"No folder history in this direction.") && !from.empty()){
             to.push_back(m_CurrentDirectory);m_CurrentDirectory=from.back();from.pop_back();
             m_search.Clear();m_project=false;m_type=0;favorites=false;collection.clear();m_UIChanged=true;
         }
         ImGui::EndDisabled();ImGui::SameLine();
     };
     travel("<",backward,forward);travel(">",forward,backward);
-    if (ImGui::SmallButton("Refresh")) {m_previews.Clear();m_UIChanged=m_treeDirty=true;}
+    if (ControlHelp::Small("Refresh","Reload folders and thumbnails")) {m_previews.Clear();m_UIChanged=m_treeDirty=true;}
     if(m_CurrentDirectory!=s_GameAssetPath) { ImGui::SameLine(); DrawBackButton(); }
     ImGui::SameLine();
-    if(ImGui::SmallButton("Assets"))Navigate(s_GameAssetPath);
+    if(ControlHelp::Small("Assets","Open the root assets folder"))Navigate(s_GameAssetPath);
     ImGui::SameLine();
     ImGui::SetNextItemWidth((std::max)(85.f,(std::min)(180.f,ImGui::GetWindowWidth()-462.f)));
     if(ImGui::InputTextWithHint("##assets","Search assets",m_search.InputBuf,sizeof(m_search.InputBuf))){m_search.Build();m_UIChanged=true;}
@@ -161,7 +162,7 @@ void ContentBrowserUI::ShowWindow()
     }
     if(ImGui::GetWindowWidth()>600.f*ImGui::GetFontSize()/15.f){
         ImGui::SameLine();
-        if(ImGui::SmallButton("Path")) ImGui::OpenPopup("Navigate");
+        if(ControlHelp::Small("Path","Navigate to a folder path")) ImGui::OpenPopup("Navigate");
         if(ImGui::BeginPopup("Navigate")){
             for(auto folder=m_CurrentDirectory;!folder.empty();folder=folder.parent_path()){
                 if(ImGui::Selectable(folder.generic_string().c_str())){

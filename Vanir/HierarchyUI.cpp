@@ -1,4 +1,5 @@
 #include "VanirPCH.h"
+#include "ControlHelp.h"
 #include "HierarchyUI.h"
 #include "EditorHistory.h"
 #include "PhysicsFixture.h"
@@ -67,10 +68,10 @@ void HierarchyUI::Draw()
     ImGui::SameLine();
     if(ImGui::SmallButton("Clear"))filter.Clear();
     ImGui::SameLine();
-    if(ImGui::SmallButton("+")) ImGui::OpenPopup("Create");
+    if(ControlHelp::Small("+","Add an object to the hierarchy")) ImGui::OpenPopup("Create");
     ImGui::SameLine();
     if(ImGui::SmallButton(kind?"T*":"T"))ImGui::OpenPopup("Component filter");
-    if(ImGui::IsItemHovered())ImGui::SetTooltip("Filter by component");
+    ControlHelp::Describe("Filter objects by component type");
     if(ImGui::BeginPopup("Component filter")){
         const char* labels[]={"All objects","Mesh","Camera","Terrain generator","Empty","Light"};
         for(int i=0;i<6;i++)if(ImGui::Selectable(labels[i],i==kind))kind=i;
@@ -266,7 +267,7 @@ void HierarchyUI::Draw()
                 painter->AddCircleFilled(at(9,9),2*s,ink);
                 if(flag)painter->AddLine(at(2,2),at(16,16),ink,2);
             }
-            if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",lock?"Lock or unlock editing":"Toggle branch visibility");
+            ControlHelp::Describe(lock?(flag?"Unlock editing":"Lock editing"):(flag?"Show branch":"Hide branch"));
         };
         toggle("visibility",obj->hidden,false);
         ImGui::SameLine();toggle("lock",obj->locked,true);

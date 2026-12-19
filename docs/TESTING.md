@@ -11,6 +11,12 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
 
+## VE-UI-01 Control help
+
+Hover over Play, the title bar icons, hierarchy visibility and lock icons, viewport transforms, folder arrows and menu commands. Check the fade, accent border, brighter pressed state, delayed description and shortcut where available. Move off the control to dismiss the hint. With no selection, Duplicate should explain what is required. Empty Undo, Redo and folder history must stay disabled.
+
+The editor WARP run feeds mouse positions to ImGui at its 960 by 540 smoke resolution. Inspect smoke-ui01.txt for actual hover hits and smoke-ui01-2.bmp, 3.bmp and 10 through 15 for the toolbar, minimize control, disabled Redo, pointer exit and Add menu. Smoke mode removes the tooltip delay. Check normal timing and clicks separately.
+
 ## v0.9.9 Shadow submissions
 
 Press F8 in the editor or standalone game. Each object may submit one draw per cascade. The skipped count covers static casters outside a light projection. Animated meshes and scatter groups remain eligible in both cascades. The CSV appends shadow_culled after present_status.

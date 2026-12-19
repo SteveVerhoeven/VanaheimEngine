@@ -1,4 +1,5 @@
 #include "VanirPCH.h"
+#include "ControlHelp.h"
 #include "ViewportUI.h"
 #include "EditorHistory.h"
 #include "ColliderPreview.h"
@@ -97,6 +98,7 @@ void ViewportUI::ShowWindow()
         if(i) ImGui::SameLine();
         if(i==m_mode) ImGui::PushStyleColor(ImGuiCol_Button,ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
         const bool pressed=ImGui::Button(modes[i]);
+        ControlHelp::Describe(i==0?"Move the selection":i==1?"Rotate the selection":"Scale the selection",i==0?"W":i==1?"E":"R");
         if(i==m_mode) ImGui::PopStyleColor();
         if(pressed){m_mode=i;m_axis=-1;}
     }
@@ -105,6 +107,7 @@ void ViewportUI::ShowWindow()
     if(ImGui::IsItemHovered()) ImGui::SetTooltip("Ctrl temporarily snaps. Shift slows movement");
     ImGui::SameLine();
     if(ImGui::Button("Options")) ImGui::OpenPopup("Gizmo");
+    ControlHelp::Describe("Adjust snapping and transform axes");
     if(ImGui::BeginPopup("Gizmo")){
         ImGui::Checkbox("Local move axes   X",&m_local);
         ImGui::Checkbox("Handle at origin",&m_origin);
@@ -121,6 +124,7 @@ void ViewportUI::ShowWindow()
     }
     ImGui::SameLine();
     m_frame=ImGui::Button("F  Frame");
+    ControlHelp::Describe("Focus the camera on the selection","F");
     auto* graphics=Locator::GetGraphicsService();
     ImGui::SameLine();
     ImGui::SetNextItemWidth(108);

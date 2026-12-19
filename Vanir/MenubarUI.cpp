@@ -1,4 +1,5 @@
 #include "VanirPCH.h"
+#include "ControlHelp.h"
 #include "MenubarUI.h"
 #include "EditorHistory.h"
 #include "EditorSession.h"
@@ -97,33 +98,38 @@ bool MenubarUI::Toolbar()
 {
     auto* inspector=Locator::GetEditorService()->GetUI<InspectorUI>();
     auto* scene=Locator::GetSceneManagerService()->GetActiveGameScene();
-    if(ImGui::SmallButton("New"))m_pCreateNewSceneCommand->Execute();
+    if(ControlHelp::Small("New","Create a blank scene","Ctrl+N"))m_pCreateNewSceneCommand->Execute();
     ImGui::SameLine();
-    if(ImGui::SmallButton("Open"))m_pOpenSceneCommand->Execute();
+    if(ControlHelp::Small("Open","Open a scene from disk","Ctrl+O"))m_pOpenSceneCommand->Execute();
     ImGui::SameLine();
-    if(ImGui::SmallButton(inspector->History().Dirty()?"Save *":"Save"))m_pSaveSceneCommand->Execute();
+    if(ControlHelp::Small(inspector->History().Dirty()?"Save *":"Save","Save the current scene","Ctrl+S"))m_pSaveSceneCommand->Execute();
     ImGui::SameLine(0,16);
-    if(ImGui::SmallButton("Play  F5") || (!ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
+    if(ControlHelp::Small("Play  F5","Run a temporary copy of the scene","F5") || (!ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
        !ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId|ImGuiPopupFlags_AnyPopupLevel) &&
        ImGui::IsKeyPressed(ImGuiKey_F5,false)))Locator::GetEditorService()->RequestPlay();
     ImGui::SameLine(0,16);
-    if(ImGui::SmallButton("+ Add"))ImGui::OpenPopup("Place");
+    if(ControlHelp::Small("+ Add","Place a new object or camera"))ImGui::OpenPopup("Place");
+    if(ControlHelp::Smoke() && ImGui::GetFrameCount()==13)ImGui::OpenPopup("Place");
+    if(ControlHelp::Smoke() && ImGui::IsPopupOpen("Place")){
+        ImGui::SetNextWindowPos({235,94});
+        ImGui::SetNextWindowSize({185,70});
+    }
     if(ImGui::BeginPopup("Place")){
-        if(ImGui::MenuItem("Empty object"))scene->AddEmptyGameObject();
-        if(ImGui::MenuItem("Camera"))scene->AddCamera();
+        if(ControlHelp::Menu("Empty object","Add a transform without a mesh"))scene->AddEmptyGameObject();
+        if(ControlHelp::Menu("Camera","Create a scene camera"))scene->AddCamera();
         ImGui::EndPopup();
     }
     ImGui::SameLine();
     auto* obj=inspector->GetHighlightedCameraGameobject();
     ImGui::BeginDisabled(!obj);
-    if(ImGui::SmallButton("Duplicate")){
+    if(ControlHelp::Small("Duplicate","Copy the selected branch",nullptr,"Select an object first.")){
         if(auto* copy=SceneSerializer{}.DuplicateBranch(*scene,obj))inspector->SetHighlightedGameObject(copy);
     }
     ImGui::EndDisabled();
     for(int i=0;i<2;++i){
         ImGui::SameLine();
         ImGui::BeginDisabled(!inspector->CanRestore(i!=0));
-        if(ImGui::SmallButton(i?"Redo":"Undo"))inspector->Restore(i!=0);
+        if(ControlHelp::Small(i?"Redo":"Undo",i?"Reapply the last undone change":"Undo the last edit",i?"Ctrl+Y":"Ctrl+Z",i?"No changes to redo.":"No changes to undo."))inspector->Restore(i!=0);
         ImGui::EndDisabled();
     }
     if(!ImGui::GetIO().WantTextInput && ImGui::GetIO().KeyCtrl && !ImGui::IsMouseDown(0)){
@@ -131,16 +137,16 @@ bool MenubarUI::Toolbar()
         if(ImGui::IsKeyPressed(ImGuiKey_Y,false))inspector->Restore(true);
     }
     ImGui::SameLine(0,16);
-    if(ImGui::SmallButton("History"))inspector->History().show=true;
+    if(ControlHelp::Small("History","Inspect the scene edit history"))inspector->History().show=true;
     ImGui::SameLine();
-    if(ImGui::SmallButton("Recovery"))EditorSession::Get().settings=true;
+    if(ControlHelp::Small("Recovery","Manage autosaves and recovery copies"))EditorSession::Get().settings=true;
     ImGui::SameLine();
-    bool reset=ImGui::SmallButton("Reset layout");
+    bool reset=ControlHelp::Small("Reset layout","Restore the default panel layout","Ctrl+Shift+L");
     ImGui::SameLine(0,16);
     const auto& io=ImGui::GetIO();
     const bool shortcut=io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_P,false);
     const bool demo=GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0) && (ImGui::GetFrameCount()==4 || ImGui::GetFrameCount()==5);
-    if(ImGui::SmallButton("Commands  Ctrl+P") || shortcut || (demo && ImGui::GetFrameCount()==4))ImGui::OpenPopup("Command palette");
+    if(ControlHelp::Small("Commands  Ctrl+P","Find and run an editor command","Ctrl+P") || shortcut || (demo && ImGui::GetFrameCount()==4))ImGui::OpenPopup("Command palette");
     const auto* screen=ImGui::GetMainViewport();
     ImGui::SetNextWindowPos({screen->Pos.x+screen->Size.x*.5f,screen->Pos.y+screen->Size.y*.19f},ImGuiCond_Appearing,{.5f,0});
     ImGui::SetNextWindowSize({ImGui::GetFontSize()*27,ImGui::GetFontSize()*20});
@@ -194,26 +200,26 @@ void MenubarUI::FileMenu()
 {
     if (ImGui::BeginMenu("File"))
     {
-        if (ImGui::MenuItem("New", "Ctrl+N"))
+        if (ControlHelp::Menu("New","Create a blank scene", "Ctrl+N"))
         {
             m_pCreateNewSceneCommand->Execute();
 
             ImGui::CloseCurrentPopup();
         }
-        if (ImGui::MenuItem("Open...", "Ctrl+O"))
+        if (ControlHelp::Menu("Open...","Open a scene from disk", "Ctrl+O"))
         {
             m_pOpenSceneCommand->Execute();
 
             ImGui::CloseCurrentPopup();
         }
-        if(ImGui::MenuItem("Save As..."))EditorSession::Get().Save(true);
-        if (ImGui::MenuItem("Save", "Ctrl+S"))
+        if(ControlHelp::Menu("Save As...","Save to a new scene file"))EditorSession::Get().Save(true);
+        if (ControlHelp::Menu("Save","Write changes to disk", "Ctrl+S"))
         {
             m_pSaveSceneCommand->Execute();
 
             ImGui::CloseCurrentPopup();
         }
-        if (ImGui::MenuItem("Exit"))
+        if (ControlHelp::Menu("Exit","Close the editor"))
         {
             if(EditorSession::Get().Confirm(true))Locator::GetInputManagerService()->QuitGame();
 
@@ -228,11 +234,11 @@ void MenubarUI::EditMenu()
     if (ImGui::BeginMenu("Edit"))
     {
         auto* inspector = Locator::GetEditorService()->GetUI<InspectorUI>();
-        if(ImGui::MenuItem("History"))inspector->History().show=true;
-        if (ImGui::MenuItem("Undo", "Ctrl+Z", false, inspector->CanRestore(false))) inspector->Restore(false);
-        if (ImGui::MenuItem("Redo", "Ctrl+Y", false, inspector->CanRestore(true))) inspector->Restore(true);
+        if(ControlHelp::Menu("History","Inspect the scene edit history"))inspector->History().show=true;
+        if (ControlHelp::Menu("Undo","Undo a scene edit","Ctrl+Z",inspector->CanRestore(false),"No changes to undo.")) inspector->Restore(false);
+        if (ControlHelp::Menu("Redo","Redo a scene edit","Ctrl+Y",inspector->CanRestore(true),"No changes to redo.")) inspector->Restore(true);
         ImGui::Separator();
-        if (ImGui::MenuItem("Fullscreen"))
+        if (ControlHelp::Menu("Fullscreen","Toggle fullscreen display"))
         {
             Graphics* pGraphics{ Locator::GetGraphicsService() };
             if (!pGraphics->GetIsFullscreen())
@@ -252,11 +258,17 @@ void MenubarUI::WindowMenu()
     {
         auto* editor = Locator::GetEditorService();
         ImGui::MenuItem("Viewport", nullptr, editor->GetUI<ViewportUI>()->CanRenderUI());
+        ControlHelp::Describe("Show or hide the viewport panel");
         ImGui::MenuItem("Inspector", nullptr, editor->GetUI<InspectorUI>()->CanRenderUI());
+        ControlHelp::Describe("Show or hide the inspector panel");
         ImGui::MenuItem("Console", nullptr, editor->GetUI<ConsoleUI>()->CanRenderUI());
+        ControlHelp::Describe("Show or hide the console panel");
         ImGui::MenuItem("Hierarchy", nullptr, editor->GetUI<HierarchyUI>()->CanRenderUI());
+        ControlHelp::Describe("Show or hide the hierarchy panel");
         ImGui::MenuItem("Camera preview", nullptr, editor->GetUI<CameraViewportUI>()->CanRenderUI());
+        ControlHelp::Describe("Show or hide the camera preview panel");
         ImGui::MenuItem("Content browser", nullptr, editor->GetUI<ContentBrowserUI>()->CanRenderUI());
+        ControlHelp::Describe("Show or hide the content browser panel");
         ImGui::EndMenu();
     }
 }
@@ -264,7 +276,7 @@ void MenubarUI::ToolMenu()
 {
     if (ImGui::BeginMenu("Tool"))
     {
-        if (ImGui::MenuItem("Close scene"))
+        if (ControlHelp::Menu("Close scene","Replace this scene with a blank one"))
         {
             m_pCreateNewSceneCommand->Execute();
 
