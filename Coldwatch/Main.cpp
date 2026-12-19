@@ -1,5 +1,7 @@
 #include "VanaheimPCH.h"
 #include "Application.h"
+#include "AssetPack.h"
+#include <cstring>
 #include "VanaheimEngine.h"
 #include "Timer.h"
 #include "Window.h"
@@ -23,11 +25,12 @@ void SelectGameDirectory(){
     if(!n || n>=path.size())throw std::runtime_error("Cannot locate Coldwatch.exe.");
     path.resize(n);
     std::filesystem::current_path(std::filesystem::path(path).parent_path());
+    AssetPack::Mount("Coldwatch.pak");
+    const auto& assets=*AssetPack::mounted;
     for(const char* item:{fontPath,"../Game/Assets/Characters/SignalKeeper.gltf",
         "../VanaheimEngine/Resources/Shaders/ToneMap.fx",
         "../VanaheimEngine/Resources/Shaders/PosCol3D_MeshTest.fx"}){
-        if(!std::filesystem::is_regular_file(item))
-            throw std::runtime_error(std::string("Missing game file: ")+item);
+        assets.Require(item);
     }
 }
 
@@ -35,7 +38,7 @@ class GameHost final : public Application {
     const bool smoke;
     bool platform=false,renderer=false,restart=false,profile=false;
     unsigned frame=0;
-    std::string snapshot;
+    std::string snapshot,packLabel;
     std::unique_ptr<PlaySession> play;
     void Start(){
         play.reset();
@@ -108,7 +111,15 @@ public:
         renderer=platform && ImGui_ImplDX11_Init(gfx->GetDevice(),gfx->GetDeviceContext());
         if(!renderer)throw std::runtime_error("Cannot initialize the game display.");
         const float scale=std::clamp(static_cast<float>(Locator::GetWindowService()->GetWindowHeight())/720.f,1.f,2.f);
-        io.FontDefault=io.Fonts->AddFontFromFileTTF(fontPath,16.f*scale);
+        const auto& assets=*AssetPack::mounted;
+        packLabel="Coldwatch.pak    /    "+std::to_string(assets.Count())+" assets    /    "+
+            std::to_string(assets.Bytes()/1024)+" KiB";
+        const auto& font=assets.Require(fontPath);
+        void* copy=ImGui::MemAlloc(font.size());
+        if(!copy)throw std::bad_alloc();
+        std::memcpy(copy,font.data(),font.size());
+        // The font atlas takes ownership of this copy.
+        io.FontDefault=io.Fonts->AddFontFromMemoryTTF(copy,static_cast<int>(font.size()),16.f*scale);
         if(!io.FontDefault)throw std::runtime_error("Cannot load the game font.");
         auto& style=ImGui::GetStyle();
         style.WindowPadding={18,16};
@@ -177,7 +188,10 @@ public:
         }
         ImGui::End();
         if(play->Paused())PauseMenu();
-        if(profile)ProfilerUI::Overlay(Locator::GetGraphicsService()->profiler.history,false);
+        if(profile || (smoke && frame>=8)){
+            const bool visible=ProfilerUI::Overlay(Locator::GetGraphicsService()->profiler.history,smoke,packLabel.c_str());
+            if(smoke && !visible)throw std::runtime_error("Game data overlay missing");
+        }
     }
     void Postrender() override{
         ImGui::Render();
@@ -188,9 +202,16 @@ public:
             const auto path="smoke-v097-runtime-0"+std::to_string(frame)+".bmp";
             if(FAILED(gfx->CaptureSmokeFrame(path.c_str())))throw std::runtime_error("Runtime capture failed");
         }
+        if(frame>=8 && frame<=smokeFrames){
+            const auto path=std::string("smoke-v098-pack-")+(frame<10?"0":"")+std::to_string(frame)+".bmp";
+            if(FAILED(gfx->CaptureSmokeFrame(path.c_str())))throw std::runtime_error("Pack capture failed");
+        }
         if(frame==smokeFrames){
             if(Locator::GetEditorService() || !play->World().GetShadowDraws() || !play->Ticks())
                 throw std::runtime_error("Standalone scene failed");
+            std::ofstream pack("smoke-pack.txt");
+            pack<<packLabel<<std::endl;
+            if(!pack)throw std::runtime_error("Pack result write failed");
             std::ofstream out("smoke-standalone.txt");
             out<<"Coldwatch.exe x64 | DX11 WARP | player, Keeper, route, pause, resume, replay, shadows passed"<<std::endl;
             if(!out)throw std::runtime_error("Runtime result write failed");

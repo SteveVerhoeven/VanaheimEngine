@@ -1,5 +1,6 @@
 #include "VanaheimPCH.h"
 #include "Material.h"
+#include "AssetPack.h"
 #include <cmath>
 #include <iterator>
 #include <unordered_map>
@@ -133,10 +134,15 @@ ID3DX11Effect* Material::LoadEffect(ID3D11Device* pDevice, const std::string& ef
         ComPtr<ID3DBlob> bytes;
     };
     static thread_local std::unordered_map<std::string,CompiledEffect> cache;
-    std::ifstream file(effectFilePath,std::ios::binary);
-    if(!file || !pDevice)return nullptr;
-    std::string source{std::istreambuf_iterator<char>(file),std::istreambuf_iterator<char>()};
-    if(file.bad() || source.empty())return nullptr;
+    if(!pDevice)return nullptr;
+    std::string loose;
+    if(!AssetPack::mounted){
+        std::ifstream file(effectFilePath,std::ios::binary);
+        if(!file)return nullptr;
+        loose.assign(std::istreambuf_iterator<char>(file),std::istreambuf_iterator<char>());
+        if(file.bad() || loose.empty())return nullptr;
+    }
+    const auto& source=AssetPack::mounted?AssetPack::mounted->Require(effectFilePath):loose;
     auto& compiled=cache[effectFilePath];
     // All current .fx sources are self-contained. Compare their contents so a
     // file edit is visible on the next material load, even at the same timestamp.
@@ -154,7 +160,7 @@ ID3DX11Effect* Material::LoadEffect(ID3D11Device* pDevice, const std::string& ef
             LOG_HRESULT(hr,"Material::CompileEffect",__FILE__,std::to_string(__LINE__));
             return nullptr;
         }
-        compiled.source=std::move(source);
+        compiled.source=source;
         compiled.bytes=std::move(bytes);
     }
     ComPtr<ID3DX11Effect> effect;

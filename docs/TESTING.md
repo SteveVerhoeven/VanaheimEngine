@@ -1,4 +1,4 @@
-# VanaheimEngine Windows test instructions (v0.9.7 DX11 editor + Coldwatch prototype 01)
+# VanaheimEngine Windows test instructions (v0.9.8 DX11 editor + Coldwatch prototype 01)
 
 The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A development artifact is not a promoted release candidate.
 
@@ -10,6 +10,14 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## v0.9.8 Packed runtime assets
+
+1. Extract coldwatch-windows-x64 into a clean folder. Confirm Coldwatch/Coldwatch.pak, Coldwatch/assets.json and Coldwatch/Coldwatch.exe are present. No loose Game or VanaheimEngine tree is required by the game. Keep both trees in the full editor package for Vanir.
+2. Launch from another working directory. Check the lit station, animated Keeper and readable text. F8 displays the mounted pack name, file count and size. Check the offline WARP captures smoke-v098-pack-08.bmp through 10.bmp, smoke-pack.txt and smoke-pack-rejections.txt.
+3. The distribution test removes the pack from a disposable copy, checks the missing file message, flips a payload byte, checks the damaged asset message, restores the exact staged pack and starts a fresh process. The runtime has no fallback to editor files.
+4. For local builds run `python scripts/pack_coldwatch.py path/to/Coldwatch.pak --manifest path/to/assets.json` from the repository root with Python 3.9 or newer. Put the pack beside the built executable. The JSON is an inventory for inspection. The game reads the pack directly. Use `g++ -std=c++17 -IVanaheimEngine tests/AssetPackTests.cpp -o pack-test && ./pack-test path/to/Coldwatch.pak` for portable validation.
+5. The current packer accepts the station's embedded-buffer glTF, Roboto Regular and the two self-contained FX11 sources. Add future dependencies explicitly in scripts/pack_coldwatch.py. CRC32 detects accidental damage. Distribution signing and Steam integration are separate release tasks.
 
 ## v0.9.7 Standalone Coldwatch
 

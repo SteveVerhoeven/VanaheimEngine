@@ -1,6 +1,7 @@
 #include "VanaheimPCH.h"
 #include "StaticAsset.h"
 #include "AssetIndex.h"
+#include "AssetPack.h"
 #include "Scene.h"
 #include "Mesh.h"
 #include "Graphics.h"
@@ -130,8 +131,12 @@ static void Gltf(const fs::path& path,Package& result)
     cgltf_options opt{};
     cgltf_data* raw=nullptr;
     auto filename=path.string();
-    Require(cgltf_parse_file(&opt,filename.c_str(),&raw)==cgltf_result_success,"Malformed glTF");
+    if(AssetPack::mounted){
+        const auto& data=AssetPack::mounted->Require(path.generic_string());
+        Require(cgltf_parse(&opt,data.data(),data.size(),&raw)==cgltf_result_success,"Malformed packed glTF");
+    }else Require(cgltf_parse_file(&opt,filename.c_str(),&raw)==cgltf_result_success,"Malformed glTF");
     std::unique_ptr<cgltf_data,decltype(&cgltf_free)> data(raw,cgltf_free);
+    if(AssetPack::mounted)Require(!raw->images_count,"Packed glTF must be self-contained");
     Require(raw->nodes_count<=4096 && raw->buffers_count<=64,"Excessive glTF structure");
     size_t bytes=0;
     for(size_t i=0;i<raw->buffers_count;++i)
@@ -141,6 +146,7 @@ static void Gltf(const fs::path& path,Package& result)
         bytes+=b.size;
         if(b.uri && std::strncmp(b.uri,"data:",5)!=0)
         {
+            Require(!AssetPack::mounted,"External buffer in packed glTF");
             Require(!std::strchr(b.uri,'%') && !std::strchr(b.uri,':'),"Use local buffer names");
             auto dep=Checked(path.parent_path()/b.uri);
             Require(fs::file_size(dep)>=b.size,"Short buffer");
@@ -237,7 +243,8 @@ static void Gltf(const fs::path& path,Package& result)
 Package Decode(const fs::path& input)
 {
     Package result;
-    auto path=Checked(input);
+    if(AssetPack::mounted)Require(input.extension()==".gltf","Packed meshes require a self-contained glTF");
+    auto path=AssetPack::mounted?input:Checked(input);
     result.dependencies.push_back(path);
     YAML::Node prefab;
     if(path.extension()==".prefab")

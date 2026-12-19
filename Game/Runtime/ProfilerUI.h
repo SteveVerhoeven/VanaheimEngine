@@ -30,19 +30,20 @@ inline void Metrics(const Profiling::History& frames){
     ImGui::TextDisabled("GPU timing pending or unavailable");
 }
 
-inline bool Overlay(const Profiling::History& frames,bool smoke){
+inline bool Overlay(const Profiling::History& frames,bool smoke,const char* assets=nullptr){
     const auto* view=ImGui::GetMainViewport();
     const float font=ImGui::GetFontSize();
     ImGui::SetNextWindowViewport(view->ID);
     ImGui::SetNextWindowPos({view->Pos.x+view->Size.x-12,view->Pos.y+48},ImGuiCond_Always,{1,0});
     ImGui::SetNextWindowSize({(std::min)(view->Size.x-24,24.f*font),
-        9.f*ImGui::GetTextLineHeightWithSpacing()+60.f});
+        (assets?10.f:9.f)*ImGui::GetTextLineHeightWithSpacing()+48.f+ImGui::GetStyle().WindowPadding.y});
     ImGui::SetNextWindowBgAlpha(.97f);
     constexpr auto flags=ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoInputs|
         ImGuiWindowFlags_NoDocking|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoFocusOnAppearing;
     const bool shown=ImGui::Begin("##FrameProfiler",nullptr,flags);
     if(shown){
         ImGui::TextUnformatted(smoke?"FRAME PROFILER    /    DX11 WARP":"FRAME PROFILER    /    F8 to hide");
+        if(assets)ImGui::TextColored({.98f,.76f,.38f,1}, "%s",assets);
         ImGui::Separator();
         Metrics(frames);
         if(frames.Count()){

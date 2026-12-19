@@ -11,15 +11,44 @@ if ([BitConverter]::ToUInt16($bytes,$offset+4) -ne 0x8664) { throw 'Expected an 
 New-Item -ItemType Directory "$root/Coldwatch",$game | Out-Null
 Copy-Item $exe.FullName "$root/Coldwatch/"
 Get-ChildItem "$($exe.Directory.FullName)/*.dll" | Copy-Item -Destination "$root/Coldwatch/"
-foreach ($item in 'Coldwatch','Game','VanaheimEngine','*.txt','Launch-Coldwatch.cmd') {
+$pack = "$root/Coldwatch/Coldwatch.pak"
+python scripts/pack_coldwatch.py --root $root --manifest "$root/Coldwatch/assets.json" $pack
+if ($LASTEXITCODE -ne 0) { throw 'Coldwatch asset packing failed' }
+foreach ($item in 'Coldwatch','*.txt','Launch-Coldwatch.cmd') {
     Copy-Item "$root/$item" $game -Recurse
 }
 Copy-Item 'docs/COLDWATCH.md' $game
+Copy-Item "$root/VanaheimEngine/Resources/Fonts/Roboto/LICENSE.txt" "$game/Roboto-LICENSE.txt"
+Copy-Item "$root/VanaheimEngine/Resources/ThirdParty-cgltf.txt" $game
+Copy-Item 'Libs/IMGUI/LICENSE.txt' "$game/ImGui-LICENSE.txt"
+Copy-Item 'Libs/yaml_cpp/LICENSE' "$game/yaml-cpp-LICENSE.txt"
+if ((Test-Path "$game/Game") -or (Test-Path "$game/VanaheimEngine")) { throw 'Unexpected loose assets' }
 Copy-Item $game $test -Recurse
 $dir = Join-Path $test 'Coldwatch'
 if (Get-ChildItem $test -Filter Vanir.exe -Recurse) { throw 'Unexpected editor in runtime package' }
 $env:VANAHEIM_SMOKE = '1'
+function Confirm-RejectedPack([string]$reason) {
+    $probe = Start-Process -FilePath "$dir/Coldwatch.exe" -WorkingDirectory $env:RUNNER_TEMP -PassThru
+    if (!$probe.WaitForExit(30000)) {
+        Stop-Process -Id $probe.Id -Force
+        throw "Timed out checking $reason"
+    }
+    if ($probe.ExitCode -ne 5 -or !(Select-String -Quiet -SimpleMatch -Pattern $reason -Path "$dir/smoke-errors.txt")) {
+        throw "Missing or incorrect rejection: $reason"
+    }
+    Add-Content "$evidence/smoke-pack-rejections.txt" (Get-Content "$dir/smoke-errors.txt")
+    Remove-Item "$dir/smoke-errors.txt"
+}
 try {
+    # Only alter the disposable test copy. Both staged distributions stay pristine.
+    $testPack = "$dir/Coldwatch.pak"
+    Remove-Item $testPack
+    Confirm-RejectedPack 'Cannot open Coldwatch.pak'
+    $bad = [IO.File]::ReadAllBytes($pack)
+    $bad[-1] = $bad[-1] -bxor 1
+    [IO.File]::WriteAllBytes($testPack, $bad)
+    Confirm-RejectedPack 'Damaged packed asset'
+    Copy-Item $pack $testPack -Force
     $proc = Start-Process -FilePath "$dir/Coldwatch.exe" -WorkingDirectory $env:RUNNER_TEMP -PassThru
     if (!$proc.WaitForExit(120000)) { throw 'Standalone WARP run timed out' }
     if (Test-Path "$dir/smoke-errors.txt") {
@@ -36,6 +65,10 @@ try {
     foreach ($n in 2..7) {
         if ((Get-Item "$dir/smoke-v097-runtime-0$n.bmp").Length -lt 1024) { throw "Missing runtime frame $n" }
     }
+    foreach ($n in '08','09','10') {
+        if ((Get-Item "$dir/smoke-v098-pack-$n.bmp").Length -lt 1024) { throw "Missing pack frame $n" }
+    }
+    Get-Content "$dir/smoke-pack.txt"
     Copy-Item "$dir/smoke-play.bmp" "$evidence/smoke-standalone-scene.bmp"
 } finally {
     if ($proc -and !$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
