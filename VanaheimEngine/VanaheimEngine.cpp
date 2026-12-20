@@ -355,8 +355,14 @@ int VanaheimEngine::EngineLoop(Application& vEditor, unsigned runtimeSmokeFrames
 				<< "\nindexedDraws=" << m_pGraphics->GetDrawCalls()
 				<< "\nsubmittedIndices=" << m_pGraphics->GetSubmittedIndices()
 				<< "\npresent=" << std::hex << m_pGraphics->GetLastPresentStatus() << '\n';
-			m_pInputManager->QuitGame();
-			return scene && scene->Culled()>0 && scene->GetEnvironmentStatus() == S_OK && scene->GetShadowStatus() == S_OK && scene->GetShadowDraws() > 0 && m_pGraphics->GetDrawCalls() > scene->GetShadowDraws() && SUCCEEDED(hr) && SUCCEEDED(m_pGraphics->GetLastPresentStatus()) && report.good() ? 0 : 3;
+			const bool validated = scene && scene->Culled()>0 && scene->GetEnvironmentStatus() == S_OK && scene->GetShadowStatus() == S_OK && scene->GetShadowDraws() > 0 && m_pGraphics->GetDrawCalls() > scene->GetShadowDraws() && SUCCEEDED(hr) && SUCCEEDED(m_pGraphics->GetLastPresentStatus()) && report.good();
+            if(!validated)return 3;
+        }
+        // Keep frame 15 as the rendering baseline. Exercise the editor on
+        // subsequent frames without changing the saved comparison image.
+        if(smoke && frames==23){
+            m_pInputManager->QuitGame();
+            return 0;
 		}
 	}
 

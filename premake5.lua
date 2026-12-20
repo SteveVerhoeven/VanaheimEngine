@@ -26,6 +26,9 @@ if not os.isfile(".deps/physics-compat/reactphysics3d/utils/DefaultLogger.h") th
     error("Run scripts/Fetch-Physics.ps1 before generating the solution.")
 end
 
+local discoverComponents = dofile("scripts/components.lua")
+discoverComponents(_MAIN_SCRIPT_DIR)
+
 group "Dependencies"
     project "ReactPhysics3D"
         kind "StaticLib"

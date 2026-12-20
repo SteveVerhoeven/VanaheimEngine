@@ -657,6 +657,8 @@ void Vanir::Render()
         if(ImGui::GetFrameCount()==11 && FAILED(Locator::GetGraphicsService()->CaptureSelection()))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"Selection capture failed"<<std::endl;
     }
+    if(ControlHelp::Smoke() && ImGui::GetFrameCount()==16)
+        GetUI<InspectorUI>()->SetHighlightedGameObject(Locator::GetSceneManagerService()->GetActiveGameScene()->GetObjectByName("Barrier 1"));
     for (UI* pUI : m_pUIs)
         pUI->ShowWindow();
 
@@ -792,6 +794,11 @@ void Vanir::Postrender()
         const auto file="smoke-ui01-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"UI capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && frame>=17 && frame<=23){
+        const auto file=std::string(frame<=20?"smoke-ui03-":"smoke-ui04-")+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"Component capture failed "<<frame<<std::endl;
     }
     // Read the composed backbuffer before Present, including the profiler itself.
     if(capture && (!visible || FAILED(graphics->CaptureProfile(static_cast<unsigned>(frame)))))

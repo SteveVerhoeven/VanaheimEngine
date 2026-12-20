@@ -13,6 +13,17 @@ foreach ($expected in 'Copy the selected branch disabled=1','Run a temporary cop
 foreach ($n in 2,3,10,11,12,13,14,15) {
     if ((Get-Item "$evidence/smoke-ui01-$n.bmp").Length -lt 1024) { throw "Missing control frame $n" }
 }
+foreach ($n in 17..23) {
+    $feature = if ($n -le 20) { 'ui03' } else { 'ui04' }
+    if ((Get-Item "$evidence/smoke-$feature-$n.bmp").Length -lt 1024) { throw "Missing $feature frame $n" }
+}
+if (!(Select-String -Quiet -Path "$evidence/smoke-ui03.txt" -Pattern '^18 matches=1[1-9]|^18 matches=[2-9][0-9]|^18 matches=[0-9]{3,}') -or
+    !(Select-String -Quiet -Path "$evidence/smoke-ui03.txt" -Pattern '^19 matches=[1-9][0-9]* query=character')) {
+    throw 'Component catalog or search did not render'
+}
+if (!(Select-String -Quiet -SimpleMatch -Path "$evidence/smoke-ui04.txt" -Pattern 'Inspector custom.character')) {
+    throw 'Character Behaviour was not visible after keyboard attachment'
+}
 $exe = Get-Item 'bin/Release-*/Coldwatch/Coldwatch.exe'
 $bytes = [IO.File]::ReadAllBytes($exe.FullName)
 $offset = [BitConverter]::ToInt32($bytes,0x3c)

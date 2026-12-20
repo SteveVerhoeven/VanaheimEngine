@@ -9,6 +9,8 @@
 #include "InteractionComponent.h"
 #include "HealthComponents.h"
 #include <memory>
+#include <tuple>
+#include <limits>
 #include <type_traits>
 #include <cmath>
 #include <string_view>
@@ -16,9 +18,12 @@
 
 namespace Components {
 enum class Kind { Camera, Point, Spot, Sun };
-struct Descriptor { Kind kind; const char* name; };
+struct Descriptor { Kind kind; const char* name; const char* key; const char* category; };
 inline constexpr Descriptor registry[]={
-    {Kind::Camera,"Camera"},{Kind::Point,"Point light"},{Kind::Spot,"Spot light"},{Kind::Sun,"Directional light"}
+    {Kind::Camera,"Camera","camera","Rendering"},
+    {Kind::Point,"Point light","light.point","Lighting"},
+    {Kind::Spot,"Spot light","light.spot","Lighting"},
+    {Kind::Sun,"Directional light","light.sun","Lighting"}
 };
 inline bool Available(GameObject& obj,Kind kind){
     if(obj.locked || obj.GetToBeRemoved() || !obj.HasComponent<TransformComponent>())return false;
@@ -117,6 +122,7 @@ template<class T,size_t N> struct Schema {
     const char* name;
     int version;
     Property<T> fields[N];
+    const char* category="Custom";
     T* Find(const GameObject& o) const {return o.GetComponent<T>();}
     bool Available(const GameObject& o) const {
         return !o.locked && !o.GetToBeRemoved() && o.HasComponent<TransformComponent>() && !Find(o);
@@ -153,7 +159,7 @@ inline constexpr Schema<SpinComponent,2> spin={"spin","Spin",1,{
     {"speed",{"Degrees / second",-720,720,.5f,45},false,
         [](const SpinComponent& c){return c.degreesPerSecond;},
         [](SpinComponent& c,float n){c.degreesPerSecond=n;}}
-}};
+},"Animation"};
 
 using Body=PhysicsBodyComponent;
 using BodySettings=Physics::Settings;
@@ -192,7 +198,7 @@ inline constexpr Schema<Body,18> physicsBody={"physics","Physics body",1,{
     BodyField<&BodySettings::bounce>("bounce",{"Bounciness",0,1,.01f,0}),
     BodyField<&BodySettings::category>("category",{"Category bits",1,65535,1,1}),
     BodyField<&BodySettings::mask>("mask",{"Collide mask",0,65535,1,65535})
-}};
+},"Physics"};
 
 using Player=PlayerControllerComponent;
 inline constexpr Schema<Player,4> controller={"player","Player controller",1,{
@@ -208,7 +214,7 @@ inline constexpr Schema<Player,4> controller={"player","Player controller",1,{
     {"jump",{"Jump speed",0,10,.1f,5},false,
         [](const Player& p){return p.movement.jumpSpeed;},
         [](Player& p,float n){p.movement.jumpSpeed=n;}}
-}};
+},"Gameplay"};
 
 using Interactive=InteractionComponent;
 inline constexpr Schema<Interactive,5> interaction={"interaction","Interaction",1,{
@@ -231,7 +237,7 @@ inline constexpr Schema<Interactive,5> interaction={"interaction","Interaction",
         [](const Interactive& c){return c.settings.lift;},
         [](Interactive& c,float n){c.settings.lift=n;},
         [](const Interactive& c){return c.settings.action==Gameplay::Action::Door;}}
-}};
+},"Gameplay"};
 
 using Health=PlayerHealthComponent;
 inline constexpr Schema<Health,2> health={"playerHealth","Player health",1,{
@@ -241,7 +247,7 @@ inline constexpr Schema<Health,2> health={"playerHealth","Player health",1,{
     {"maximum",{"Max health",1,10000,1,100},false,
         [](const Health& h){return float(h.maximum);},
         [](Health& h,float v){h.maximum=static_cast<int>(v);},nullptr,nullptr,nullptr,true}
-}};
+},"Gameplay"};
 
 using Area=EffectZoneComponent;
 inline bool HasAmount(const Area& a){return a.settings.effect!=Gameplay::Effect::Checkpoint;}
@@ -259,16 +265,59 @@ inline constexpr Schema<Area,4> zone={"effectZone","Effect zone",1,{
     {"interval",{"Repeat (s)",0,120,.05f,1},false,
         [](const Area& a){return a.settings.interval;},
         [](Area& a,float v){a.settings.interval=v;},HasAmount}
-}};
+},"Gameplay"};
 
-// Register a new schema here once. All consumers visit this same list.
+} // namespace Components
+#include "../.deps/ComponentList.inl"
+
+namespace Components {
+constexpr bool StableKey(const char* key){
+    if(!key || !*key)return false;
+    for(;*key;++key){
+        const char c=*key;
+        if(!(c>='a' && c<='z') && !(c>='A' && c<='Z') && !(c>='0' && c<='9') &&
+            c!='.' && c!='_' && c!='-')return false;
+    }
+    return true;
+}
+
+template<class T,size_t N>
+constexpr bool ValidSchema(const Schema<T,N>& s){
+    static_assert(std::is_convertible_v<T*,Component*> && std::is_default_constructible_v<T>,
+                  "Components must be public, concrete and default constructible");
+    if(!StableKey(s.key) || !s.name || !*s.name || !s.category || !*s.category || s.version<1)return false;
+    for(const auto& item:registry)if(std::string_view(item.key)==s.key)return false;
+    constexpr float limit=(std::numeric_limits<float>::max)();
+    for(size_t i=0;i<N;++i){
+        const auto& p=s.fields[i];
+        const auto& r=p.range;
+        if(!StableKey(p.key) || std::string_view(p.key)=="version" || !p.get || !p.set ||
+           !r.name || !*r.name || !(r.minimum>=-limit && r.minimum<=r.initial &&
+           r.initial<=r.maximum && r.maximum<=limit && r.step>0 && r.step<=limit))return false;
+        if(p.toggle && (r.minimum!=0 || r.maximum!=1 || (r.initial!=0 && r.initial!=1)))return false;
+        for(size_t j=0;j<i;++j)if(std::string_view(s.fields[j].key)==p.key)return false;
+    }
+    return true;
+}
+
+template<size_t I=0,size_t J=0> constexpr bool CheckSchemas(){
+    if constexpr(I==std::tuple_size_v<decltype(schemas)>)return true;
+    else if constexpr(J<I){
+        constexpr auto& a=std::get<I>(schemas);
+        constexpr auto& b=std::get<J>(schemas);
+        static_assert(!std::is_same_v<typename std::decay_t<decltype(a)>::Type,
+                                      typename std::decay_t<decltype(b)>::Type>,"Duplicate component type");
+        static_assert(std::string_view(a.key)!=b.key,"Duplicate component key");
+        return CheckSchemas<I,J+1>();
+    }else{
+        static_assert(ValidSchema(std::get<I>(schemas)),"Invalid component metadata");
+        return CheckSchemas<I+1>();
+    }
+}
+static_assert(CheckSchemas());
+
 template<class Visitor> void Visit(Visitor&& visit){
-    visit(spin);
-    visit(physicsBody);
-    visit(controller);
-    visit(interaction);
-    visit(health);
-    visit(zone);
+    std::apply([&](const auto&... schema){(visit(schema),...);},schemas);
 }
 
 struct Snapshot {

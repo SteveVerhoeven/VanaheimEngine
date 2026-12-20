@@ -8,8 +8,16 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 4. Open Lighting and diagnostics. Change sun intensity, ambient color, exposure and fog; toggle directional shadows. Compare the concrete and textured steel; HDR exposure is applied during the full-screen composite. Compare the scene and confirm the shadow pass status.
 5. Check hierarchy, inspector, content browser, camera preview, scene save/open and normal editor exit. Report any freezes, visual artifacts, crashes or unexpected changes with screenshots, GPU/driver and BUILD-COMMIT.txt.
 
-CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
+CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 baseline frames and 8 editor interaction frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## VE-UI-03 and VE-UI-04 | Component browser and native discovery
+
+Select an unlocked object. In Inspector choose Add component. Search by category, name or stable key. Space-separated words narrow the results. Enter adds the first eligible match. Hover over a row to check how many selected objects qualify. Test a mixed selection, undo, redo, save and reopen. Character Behaviour moves along the parent Z axis only during Play.
+
+To add a native component, copy VanaheimEngine/Custom/CharacterBehaviour.component.h to Identifier.component.h in that directory. Match the Custom::Identifier namespace to the filename and give the inline constexpr schema a unique permanent key. Keep property keys stable. Supply a concrete default-constructible Component and non-throwing property accessors. Use the same hooks and schema contract as the example. Regenerate the solution for new .cpp files. Build the engine and restart Vanir. Premake discovers opted-in headers at generation and before engine compilation. Only compiled native code is loaded. No arbitrary DLL loading or live patching is involved.
+
+Duplicate types, duplicate keys and invalid field metadata fail compilation. Unknown or incompatible records must leave the open document intact. Inspect smoke-ui03 frames 17 through 20 for the catalog and filtered results, and smoke-ui04 frames 21 through 23 for attachment and the Inspector. The diagnostics check Enter, visibility, lock and duplicate handling, undo/redo, runtime movement, serialization and rejection of an invalid speed.
 
 ## VE-UI-01 Control help
 

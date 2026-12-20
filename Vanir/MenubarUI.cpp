@@ -115,6 +115,7 @@ bool MenubarUI::Toolbar()
         ImGui::SetNextWindowSize({185,70});
     }
     if(ImGui::BeginPopup("Place")){
+        if(ControlHelp::Smoke() && ImGui::GetFrameCount()==16)ImGui::CloseCurrentPopup();
         if(ControlHelp::Menu("Empty object","Add a transform without a mesh"))scene->AddEmptyGameObject();
         if(ControlHelp::Menu("Camera","Create a scene camera"))scene->AddCamera();
         ImGui::EndPopup();

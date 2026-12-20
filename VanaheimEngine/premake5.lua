@@ -1,5 +1,6 @@
 -- Engine
 project "VanaheimEngine"
+    prebuildcommands { '"$(SolutionDir)Libs\\Premake\\premake5.exe" --file="$(SolutionDir)scripts\\components.lua" components' }
 	kind "StaticLib"
 	language "C++"
 	cppdialect "C++17"

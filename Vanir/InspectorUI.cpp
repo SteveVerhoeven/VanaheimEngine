@@ -1,6 +1,8 @@
 #include "VanirPCH.h"
 #include "InspectorUI.h"
 #include "EditorHistory.h"
+#include "ComponentBrowser.h"
+#include "ControlHelp.h"
 #include <Material_Basic.h>
 #include <algorithm>
 
@@ -189,6 +191,7 @@ void InspectorUI::DrawComponents()
         ImGui::SetNextItemWidth(-1);
         if(ImGui::InputText("##Name",buffer,sizeof(buffer))) name->SetName(std::string(buffer));
     }
+    AddComponent();
     if(auto* pComponent=m_pGameObject->GetComponent<TransformComponent>()){
         bool hasChanged=false;
         ImGui::TextDisabled("TRANSFORM"); ImGui::SameLine();
@@ -309,7 +312,6 @@ void InspectorUI::DrawComponents()
 		    }
         }
     }
-    AddComponent();
     auto* playerPart=Components::controller.Find(*m_pGameObject);
     auto* physicsPart=Components::physicsBody.Find(*m_pGameObject);
     auto* meshPart=m_pGameObject->GetComponent<ModelComponent>();
@@ -407,7 +409,11 @@ void InspectorUI::DrawComponents()
         auto* part=schema.Find(*m_pGameObject);
         if(!part)return;
         ImGui::PushID(schema.key);
+        if(ControlHelp::Smoke() && ImGui::GetFrameCount()==21 && std::string_view(schema.key)=="custom.character")
+            ImGui::SetScrollHereY(.06f);
         if(ImGui::CollapsingHeader(schema.name,ImGuiTreeNodeFlags_DefaultOpen)){
+            if(ControlHelp::Smoke() && ImGui::GetFrameCount()==22 && ImGui::IsItemVisible())
+                std::ofstream("smoke-ui04.txt",std::ios::app)<<"Inspector "<<schema.key<<std::endl;
             properties(*part,schema.fields);
             if(ImGui::SmallButton("Copy"))clipboard=Components::Capture(schema,*part);
             ImGui::SameLine();
@@ -692,44 +698,68 @@ void InspectorUI::DrawComponents()
 }
 void InspectorUI::AddComponent()
 {
-	ImGui::PushItemWidth(-1);
-
-	if (ImGui::Button("Add component"))
-		ImGui::OpenPopup("Add component");
-
-	if (ImGui::BeginPopup("Add component"))
-	{
-		static ImGuiTextFilter query;
-        if(ImGui::IsWindowAppearing()){query.Clear();ImGui::SetKeyboardFocusHere();}
-        query.Draw("Find",145.f);
-        bool found=false;
-        const auto objects=Selection();
-        for(const auto& item:Components::registry){
-            if(!query.PassFilter(item.name))continue;
-            found=true;
-            const bool available=std::any_of(objects.begin(),objects.end(),[&](GameObject* obj){return Components::Available(*obj,item.kind);});
-            if(ImGui::MenuItem(item.name,nullptr,false,available)){
-                History().Commit();
-                for(auto* obj:objects)Components::Add(*obj,item.kind);
-                History().Label("Add component");History().Commit();
-            }
+    const int frame=ControlHelp::Smoke()?ImGui::GetFrameCount():0;
+    if(ImGui::Button("+ Add component",{-1,0}) || frame==17)
+        ImGui::OpenPopup("Component browser");
+    if(!ImGui::IsPopupOpen("Component browser"))return;
+    if(frame)ImGui::SetNextWindowPos({286,53});
+    const auto room=ImGui::GetMainViewport()->WorkSize;
+    ImGui::SetNextWindowSize({(std::min)(365.f,room.x-12),(std::min)(445.f,room.y-12)});
+    if(!ImGui::BeginPopup("Component browser"))return;
+    static char query[128]{};
+    static std::string error;
+    if(ImGui::IsWindowAppearing()){
+        query[0]=0;
+        error.clear();
+        if(!frame)ImGui::SetKeyboardFocusHere();
+    }
+    if(frame==19)strcpy_s(query,"character");
+    ImGui::SetNextItemWidth(-1);
+    ImGui::InputTextWithHint("##find","Search name, category or key",query,sizeof(query));
+    if(!error.empty())ImGui::TextWrapped("%s",error.c_str());
+    const auto objects=Selection();
+    const auto& catalog=ComponentBrowser::Catalog();
+    std::string_view group;
+    int count=0;
+    const ComponentBrowser::Entry* chosen=nullptr;
+    ImGui::BeginChild("Results");
+    for(const auto& item:catalog){
+        if(!item.Matches(query))continue;
+        if(group!=item.category){
+            if(count)ImGui::Spacing();
+            group=item.category;
+            ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_CheckMark),"%s",item.category);
         }
-        Components::Visit([&](const auto& schema){
-            if(!query.PassFilter(schema.name))return;
-            found=true;
-            const bool available=std::any_of(objects.begin(),objects.end(),
-                [&](GameObject* obj){return schema.Available(*obj);});
-            if(ImGui::MenuItem(schema.name,nullptr,false,available)){
+        ++count;
+        const auto eligible=std::count_if(objects.begin(),objects.end(),
+            [&](GameObject* o){return item.available(*o);});
+        ImGui::PushID(item.key);
+        ImGui::BeginDisabled(!eligible);
+        const bool clicked=ImGui::Selectable(item.name,false,ImGuiSelectableFlags_DontClosePopups);
+        if(eligible && (clicked || (!chosen && ImGui::IsKeyPressed(ImGuiKey_Enter,false))))chosen=&item;
+        if(ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)){
+            ImGui::SetTooltip("%s\n%d of %d eligible. Skips locked, removed or incompatible objects and duplicates.",
+                item.key,int(eligible),int(objects.size()));
+        }
+        ImGui::EndDisabled();
+        ImGui::PopID();
+    }
+    if(!count)ImGui::TextDisabled("No components match your search");
+    ImGui::EndChild();
+    if(frame>=18 && frame<=20)
+        std::ofstream("smoke-ui03.txt",std::ios::app)<<frame<<" matches="<<count<<" query="<<query<<std::endl;
+    if(chosen){
+        History().Commit();
+        try{
+            if(chosen->Attach(objects)){
+                History().Label("Add component");
                 History().Commit();
-                for(auto* obj:objects)schema.Add(*obj);
-                History().Label("Add component");History().Commit();
+                ImGui::CloseCurrentPopup();
             }
-        });
-        if(!found)ImGui::TextDisabled("No addable component matches");
-        ImGui::EndPopup();
-	}
-
-	ImGui::PopItemWidth();
+        }catch(const std::exception& ex){error=std::string("Cannot add ")+chosen->name+". "+ex.what();}
+        catch(...){error="Component initialization failed.";}
+    }
+    ImGui::EndPopup();
 }
 
 bool InspectorUI::DrawXMFlOAT2Controlls(const std::string& label, float* values, const float columnWidth, const float resetValue, const float min, const float max)

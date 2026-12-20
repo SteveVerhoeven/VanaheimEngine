@@ -17,6 +17,7 @@ inline void SmokeInput(){
     const int n=ImGui::GetFrameCount()+1;
     auto& io=ImGui::GetIO();
     io.ConfigInputTrickleEventQueue=false;
+    if(n==20 || n==21)io.AddKeyEvent(ImGuiKey_Enter,n==20);
     if(n==2)io.AddMousePosEvent(307,65);
     else if(n==3)io.AddMousePosEvent(178,65);
     else if(n==10 || n==11)io.AddMousePosEvent(861,26);

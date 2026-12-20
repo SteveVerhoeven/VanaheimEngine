@@ -1,5 +1,6 @@
 #pragma once
 #include "EditorHistory.h"
+#include "ComponentBrowser.h"
 #include "Window.h"
 #include "WindowsUtils.h"
 #include <filesystem>
@@ -259,6 +260,46 @@ public:
         apply(original.str());
         return valid && current()==original.str();
     }
+    bool TestBrowser(){
+        const auto& catalog=ComponentBrowser::Catalog();
+        auto find=[&](const char* text){
+            return std::find_if(catalog.begin(),catalog.end(),[&](const auto& entry){return entry.Matches(text);});
+        };
+        auto custom=find("CuStOm character");
+        if(custom==catalog.end() || std::string_view(custom->key)!="custom.character" ||
+           find("lighting spot")==catalog.end() || find("playerHealth")==catalog.end() ||
+           find("missing-entry-999")!=catalog.end() ||
+           catalog.size()!=std::size(Components::registry)+std::tuple_size_v<decltype(Components::schemas)>)return false;
+        Scene sample;
+        auto* actor=new GameObject("Actor");
+        auto* locked=new GameObject("Locked");
+        locked->locked=true;
+        sample.AddGameObject(actor);
+        sample.AddGameObject(locked);
+        EditorHistory edits;
+        edits.Bind(&sample);
+        const auto& schema=Custom::CharacterBehaviour::schema;
+        if(!custom->Attach({actor,locked}) || schema.Find(*locked) || custom->Attach({actor}) ||
+           schema.fields[1].Edit(*actor,21) || !schema.fields[1].Edit(*actor,4))return false;
+        edits.Commit();
+        edits.Restore(false);
+        if(schema.Find(*actor))return false;
+        edits.Restore(true);
+        if(!schema.Find(*actor) || schema.Find(*actor)->speed!=4)return false;
+        SceneSerializer io;
+        const auto bytes=io.Snapshot(sample);
+        Scene loaded;
+        if(!io.RestoreSnapshot(bytes,loaded))return false;
+        auto* clone=loaded.GetObjectByName("Actor");
+        if(!clone || !schema.Find(*clone) || schema.Find(*clone)->speed!=4)return false;
+        clone->RuntimeUpdate(.5f);
+        if(clone->GetComponent<TransformComponent>()->GetPosition().z!=2)return false;
+        auto corrupt=bytes;
+        const auto offset=corrupt.find("speed: 4");
+        if(offset==std::string::npos)return false;
+        corrupt.replace(offset,8,"speed: 999");
+        return !io.RestoreSnapshot(corrupt,loaded) && loaded.GetObjectByName("Actor")==clone;
+    }
     bool TestRegisteredComponents(){
         // Called only inside TestRecovery's isolated resource manager.
         Scene sample;
@@ -339,6 +380,9 @@ public:
             ~Isolation(){owner.probe=nullptr;Locator::ProvideResourceService(original);}
         } isolate(*this);
         const auto before=GameObject::LiveCount();
+        const bool browser=TestBrowser() && GameObject::LiveCount()==before;
+        std::ofstream(browser?"smoke-ui04.txt":"smoke-errors.txt",std::ios::app)
+            <<"Search, duplicate, locks, undo/redo, round trip, runtime and invalid property: "<<browser<<std::endl;
         const bool registered=TestRegisteredComponents() && GameObject::LiveCount()==before;
         std::ofstream(registered?"smoke-components.txt":"smoke-errors.txt",std::ios::app)
             <<"Registry, limits, locks, duplicate, history, format 3, rejected schema, runtime tick, lifetimes: "
