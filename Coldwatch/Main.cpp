@@ -17,7 +17,8 @@
 
 namespace {
 constexpr unsigned audioFirst=17, audioLast=23;
-constexpr unsigned smokeFrames=audioLast;
+constexpr unsigned routeFirst=24, routeLast=35;
+constexpr unsigned smokeFrames=routeLast;
 constexpr const char* fontPath="../VanaheimEngine/Resources/Fonts/Roboto/Roboto-Regular.ttf";
 
 void SelectGameDirectory(){
@@ -51,8 +52,77 @@ class GameHost final : public Application {
         restart=false;
     }
 
+    // Retain the original leg for deterministic controller input. The HUD
+    // and capture checks always use the live planner, including replans.
+    Navigation::Path smokeLeg;
+    size_t nextBend=1;
+    unsigned stepsPerFrame=0;
+    void RouteSmoke(){
+        if(frame==routeFirst){
+            Start();
+            smokeLeg=play->navigation.Route();
+            if(smokeLeg.size()<3 || !play->navigation.AvoidingDamage())
+                throw std::runtime_error("Missing safe station detour");
+            const float stride=Physics::Movement{}.speed/60.f;
+            const auto travel=static_cast<unsigned>(std::ceil(Navigation::Length(smokeLeg)/stride));
+            constexpr unsigned moves=routeLast-routeFirst-1;
+            stepsPerFrame=(travel+static_cast<unsigned>(smokeLeg.size())+moves-1)/moves;
+            if(stepsPerFrame>60)throw std::runtime_error("Unexpected station detour length");
+            return;
+        }
+        auto& bodies=play->Bodies();
+        const auto* motor=bodies.Player();
+        const auto position=[&](){return bodies.Simulation().GetPose(motor->Body()).position;};
+        if(frame==routeLast){
+            const auto p=position();
+            const auto goal=play->navigation.Destination();
+            const float dx=goal.x-p.x,dz=goal.z-p.z;
+            play->input={};
+            play->input.lookX=std::atan2(dx,dz)-motor->Yaw();
+            play->input.lookY=std::atan2(p.y+.72f-goal.y,std::hypot(dx,dz))-motor->Pitch();
+            play->input.interact=true;
+            play->Advance(1.f/60.f);
+            if(bodies.Actions().Secured()!=1 || play->navigation.Destination().x<=0)
+                throw std::runtime_error("West pickup did not reroute to the east fuse");
+            return;
+        }
+        for(unsigned tick=0;tick<stepsPerFrame && nextBend<smokeLeg.size();){
+            const auto p=position();
+            const float dx=smokeLeg[nextBend].x-p.x,dz=smokeLeg[nextBend].z-p.z;
+            const float remaining=std::hypot(dx,dz);
+            if(remaining<.012f){++nextBend;continue;}
+            const float c=std::cos(motor->Yaw()),s=std::sin(motor->Yaw());
+            const float divisor=(std::max)(remaining,Physics::Movement{}.speed/60.f);
+            play->input={};
+            play->input.side=(dx*c-dz*s)/divisor;
+            play->input.forward=(dx*s+dz*c)/divisor;
+            play->Advance(1.f/60.f);
+            ++tick;
+        }
+    }
+    void CaptureRoute(Graphics* gfx){
+        const auto& nav=play->navigation;
+        const auto& path=nav.Route();
+        const auto& hp=play->Bodies().Health();
+        if(!nav.showMap || !nav.AvoidingDamage() || path.size()<2 || hp.Current()!=hp.Maximum() ||
+           nav.Target()!=play->Bodies().Actions().Target())
+            throw std::runtime_error("Station guidance lost or player damaged");
+        for(size_t i=1;i<path.size();++i)
+            if(!nav.SafeSurface().Clear(path[i-1],path[i]))
+                throw std::runtime_error("Unsafe live route segment");
+        const auto name="smoke-v094-route-"+std::to_string(frame)+".bmp";
+        if(FAILED(gfx->CaptureSmokeFrame(name.c_str())))throw std::runtime_error("Route capture failed");
+        std::ofstream trace("smoke-route.txt",frame==routeFirst?std::ios::trunc:std::ios::app);
+        if(frame==routeFirst)trace<<"frame,tick,x,z,metres,points,target,secured,health\n";
+        trace<<frame<<','<<play->Ticks()<<','<<path.front().x<<','<<path.front().z<<','
+             <<Navigation::Length(path)<<','<<path.size()<<','<<nav.Target()<<','
+             <<play->Bodies().Actions().Secured()<<','<<hp.Current()<<std::endl;
+        if(!trace)throw std::runtime_error("Route trace write failed");
+    }
+
     // Exercise the same session and replay path as the player in a short WARP run.
     void SmokeUpdate(){
+        if(frame>=routeFirst && frame<=routeLast){RouteSmoke();return;}
         // Render one identical simulation tick through both shadow paths.
         if(frame==11 || frame==12){
             play->World().UseReferenceShadows(frame==11);
@@ -80,7 +150,7 @@ class GameHost final : public Application {
         const float font=ImGui::GetFontSize();
         ImGui::SetNextWindowViewport(view->ID);
         ImGui::SetNextWindowPos({view->Pos.x+12,view->Pos.y+font*4.5f},ImGuiCond_Always);
-        ImGui::SetNextWindowSize({20.f*font,0});
+        ImGui::SetNextWindowSize({20.f*font,11.f*font});
         constexpr auto flags=ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoInputs|
             ImGuiWindowFlags_NoDocking|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoFocusOnAppearing;
         const bool shown=ImGui::Begin("##StereoMix",nullptr,flags);
@@ -281,6 +351,7 @@ public:
             if(FAILED(gfx->CaptureSmokeFrame(path.c_str())))throw std::runtime_error("Shadow overlay capture failed");
         }
         if(frame>=audioFirst && frame<=audioLast)CaptureStereo(gfx);
+        if(frame>=routeFirst && frame<=routeLast)CaptureRoute(gfx);
         if(frame==smokeFrames){
             if(Locator::GetEditorService() || !play->World().GetShadowDraws() || !play->Ticks())
                 throw std::runtime_error("Standalone scene failed");

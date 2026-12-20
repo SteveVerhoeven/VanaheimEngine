@@ -22,6 +22,23 @@ int main(){
     const auto detour=nav.Find({1,1},{9,1});
     Check(nav,detour,{1,1},{9,1});
     assert(detour.size()>2 && Length(detour)>8.f);
+    // A 10 cm bend alongside the wall must remain until the next leg is clear.
+    assert(nav.Build(floor,{{3,1,6,6}},.35f));
+    Path bend{{2.5f,6.1f},{2.5f,6.45f},{9.f,6.45f}};
+    assert(nav.AdvanceRoute(bend,{2.5f,6.30f}) && bend.size()==3);
+    assert(!nav.Clear(bend.front(),bend.back()));
+    assert(nav.AdvanceRoute(bend,{2.5f,6.40f}) && bend.size()==2);
+    Check(nav,bend,{2.5f,6.40f},{9.f,6.45f});
+    assert(!nav.AdvanceRoute(bend,{2.5f,6.1f}) && bend.front().z==6.40f);
+    assert(!nav.AdvanceRoute(bend,{NAN,0}));
+    Path invalid;
+    assert(!nav.AdvanceRoute(invalid,{1,1}));
+    invalid.push_back({1,1});
+    assert(!nav.AdvanceRoute(invalid,{1,1}));
+    assert(std::abs(TurnDegrees({0,0},{.1f,0},0)-90.f)<.001f);
+    assert(std::abs(TurnDegrees({0,0},{0,1},1.57079633f)+90.f)<.001f);
+    assert(std::abs(std::abs(TurnDegrees({0,0},{0,-1},0))-180.f)<.001f);
+    assert(TurnDegrees({1,1},{1,1},2.f)==0);
     // Opposite corners touching do not create a portal.
     assert(nav.Build(floor,{{0,5,5,10},{5,0,10,5}},0));
     assert(!nav.Clear({1,1},{9,9}) && nav.Find({1,1},{9,9}).empty());

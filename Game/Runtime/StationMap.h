@@ -35,6 +35,11 @@ inline void DrawStationMap(PlaySession& play,ImVec2 origin,float width,float hei
     const auto ink=nav.AvoidingDamage()?IM_COL32(81,239,209,255):IM_COL32(255,154,84,255);
     for(size_t i=1;i<path.size();++i)
         draw->AddLine(map(path[i-1].x,path[i-1].z),map(path[i].x,path[i].z),ink,2.4f);
+    if(const auto* bend=nav.Waypoint();bend && play.Bodies().Actions().Focus()!=nav.Target()){
+        const auto dot=map(bend->x,bend->z);
+        draw->AddCircleFilled(dot,4.5f,IM_COL32(6,16,24,255));
+        draw->AddCircle(dot,4.f,ink,16,2.f);
+    }
     if(nav.Target()){
         const auto goal=nav.Destination();
         const auto marker=map(goal.x,goal.z);
@@ -56,7 +61,9 @@ inline void DrawStationMap(PlaySession& play,ImVec2 origin,float width,float hei
     draw->PopClipRect();
     char label[32]{};
     if(path.empty())std::snprintf(label,sizeof(label),"No route");
-    else std::snprintf(label,sizeof(label),"%.1f m",Navigation::Length(path));
+    else std::snprintf(label,sizeof(label),"%s  %.1f m",nav.AvoidingDamage()?"SAFE":"RISK",Navigation::Length(path));
+    if(ImGui::CalcTextSize(label).x>hi.x-lo.x && !path.empty())
+        std::snprintf(label,sizeof(label),"%.1f m",Navigation::Length(path));
     draw->AddText({lo.x,hi.y+3},ink,label);
     draw->PopClipRect();
 }

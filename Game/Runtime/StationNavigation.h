@@ -86,6 +86,13 @@ public:
     const Navigation::Mesh& SafeSurface() const {return safe;}
     unsigned Revision() const {return revision;}
     const Path& Route() const {return route;}
+    // A short final approach can switch to aiming. At an intermediate
+    // corner keep guiding to the bend even at very short range.
+    const Point* Waypoint() const {
+        if(route.size()<2 || (route.size()==2 && Navigation::Distance(route[0],route[1])<=.35f))
+            return nullptr;
+        return &route[1];
+    }
     const Rect& Deck() const {return deck;}
     const std::vector<Rect>& Hazards() const {return hazards;}
     Physics::Vec3 Destination() const {return destination;}
@@ -156,7 +163,7 @@ public:
     void Update(Scene& scene,ScenePhysics& bodies){
         if(!Enabled())return;
         const auto& actions=bodies.Actions();
-        if(actions.Complete() || !bodies.Player()){target=0;route.clear();return;}
+        if(actions.Complete() || !bodies.Player()){target=0;avoiding=false;route.clear();return;}
         if(!actions.changed.empty() || (walk.Count() && target!=actions.Target())){
             Rebuild(scene,bodies);
             return;
@@ -165,8 +172,9 @@ public:
         const auto pos=bodies.Simulation().GetPose(bodies.Player()->Body()).position;
         const Point now{pos.x,pos.z};
         const auto& mesh=avoiding?safe:walk;
-        if(Navigation::Distance(now,lastQuery)>(route.empty()?.05f:.30f) ||
-           (!route.empty() && !mesh.Clear(now,route[1])))Plan(bodies);
-        else if(!route.empty())route.front()=now;
+        // Switch back to safe guidance as soon as we leave a damage zone.
+        const bool escaped=!avoiding && !safe.Walkable(lastQuery) && safe.Walkable(now);
+        if(escaped || Navigation::Distance(now,lastQuery)>(route.empty()?.05f:.30f) ||
+           (!route.empty() && !mesh.AdvanceRoute(route,now)))Plan(bodies);
     }
 };

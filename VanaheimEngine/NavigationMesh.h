@@ -41,6 +41,15 @@ inline float Length(const Path& path){
     return length;
 }
 
+// Signed horizontal bearing relative to a +Z heading. Classify by angle
+// so a sharp turn does not turn into "Ahead" near a waypoint.
+inline float TurnDegrees(Point from,Point to,float yaw){
+    const float x=to.x-from.x,z=to.z-from.z;
+    if(x==0 && z==0)return 0;
+    const float c=std::cos(yaw),s=std::sin(yaw);
+    return std::atan2(x*c-z*s,x*s+z*c)*57.2957795f;
+}
+
 class Mesh {
     struct Link {size_t to; Point crossing; float cost;};
     struct Cell {Rect area; std::vector<Link> links;};
@@ -107,6 +116,18 @@ public:
     bool Clear(Point a,Point b) const {
         if(cells.empty() || !bounds.Contains(a) || !bounds.Contains(b))return false;
         for(const auto& wall:walls)if(wall.Intersects(a,b))return false;
+        return true;
+    }
+    // Refresh a cached route for a small movement. Never discard a close
+    // corner until the player capsule can reach the following waypoint.
+    bool AdvanceRoute(Path& path,Point now) const {
+        if(path.size()<2)return false;
+        size_t next=1;
+        while(next+1<path.size() && Distance(now,path[next])<=.35f &&
+              Clear(now,path[next+1]))++next;
+        if(!Clear(now,path[next]))return false;
+        if(next>1)path.erase(path.begin()+1,path.begin()+next);
+        path.front()=now;
         return true;
     }
     // A* over cell centres, then remove intermediate crossings only where

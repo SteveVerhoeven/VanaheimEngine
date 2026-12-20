@@ -12,15 +12,18 @@ inline std::string ObjectiveHint(PlaySession& play){
     auto goal=world.GetPose(actions.Target()).position;
     const auto& path=play.navigation.Route();
     if(play.navigation.Enabled() && path.empty() && actions.Focus()!=actions.Target())return label+"    No route";
-    const bool guide=path.size()>1 && Navigation::Distance(path.front(),path[1])>.35f && actions.Focus()!=actions.Target();
-    if(guide){goal.x=path[1].x;goal.z=path[1].z;}
+    const auto* waypoint=actions.Focus()==actions.Target()?nullptr:play.navigation.Waypoint();
+    if(waypoint){goal.x=waypoint->x;goal.z=waypoint->z;}
     const auto p=world.GetPose(motor->Body()).position;
-    const float x=goal.x-p.x,z=goal.z-p.z;
-    const float c=std::cos(motor->Yaw()),s=std::sin(motor->Yaw());
-    const float forward=x*s+z*c,side=x*c-z*s;
-    const char* direction=forward<0?"Behind":std::abs(side)<.35f?"Ahead":side>0?"Right":"Left";
-    char suffix[64]{};
-    std::snprintf(suffix,sizeof(suffix),"    %s%s  %.1f m",guide?"Next  ":"",direction,std::hypot(x,z));
+    const float turn=Navigation::TurnDegrees({p.x,p.z},{goal.x,goal.z},motor->Yaw());
+    const float angle=std::abs(turn);
+    char direction[32]{};
+    if(angle<12.f || angle>=168.f)
+        std::snprintf(direction,sizeof(direction),"%s",angle<12.f?"Ahead":"Behind");
+    else std::snprintf(direction,sizeof(direction),"%s %.0f deg",turn>0?"Right":"Left",angle);
+    char suffix[80]{};
+    std::snprintf(suffix,sizeof(suffix),"    %s%s  %.1f m",waypoint?"Next  ":"",direction,
+                  std::hypot(goal.x-p.x,goal.z-p.z));
     return label+suffix;
 }
 

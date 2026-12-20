@@ -129,7 +129,7 @@ try {
     if ((Test-Path "$dir/imgui.ini") -or (Test-Path "$dir/Recovery")) { throw 'Editor settings in standalone' }
     Get-Content "$dir/smoke-standalone.txt"
     $rows = @(Import-Csv "$dir/smoke-runtime-profile.txt")
-    if ($rows.Count -ne 23 -or ($rows | Where-Object { $_.mode -ne 'play' -or [int]$_.draws -lt 1 })) {
+    if ($rows.Count -ne 35 -or ($rows | Where-Object { $_.mode -ne 'play' -or [int]$_.draws -lt 1 })) {
         throw 'Invalid standalone frame profile'
     }
     $mix = @(Import-Csv "$dir/smoke-stereo.txt")
@@ -138,6 +138,15 @@ try {
         if ([int]$mix[$n-17].frame -ne $n -or
             (Get-Item "$dir/smoke-v093-stereo-$n.bmp" -ErrorAction Stop).Length -lt 1024) {
             throw "Missing stereo turn frame $n"
+        }
+    }
+    $route = @(Import-Csv "$dir/smoke-route.txt")
+    if ($route.Count -ne 12 -or [int]$route[0].secured -ne 0 -or [int]$route[-1].secured -ne 1 -or
+        $route[0].target -eq $route[-1].target) { throw 'Expected a route change after pickup' }
+    foreach ($n in 24..35) {
+        if ([int]$route[$n-24].frame -ne $n -or
+            (Get-Item "$dir/smoke-v094-route-$n.bmp" -ErrorAction Stop).Length -lt 1024) {
+            throw "Missing route frame $n"
         }
     }
     foreach ($n in 2..7) {
