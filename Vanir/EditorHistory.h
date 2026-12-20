@@ -1,5 +1,6 @@
 #pragma once
 #include "Scene.h"
+#include "ScenePhysics.h"
 #include "Mesh.h"
 #include "ComponentRegistry.h"
 #include "SceneSerializer.h"
@@ -187,6 +188,34 @@ public:
         scene=next;contents=scene?scene->Contents():std::weak_ptr<int>{};
         steps.clear();parked.clear();cursor=0;pending=false;nextScan=0;
         hint.clear();message.clear();Commit();MarkSaved();
+    }
+    // The clipboard owns scalar values, never object/component pointers. Validate
+    // target membership first, then use the same dependency rules as Play.
+    template<class Schema>
+    bool PasteProperties(const Schema& schema,const Components::Snapshot& clip,
+                         const std::vector<GameObject*>& selection){
+        if(!LiveSelection(selection) || clip.type!=schema.key)return false;
+        std::vector<std::pair<GameObject*,Components::Snapshot>> targets;
+        for(auto* obj:selection){
+            if(obj->locked || !obj->HasComponent<TransformComponent>())continue;
+            if(auto* part=schema.Find(*obj))targets.emplace_back(obj,Components::Capture(schema,*part));
+        }
+        if(targets.empty())return false;
+        bool valid=false;
+        Group("Paste properties",[&]{
+            try{
+                for(auto& row:targets)
+                    if(!Components::Assign(schema,*schema.Find(*row.first),clip))
+                        throw std::runtime_error("Invalid component values.");
+                ScenePhysics validation(*scene);
+                valid=true;
+            }catch(const std::exception& e){
+                for(auto& row:targets)Components::Assign(schema,*schema.Find(*row.first),row.second);
+                message=std::string("Paste cancelled. ")+e.what();
+                show=true;
+            }
+        });
+        return valid;
     }
     bool SetHidden(const std::vector<GameObject*>& objects,bool hidden){
         if(!LiveSelection(objects))return false;

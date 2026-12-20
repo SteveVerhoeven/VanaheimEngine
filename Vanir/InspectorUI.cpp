@@ -449,6 +449,8 @@ void InspectorUI::DrawComponents()
         ImGui::PushID(schema.key);
         if(ControlHelp::Smoke() && ImGui::GetFrameCount()==21 && std::string_view(schema.key)=="custom.character")
             ImGui::SetScrollHereY(.06f);
+        if(ControlHelp::Smoke() && ImGui::GetFrameCount()>=96 && ImGui::GetFrameCount()<=99 &&
+            std::string_view(schema.key)=="spin")ImGui::SetScrollHereY(.25f);
         if(ImGui::CollapsingHeader(schema.name,ImGuiTreeNodeFlags_DefaultOpen)){
             if(ControlHelp::Smoke() && ImGui::GetFrameCount()==22 && ImGui::IsItemVisible())
                 std::ofstream("smoke-ui04.txt",std::ios::app)<<"Inspector "<<schema.key<<std::endl;
@@ -460,16 +462,10 @@ void InspectorUI::DrawComponents()
             ImGui::EndDisabled();
             ImGui::SameLine();
             const bool remove=ImGui::SmallButton("Remove");
-            if(paste || remove){
-                History().Commit();
-                for(auto* obj:selection){
-                    if(obj->locked || obj->GetToBeRemoved())continue;
-                    if(remove)schema.Remove(*obj);
-                    else if(auto* other=schema.Find(*obj))Components::Assign(schema,*other,clipboard);
-                }
-                History().Label(remove?"Remove component":"Paste properties");
-                History().Commit();
-            }
+            if(paste)History().PasteProperties(schema,clipboard,selection);
+            if(remove)History().Group("Remove component",[&]{
+                for(auto* obj:selection)schema.Remove(*obj);
+            });
         }
         ImGui::PopID();
     });

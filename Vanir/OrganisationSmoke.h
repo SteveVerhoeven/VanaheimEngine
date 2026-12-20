@@ -13,7 +13,7 @@ struct ReloadScope {
     ~ReloadScope(){Locator::ProvideResourceService(original);}
 };
 inline void Run(int n,Scene& scene,InspectorUI& panel) try {
-    if(n<76 || n>95)return;
+    if(n<76 || n>99)return;
     auto& h=panel.History();
     auto find=[&](const char* name){return scene.GetObjectByName(name);};
     static GameObject::Id bookmark=0,baseline=0;
@@ -146,7 +146,7 @@ inline void Run(int n,Scene& scene,InspectorUI& panel) try {
             std::ofstream("smoke-qol17.txt")<<"VE-QOL-17 lock, blocked edits and deletion, reload, unlock and undo passed\n";
         }
     }
-    if(n>=92){
+    if(n>=92 && n<96){
         auto* a=find("Survey box");
         auto* b=find("Survey sphere");
         Check(a && b,"visibility targets");
@@ -173,6 +173,50 @@ inline void Run(int n,Scene& scene,InspectorUI& panel) try {
             Check(!b->Hidden() && b->GetComponent<RenderComponent>()->GetCanRenderComponent(),"undo hide");
             std::ofstream("smoke-qol18.txt")<<"VE-QOL-18 hide, isolate, reload, restore and renderer independence passed\n";
         }
+    }
+    if(n>=96){
+        auto* a=find("Survey box");
+        auto* b=find("Survey sphere");
+        auto* c=find("Survey anchor");
+        Check(a && b && c,"component targets");
+        const auto& spin=Components::spin;
+        if(n==96){
+            Check(spin.Add(*a) && spin.Add(*b),"attach spin");
+            spin.Find(*a)->degreesPerSecond=135.f;
+            spin.Find(*b)->degreesPerSecond=30.f;
+            panel.SetHighlightedGameObject(a);
+            h.Commit();
+        }
+        Check(spin.Find(*a) && spin.Find(*b),"missing components");
+        const auto clip=Components::Capture(spin,*spin.Find(*a));
+        if(n==97){
+            panel.SetHighlightedGameObject(b);
+            Check(h.PasteProperties(spin,clip,{b,c}) && !spin.Find(*c),"matching paste");
+        }
+        if(n==98)h.Restore(false);
+        if(n==99){
+            h.Restore(true);
+            Scene other;
+            other.AddEmptyGameObject();
+            auto bad=clip;
+            bad.values.back()=99999.f;
+            const auto prior=h.RevisionId();
+            Check(!h.PasteProperties(spin,bad,{b}) && !h.PasteProperties(spin,clip,{other.GetObjects().back()})
+                && prior==h.RevisionId(),"range or foreign target");
+            EditorHistory trial;
+            auto* target=other.GetObjects().back();
+            Check(Components::health.Add(*target),"attach health");
+            auto* health=Components::health.Find(*target);
+            health->enabled=false;
+            trial.Bind(&other);
+            auto enable=Components::Capture(Components::health,*health);
+            enable.values[0]=1;
+            Check(!trial.PasteProperties(Components::health,enable,{target}) && !health->enabled &&
+                !trial.Can(false),"missing player dependency rollback");
+            h.show=false;
+            std::ofstream("smoke-qol19.txt")<<"VE-QOL-19 matching paste, undo, redo, foreign target and dependency rollback passed\n";
+        }
+        Check(spin.Find(*b)->degreesPerSecond==((n==96 || n==98)?30.f:135.f),"component values");
     }
 }catch(const std::exception& e){
     std::ofstream("smoke-errors.txt",std::ios::app)<<"Organisation "<<n<<" "<<e.what()<<std::endl;
