@@ -25,12 +25,16 @@ class EditorHistory final {
         DirectX::XMINT2 mapSize{};
         float lacunarity=0,noiseScale=0,persistence=0;
         DirectX::XMFLOAT4 rotation;
-        float ortho=0,znear=0,zfar=0,fov=0,rough=0,metal=0,opacity=1,emission=0,weather=0;
-        bool activeInGame=false,camera=false,render=false,hidden=false,locked=false;
+        float znear=0,zfar=0,fov=0,rough=0,metal=0,opacity=1,emission=0,weather=0;
+        bool camera=false,render=false,hidden=false,locked=false;
     };
     struct Record {
         Id id=0,parent=0;
         Values v{};
+        // Compare lens extensions by value. Appending a fifth bool to Values
+        // introduces tail padding and makes byte comparisons non-deterministic.
+        bool activeInGame=false;
+        float ortho=0.f;
         std::vector<Components::Snapshot> registered;
         std::string name,folder,albedo,mr,normal;
         static Material_Basic* Surface(GameObject* o){
@@ -58,7 +62,7 @@ class EditorHistory final {
             v.position=t->GetPosition();v.scale=t->GetScale();v.rotation=t->GetLocalRotationRadians();
             v.render=o->GetComponent<RenderComponent>()->GetCanRenderComponent();
             if(auto* c=o->GetComponent<CameraComponent>()){
-                v.camera=true;v.ortho=c->OrthoHeight();v.activeInGame=c->activeInGame;v.preview=c->previewEnabled?1:0;v.znear=c->GetNear();v.zfar=c->GetFar();v.fov=c->GetFOV_Radians();
+                v.camera=true;ortho=c->OrthoHeight();activeInGame=c->activeInGame;v.preview=c->previewEnabled?1:0;v.znear=c->GetNear();v.zfar=c->GetFar();v.fov=c->GetFOV_Radians();
             }
             if(auto* terrain=o->GetComponent<TerrainGeneratorComponent>()){
                 v.seed=terrain->GetSeed();v.octaves=terrain->GetOctaves();v.mapSize=terrain->GetMapsize();
@@ -72,7 +76,8 @@ class EditorHistory final {
             }
         }
         bool Same(const Record& r) const {
-            return parent==r.parent && id==r.id && !std::memcmp(&v,&r.v,sizeof(v)) &&
+            return parent==r.parent && id==r.id && activeInGame==r.activeInGame && ortho==r.ortho &&
+                !std::memcmp(&v,&r.v,sizeof(v)) &&
                 registered==r.registered && name==r.name && folder==r.folder && albedo==r.albedo && mr==r.mr && normal==r.normal;
         }
         void Apply(GameObject* o) const {
@@ -87,7 +92,7 @@ class EditorHistory final {
             auto* c=o->GetComponent<CameraComponent>();
             if(v.camera){
                 if(!c){c=new CameraComponent();o->AddComponent(c);}
-                c->previewEnabled=v.preview!=0;c->SetOrthoHeight(v.ortho);c->activeInGame=v.activeInGame;c->SetNear(v.znear);c->SetFar(v.zfar);c->SetFOV(v.fov);
+                c->previewEnabled=v.preview!=0;c->SetOrthoHeight(ortho);c->activeInGame=activeInGame;c->SetNear(v.znear);c->SetFar(v.zfar);c->SetFOV(v.fov);
             }else if(c)o->RemoveComponent<CameraComponent>();
             if(auto* terrain=o->GetComponent<TerrainGeneratorComponent>()){
                 terrain->SetSeed(v.seed);terrain->SetOctaves(v.octaves);terrain->SetMapsize(v.mapSize);
