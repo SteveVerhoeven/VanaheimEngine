@@ -23,6 +23,10 @@
 #include <cmath>
 #include <fstream>
 
+namespace {
+constexpr const char* viewNames[]={"Left","Right","Bottom","Top","Front","Back","Perspective"};
+}
+
 ViewportUI::ViewportUI()
 		   : UI("Viewport")
 		   , m_MouseInWindow(false)
@@ -154,22 +158,10 @@ void ViewportUI::ShowWindow()
             auto* lens=Locator::GetSceneCameraService();
             bool ortho=lens->OrthoHeight()>0;
             if(ImGui::Checkbox("Orthographic",&ortho))lens->SetOrthoHeight(ortho?16.f:0.f);
-            const char* views[]={"Front","Side","Top"};
-            for(int i=0;i<3;i++){
-                if(i)ImGui::SameLine();
-                if(ImGui::SmallButton(views[i])){
-                    auto* target=Locator::GetEditorService()->GetUI<InspectorUI>()->GetHighlightedCameraGameobject();
-                    DirectX::XMFLOAT3 center{};
-                    if(target){
-                        auto* t=target->GetComponent<TransformComponent>();
-                        center=t->GetWorldPosition();
-                        if(auto* model=target->GetComponent<ModelComponent>())if(auto* mesh=model->GetMesh())
-                            DirectX::XMStoreFloat3(&center,DirectX::XMVector3TransformCoord(DirectX::XMLoadFloat3(&mesh->Bounds().Center),t->WorldNow()));
-                    }
-                    eye->Rotate(i==2?90.f:0.f,i==1?90.f:0.f,0.f);
-                    eye->Translate(center.x-(i==1?30.f:0.f),center.y+(i==2?30.f:0.f),center.z-(i==0?30.f:0.f));
-                    lens->SetOrthoHeight(16.f);
-                }
+            auto* scene=Locator::GetSceneManagerService()->GetActiveGameScene();
+            for(int i=0;i<=6;++i){
+                if(i%3)ImGui::SameLine();
+                if(ImGui::SmallButton(viewNames[i]))SetView(*scene,activeInspector->GetHighlightedCameraGameobject(),i);
             }
             for(int i=0;i<4;i++){
                 auto& slot=m_slots[i];
@@ -356,6 +348,46 @@ void ViewportUI::ShowWindow()
 	ImGui::PopStyleVar();
 }
  
+bool ViewportUI::SetView(Scene& scene,GameObject* selection,int face)
+{
+    using namespace DirectX;
+    auto* nav=scene.GetSceneCamera();
+    const auto& objects=scene.GetObjects();
+    if(face<0 || face>6 || !nav || Locator::GetGraphicsService()->gameView ||
+        std::find(objects.begin(),objects.end(),nav)!=objects.end())return false;
+    auto* eye=nav->GetComponent<TransformComponent>();
+    auto* lens=nav->GetComponent<CameraComponent>();
+    if(!eye || !lens || lens->activeInGame)return false;
+    if(m_viewDocument.lock()!=scene.Contents().lock()){
+        m_perspective={};
+        m_viewDocument=scene.Contents();
+    }
+    if(face==6){
+        if(lens->OrthoHeight()>0 && m_perspective.saved){
+            eye->Translate(m_perspective.position);
+            eye->SetLocalRotation(m_perspective.angles);
+        }
+        m_perspective={};
+        lens->SetOrthoHeight(0);
+    }else{
+        if(lens->OrthoHeight()<=0)m_perspective={eye->GetPosition(),eye->GetLocalRotationRadians(),true,0};
+        const float pitch[]={0,0,-90,90,0,0},yaw[]={90,-90,0,0,0,180};
+        const auto facing=XMMatrixRotationRollPitchYaw(XMConvertToRadians(pitch[face]),XMConvertToRadians(yaw[face]),0);
+        auto focus=XMVectorAdd(XMLoadFloat3(&eye->GetPosition()),XMVectorScale(XMLoadFloat3(&eye->GetForward()),15.f));
+        if(selection && std::find(objects.begin(),objects.end(),selection)!=objects.end()){
+            const auto world=selection->GetComponent<TransformComponent>()->WorldNow();
+            focus=world.r[3];
+            if(auto* model=selection->GetComponent<ModelComponent>())if(auto* mesh=model->GetMesh())
+                focus=XMVector3TransformCoord(XMLoadFloat3(&mesh->Bounds().Center),world);
+        }
+        eye->Rotate(pitch[face],yaw[face],0);
+        eye->Translate(XMVectorSubtract(focus,XMVectorScale(facing.r[2],15.f)));
+        if(lens->OrthoHeight()<=0)lens->SetOrthoHeight(10.f);
+    }
+    nav->FixedUpdate(0.f);
+    return true;
+}
+
 bool ViewportUI::Orientation(ImVec2 origin,ImVec2 size)
 {
     using namespace DirectX;
@@ -373,7 +405,25 @@ bool ViewportUI::Orientation(ImVec2 origin,ImVec2 size)
     auto view=XMMatrixTranspose(XMMatrixRotationRollPitchYaw(XMConvertToRadians(r.x+24.f),XMConvertToRadians(r.y+32.f),0));
     XMFLOAT3 basis[3];
     for(int i=0;i<3;i++)XMStoreFloat3(&basis[i],view.r[i]);
-    const char* labels[]={"Left","Right","Base","Top","Front","Back"};
+    auto* scene=Locator::GetSceneManagerService()->GetActiveGameScene();
+    auto* panel=Locator::GetEditorService()->GetUI<InspectorUI>();
+    auto* lens=scene->GetSceneCamera()->GetComponent<CameraComponent>();
+    const char* caption="Perspective";
+    if(lens->OrthoHeight()>0){
+        caption="Ortho";
+        const auto dir=eye->GetForward();
+        const float axes[]={dir.x,dir.y,dir.z};
+        for(int i=0;i<3;i++)if(std::abs(axes[i])>.9999f)caption=viewNames[2*i+(axes[i]<0.f?1:0)];
+    }
+    const ImVec2 lo{center.x-3.1f*unit,center.y+2.9f*unit},hi{center.x+3.1f*unit,lo.y+ImGui::GetFontSize()+6};
+    const bool reset=m_MouseInWindow && ImGui::IsMouseHoveringRect(lo,hi);
+    d->AddRectFilled(lo,hi,reset?IM_COL32(29,102,148,255):IM_COL32(13,20,30,215),4);
+    d->AddText({center.x-ImGui::CalcTextSize(caption).x*.5f,lo.y+3},IM_COL32_WHITE,caption);
+    if(reset){
+        ImGui::SetTooltip("Restore perspective");
+        if(ImGui::IsMouseClicked(0))SetView(*scene,panel->GetHighlightedCameraGameobject(),6);
+        return true;
+    }
     const ImU32 colors[]={IM_COL32(141,65,68,255),IM_COL32(42,112,86,255),IM_COL32(48,94,153,255)};
     int target=-1;
     for(int i=0;i<3;i++){
@@ -395,16 +445,10 @@ bool ViewportUI::Orientation(ImVec2 origin,ImVec2 size)
         if(std::abs(det)>.37f)d->AddText({mid.x-4,mid.y-ImGui::GetFontSize()*.5f},IM_COL32_WHITE,i==0?"X":i==1?"Y":"Z");
     }
     if(target>=0){
-        ImGui::SetTooltip("%s   Click to align, right-click for opposite",labels[target]);
+        ImGui::SetTooltip("%s orthographic   /   Right-click for %s",viewNames[target],viewNames[target^1]);
         if(ImGui::IsMouseClicked(0)||ImGui::IsMouseClicked(1)){
             if(ImGui::IsMouseClicked(1))target^=1;
-            const float pitch[]={0,0,-90,90,0,0},yaw[]={90,-90,0,0,0,180};
-            const auto facing=XMMatrixRotationRollPitchYaw(XMConvertToRadians(pitch[target]),XMConvertToRadians(yaw[target]),0);
-            auto focus=XMVectorAdd(XMLoadFloat3(&eye->GetPosition()),XMVectorScale(XMLoadFloat3(&eye->GetForward()),15.f));
-            auto* obj=Locator::GetEditorService()->GetUI<InspectorUI>()->GetHighlightedCameraGameobject();
-            if(obj)focus=obj->GetComponent<TransformComponent>()->WorldNow().r[3];
-            eye->Rotate(pitch[target],yaw[target],0);
-            eye->Translate(XMVectorSubtract(focus,XMVectorScale(facing.r[2],15.f)));
+            SetView(*scene,panel->GetHighlightedCameraGameobject(),target);
         }
     }
     return hover;
@@ -825,4 +869,55 @@ void ViewportUI::SmokeSnap(int frame,Scene& scene,InspectorUI& panel) try {
     if(frame==52)std::ofstream("smoke-qol02.txt")<<"VE-QOL-02 grid, angle, triangle surface, nearest vertex and history passed\n";
 }catch(const std::exception& ex){
     std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-02 frame "<<frame<<" "<<ex.what()<<std::endl;
+}
+
+void ViewportUI::SmokeViews(int frame,Scene& scene,InspectorUI& panel) try {
+    using namespace DirectX;
+    if(frame<53 || frame>59)return;
+    const int face=frame-53;
+    auto require=[](bool pass,const char* why){if(!pass)throw std::runtime_error(why);};
+    auto* nav=scene.GetSceneCamera();
+    auto* eye=nav->GetComponent<TransformComponent>();
+    auto* lens=nav->GetComponent<CameraComponent>();
+    if(frame==53){
+        m_grid=m_snap=false;
+        panel.SetHighlightedGameObject(nullptr);
+        scene.AddCamera();
+        auto* shot=scene.GetObjects().back();
+        shot->hidden=true;
+        shot->GetComponent<TransformComponent>()->Translate(-2,3,-4);
+        shot->GetComponent<TransformComponent>()->Rotate(10,25,0);
+        shot->GetComponent<CameraComponent>()->SetFOV(.94f);
+        CameraTools::Activate(scene,shot);
+        shot->FixedUpdate(0.f);
+        eye->Translate(0,5,-12);eye->Rotate(19,0,0);
+        lens->SetOrthoHeight(0);
+        nav->FixedUpdate(0.f);
+        panel.History().Commit();
+    }
+    auto* shot=CameraTools::Active(scene);
+    require(shot && shot!=nav,"missing game camera");
+    auto* game=shot->GetComponent<CameraComponent>();
+    const auto world=shot->GetComponent<TransformComponent>()->WorldNow();
+    const auto revision=panel.History().RevisionId();
+    require(SetView(scene,nullptr,face),"navigation rejected");
+    panel.History().Commit();
+    require(revision==panel.History().RevisionId() && shot==CameraTools::Active(scene) &&
+        game->GetFOV_Radians()==.94f && game->OrthoHeight()==0,"game lens or history changed");
+    for(int i=0;i<4;i++)require(XMVector4Equal(world.r[i],shot->GetComponent<TransformComponent>()->WorldNow().r[i]),"game camera moved");
+    const auto view=XMLoadFloat4x4(&lens->GetViewProjection());
+    require(!XMMatrixIsNaN(view) && !XMMatrixIsInfinite(view),"invalid view");
+    if(face<6){
+        const XMFLOAT3 normals[]={{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}};
+        require(lens->OrthoHeight()>0 && lens->GetProjection()._44==1.f &&
+            XMVector3NearEqual(XMLoadFloat3(&eye->GetForward()),XMLoadFloat3(&normals[face]),XMVectorReplicate(.001f)),"axis or projection mismatch");
+    }else{
+        const XMFLOAT3 original{0,5,-12};
+        require(lens->OrthoHeight()==0 && lens->GetProjection()._44==0.f &&
+            XMVector3Equal(XMLoadFloat3(&eye->GetPosition()),XMLoadFloat3(&original)) &&
+            std::abs(eye->GetRotation(false).x-19.f)<.001f,"perspective not restored");
+        std::ofstream("smoke-qol04.txt")<<"VE-QOL-04 six orthographic directions, perspective restore and unchanged game camera passed\n";
+    }
+}catch(const std::exception& ex){
+    std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-04 frame "<<frame<<" "<<ex.what()<<std::endl;
 }

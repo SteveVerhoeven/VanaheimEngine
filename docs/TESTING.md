@@ -8,8 +8,14 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 4. Open Lighting and diagnostics. Change sun intensity, ambient color, exposure and fog; toggle directional shadows. Compare the concrete and textured steel; HDR exposure is applied during the full-screen composite. Compare the scene and confirm the shadow pass status.
 5. Check hierarchy, inspector, content browser, camera preview, scene save/open and normal editor exit. Report any freezes, visual artifacts, crashes or unexpected changes with screenshots, GPU/driver and BUILD-COMMIT.txt.
 
-CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 baseline frames and 37 editor interaction frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
+CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 baseline frames and 44 editor interaction frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## VE-QOL-04 | Navigation cube
+
+Click a face for its orthographic view or right-click for the opposite face. Click the view name below the cube to return to the previous perspective. View also lists all six directions and Perspective. Select an object to orbit its bounds centre. Orthographic zoom is retained between faces. The cube controls the editor camera only.
+
+Check frames 53–59 and `smoke-qol04.txt` for six directions, projection matrices, restored perspective pose, unchanged history and an independent active game camera. Check face hit areas and right-click behavior on a desktop.
 
 ## VE-QOL-02 | Advanced snapping
 

@@ -227,6 +227,7 @@ void Vanir::Prerender()
         HistorySmoke::Run(n,*activeScene(),*inspector);
         GetUI<ViewportUI>()->SmokeGizmos(n,*activeScene(),*inspector);
         GetUI<ViewportUI>()->SmokeSnap(n,*activeScene(),*inspector);
+        GetUI<ViewportUI>()->SmokeViews(n,*activeScene(),*inspector);
         if(n==11)editorLayout.viewTools=false;
         if(n==12)editorLayout.viewTools=true;
         if(n==16)editorLayout.transform=editorLayout.advice=false;
@@ -854,6 +855,11 @@ void Vanir::Postrender()
         const auto file="smoke-qol02-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-02 capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && frame>=53 && frame<=59){
+        const auto file="smoke-qol04-"+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-04 capture failed "<<frame<<std::endl;
     }
     if(ControlHelp::Smoke() && frame>=34 && frame<=37){
         const auto file="smoke-ui07-"+std::to_string(frame)+".bmp";
