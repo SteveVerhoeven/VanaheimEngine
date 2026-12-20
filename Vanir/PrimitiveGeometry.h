@@ -23,7 +23,7 @@ inline float Snap(float v,float step){return step>0.f?std::round(v/step)*step:v;
 // Metres, Y up. Flat shapes have two independently lit sides.
 inline Geometry Generate(Shape kind){
     Geometry g;
-    constexpr int segments=24;
+    constexpr uint32_t segments=24;
     constexpr float pi=3.14159265359f;
     if(kind==Cube || kind==Plane || kind==Square){
         for(int axis=0;axis<3;++axis){
@@ -83,7 +83,7 @@ inline Geometry Generate(Shape kind){
             const float h=flat?0.f:.5f*sign;
             const Point normal=flat?Point{0,0,sign}:Point{0,sign,0};
             const auto center=g.Add({0,h,0},normal,.5f,.5f);
-            for(int j=0;j<=segments;++j){
+            for(uint32_t j=0;j<=segments;++j){
                 const float a=2*pi*float(j)/segments;
                 const float x=.5f*std::cos(a),b=.5f*std::sin(a)*sign;
                 const auto edge=g.Add(flat?Point{x,b,0}:Point{x,h,-b},normal,x+.5f,b+.5f);
