@@ -1,6 +1,7 @@
 #pragma once
 #include "EditorHistory.h"
 #include "ComponentBrowser.h"
+#include "EditorLayout.h"
 #include "Window.h"
 #include "WindowsUtils.h"
 #include <filesystem>
@@ -138,7 +139,10 @@ public:
             int choice=0;
             if(preferences>>choice){
                 accent=std::clamp(choice,0,3);
-                if(viewport)viewport->ReadPreferences(preferences);
+                if(viewport){
+                    viewport->ReadPreferences(preferences);
+                    editorLayout.Read(preferences);
+                }
             }
             seconds=std::clamp(interval,15,1800);slots=std::clamp(count,2,12);
             History().limit=std::clamp(capacity,4,256);enabled=automatic!=0;
@@ -174,6 +178,8 @@ public:
         if(viewport){
             values<<'\n';
             viewport->WritePreferences(values);
+            values<<'\n';
+            editorLayout.Write(values);
         }
         if(!Write(dir+"/preferences",values.str())){
             notice="Could not save preferences. Check the recovery folder.";
@@ -247,12 +253,22 @@ public:
         };
         const std::string example="viewport1 1 1 2 45 0.25 3";
         apply(example);
+        const auto initialLayout=editorLayout;
+        editorLayout.assets=2;
+        editorLayout.transform=false;
+        editorLayout.panels=37;
         Preferences();
         apply(original.str());
         std::ifstream saved(dir+"/preferences");
         int interval,count,capacity,automatic,choice;
         bool valid=bool(saved>>interval>>count>>capacity>>automatic>>choice);
         viewport->ReadPreferences(saved);
+        EditorLayout restored;
+        const bool layoutOK=restored.Read(saved) && restored.assets==2 && !restored.transform &&
+            restored.panels==37 && restored.viewTools;
+        editorLayout=initialLayout;
+        std::ofstream(layoutOK?"smoke-ui02.txt":"smoke-errors.txt",std::ios::app)
+            <<"Layout preferences round trip: "<<layoutOK<<std::endl;
         valid=valid && current()==example;
         apply("");
         apply("viewport1 0 0 1");

@@ -1,5 +1,5 @@
 #include "VanirPCH.h"
-#include "ControlHelp.h"
+#include "PanelTools.h"
 #include "HierarchyUI.h"
 #include "EditorHistory.h"
 #include "PhysicsFixture.h"
@@ -62,22 +62,35 @@ void HierarchyUI::Draw()
     GameObject* erase=nullptr;
     static int expand=0;
     static int kind=0;
-    ImGui::SetNextItemWidth(-ImGui::GetFontSize()*7.f);
-    if(ImGui::InputTextWithHint("##Filter","Search objects",filter.InputBuf,sizeof(filter.InputBuf)))filter.Build();
-    if(ImGui::IsItemHovered())ImGui::SetTooltip("Search by object name");
+    const bool filters=PanelTools::Fold("Show or hide hierarchy filters",editorLayout.hierarchy);
     ImGui::SameLine();
-    if(ImGui::SmallButton("Clear"))filter.Clear();
-    ImGui::SameLine();
+    if(filters){
+        ImGui::SetNextItemWidth((std::max)(45.f,ImGui::GetContentRegionAvail().x-ImGui::GetFontSize()*8.9f));
+        if(ImGui::InputTextWithHint("##Filter","Search objects",filter.InputBuf,sizeof(filter.InputBuf)))filter.Build();
+        if(ImGui::IsItemHovered())ImGui::SetTooltip("Search by object name");
+        ImGui::SameLine();
+        if(ImGui::SmallButton("Clear"))filter.Clear();
+        ImGui::SameLine();
+    }else{
+        ImGui::TextDisabled(filter.IsActive()?"Filtered":"Objects");
+        ImGui::SameLine();
+        if(filter.IsActive()){
+            if(ImGui::SmallButton("Clear"))filter.Clear();
+            ImGui::SameLine();
+        }
+    }
     if(ControlHelp::Small("+","Add an object to the hierarchy")) ImGui::OpenPopup("Create");
     ImGui::SameLine();
-    if(ImGui::SmallButton(kind?"T*":"T"))ImGui::OpenPopup("Component filter");
+    if(ImGui::SmallButton(kind?"Type *":"Type"))ImGui::OpenPopup("Component filter");
     ControlHelp::Describe("Filter objects by component type");
     if(ImGui::BeginPopup("Component filter")){
         const char* labels[]={"All objects","Mesh","Camera","Terrain generator","Empty","Light"};
         for(int i=0;i<6;i++)if(ImGui::Selectable(labels[i],i==kind))kind=i;
         int i=6;
         Components::Visit([&](const auto& schema){
+            ImGui::PushID(schema.key);
             if(ImGui::Selectable(schema.name,i==kind))kind=i;
+            ImGui::PopID();
             ++i;
         });
         ImGui::EndPopup();

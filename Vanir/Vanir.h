@@ -47,6 +47,8 @@ class Vanir final : public Application
         bool m_showProfiler=false;
         const char* m_profileNotice=nullptr;
         bool m_focusViewport = false;
+        bool m_layoutLoaded=false;
+        void SyncPanels(bool restore);
         bool m_EngineFullScreen;
 		TitlebarUI* m_pTitlebarUI;
 		MenubarUI* m_pMenubarUI;

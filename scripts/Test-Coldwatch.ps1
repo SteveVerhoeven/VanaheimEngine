@@ -13,6 +13,12 @@ foreach ($expected in 'Copy the selected branch disabled=1','Run a temporary cop
 foreach ($n in 2,3,10,11,12,13,14,15) {
     if ((Get-Item "$evidence/smoke-ui01-$n.bmp").Length -lt 1024) { throw "Missing control frame $n" }
 }
+foreach ($n in 10,11,16) {
+    if ((Get-Item "$evidence/smoke-ui02-$n.bmp").Length -lt 1024) { throw "Missing grouped editor frame $n" }
+}
+if (!(Select-String -Quiet -SimpleMatch -Path "$evidence/smoke-ui02.txt" -Pattern 'Layout preferences round trip: 1')) {
+    throw 'Editor layout did not persist'
+}
 foreach ($n in 17..23) {
     $feature = if ($n -le 20) { 'ui03' } else { 'ui04' }
     if ((Get-Item "$evidence/smoke-$feature-$n.bmp").Length -lt 1024) { throw "Missing $feature frame $n" }

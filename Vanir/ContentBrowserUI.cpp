@@ -1,5 +1,5 @@
 #include "VanirPCH.h"
-#include "ControlHelp.h"
+#include "PanelTools.h"
 #include "ContentBrowserUI.h"
 #include <Texture.h>
 #include "AssetShelf.h"
@@ -60,7 +60,7 @@ void ContentBrowserUI::Update()
         }catch(const fs::filesystem_error&){continue;}
     }
     m_UIChanged=true;
-    m_project=false;m_search.Clear();m_type=0;
+    editorLayout.assets=0;collection.clear();m_search.Clear();m_type=0;
     ActivateUI();
     const auto message=std::to_wstring(copied)+L" of "+std::to_wstring(files.size())+
         L" assets copied into "+m_CurrentDirectory.wstring()+L". Existing names and unsupported files are skipped.";
@@ -72,7 +72,7 @@ void ContentBrowserUI::FixedUpdate()
 {
 	// PERFORMANCE: Only hit the disk and rebuild the tree when a change is flagged.
 	// This removes the heavy I/O overhead from your main loop.
-	if (m_UIChanged)
+	if (m_UIChanged || cachedTab!=editorLayout.assets)
 	{
         if(m_treeDirty){
             if(indexed)catalog.Discover();
@@ -81,6 +81,7 @@ void ContentBrowserUI::FixedUpdate()
             m_treeDirty=false;
         }
         RefreshCache();
+        cachedTab=editorLayout.assets;
 		m_UIChanged = false;
 	}
 
@@ -93,7 +94,7 @@ void ContentBrowserUI::Navigate(const std::filesystem::path& path)
         if(backward.size()>=64)backward.erase(backward.begin());
         backward.push_back(m_CurrentDirectory);forward.clear();m_CurrentDirectory=path;
     }
-    m_project=false;m_search.Clear();m_type=0;favorites=false;collection.clear();m_UIChanged=true;
+    editorLayout.assets=0;m_search.Clear();m_type=0;collection.clear();m_UIChanged=true;
 }
 void ContentBrowserUI::InspectAsset(const std::filesystem::path& path)
 {
@@ -124,54 +125,67 @@ void ContentBrowserUI::ShowWindow()
 
 	ImGuiWindowFlags window_flags = ImGuiWindowFlags_None;
 	BeginWindowBase(window_flags);
-	auto travel=[&](const char* title,auto& from,auto& to){
-        ImGui::BeginDisabled(from.empty());
-        if(ControlHelp::Small(title,*title=='<'?"Go back one folder":"Go forward one folder",nullptr,"No folder history in this direction.") && !from.empty()){
-            to.push_back(m_CurrentDirectory);m_CurrentDirectory=from.back();from.pop_back();
-            m_search.Clear();m_project=false;m_type=0;favorites=false;collection.clear();m_UIChanged=true;
+    const float em=ImGui::GetFontSize();
+    const char* tabs[]={"Folder","Project","Favorites"};
+    for(int i=0;i<3;++i){
+        if(i)PanelTools::ContinueRow(5.f);
+        const bool active=editorLayout.assets==i;
+        ImGui::PushStyleColor(ImGuiCol_Button,ImGui::GetStyleColorVec4(active?ImGuiCol_TabActive:ImGuiCol_Tab));
+        if(ImGui::Button(tabs[i]) && !active){
+            editorLayout.assets=i;
+            collection.clear();
+            m_UIChanged=true;
         }
-        ImGui::EndDisabled();ImGui::SameLine();
-    };
-    travel("<",backward,forward);travel(">",forward,backward);
-    if (ControlHelp::Small("Refresh","Reload folders and thumbnails")) {m_previews.Clear();m_UIChanged=m_treeDirty=true;}
-    if(m_CurrentDirectory!=s_GameAssetPath) { ImGui::SameLine(); DrawBackButton(); }
-    ImGui::SameLine();
-    if(ControlHelp::Small("Assets","Open the root assets folder"))Navigate(s_GameAssetPath);
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth((std::max)(85.f,(std::min)(180.f,ImGui::GetWindowWidth()-462.f)));
-    if(ImGui::InputTextWithHint("##assets","Search assets",m_search.InputBuf,sizeof(m_search.InputBuf))){m_search.Build();m_UIChanged=true;}
-    if(ImGui::IsItemHovered())ImGui::SetTooltip("Search assets by name");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(104);
-    if(ImGui::Combo("##type",&m_type,"All assets\0Models\0Textures\0Scenes\0Folders\0"))m_UIChanged=true;
-    ImGui::SameLine();
-    if(ImGui::Checkbox("Project",&m_project))m_UIChanged=true;
-    if(ImGui::IsItemHovered())ImGui::SetTooltip("Search across all asset folders");
-    {
-        ImGui::SameLine();
-        if(ImGui::SmallButton((favorites || !collection.empty())?"Filter *":"Filter"))ImGui::OpenPopup("Asset filters");
-        if(ImGui::BeginPopup("Asset filters")){
-            if(ImGui::Selectable("Find missing assets...")){
-                missingAssets=catalog.Missing();showMissing=true;
-            }
-            if(ImGui::Checkbox("Favorites only",&favorites)){m_UIChanged=true;if(favorites)m_project=true;}
-            if(ImGui::Checkbox("Largest first",&bySize))m_UIChanged=true;
-            if(!collection.empty() && ImGui::Button("Clear collection")){collection.clear();m_UIChanged=true;}
-            ImGui::EndPopup();
+        ImGui::PopStyleColor();
+        if(active){
+            auto a=ImGui::GetItemRectMin(),b=ImGui::GetItemRectMax();
+            ImGui::GetWindowDrawList()->AddLine({a.x,b.y-1},{b.x,b.y-1},ImGui::GetColorU32(ImGuiCol_CheckMark),2);
         }
+        ControlHelp::Describe(i==0?"Browse the current folder":i==1?"Search all project assets":"Browse starred assets");
     }
-    if(ImGui::GetWindowWidth()>600.f*ImGui::GetFontSize()/15.f){
-        ImGui::SameLine();
-        if(ControlHelp::Small("Path","Navigate to a folder path")) ImGui::OpenPopup("Navigate");
+    PanelTools::ContinueRow(7.f);
+    ImGui::SetNextItemWidth((std::max)(7.f*em,(std::min)(12.f*em,ImGui::GetContentRegionAvail().x-23.f*em)));
+    if(ImGui::InputTextWithHint("##assets","Search assets",m_search.InputBuf,sizeof(m_search.InputBuf))){
+        m_search.Build();m_UIChanged=true;
+    }
+    PanelTools::ContinueRow(2.f);
+    if(PanelTools::Fold("Asset navigation and filters",editorLayout.assetTools)){
+        auto travel=[&](const char* title,auto& from,auto& to){
+            PanelTools::ContinueRow(1.5f);
+            ImGui::BeginDisabled(from.empty());
+            if(ControlHelp::Small(title,*title=='<'?"Back one folder":"Forward one folder",nullptr,"No folder history.") && !from.empty()){
+                to.push_back(m_CurrentDirectory);m_CurrentDirectory=from.back();from.pop_back();
+                Navigate(m_CurrentDirectory);
+            }
+            ImGui::EndDisabled();
+        };
+        travel("<",backward,forward);travel(">",forward,backward);
+        if(m_CurrentDirectory!=s_GameAssetPath){PanelTools::ContinueRow(2.f);DrawBackButton();}
+        PanelTools::ContinueRow(4.f);
+        if(ControlHelp::Small("Refresh","Reload folders and thumbnails")){m_previews.Clear();m_UIChanged=m_treeDirty=true;}
+        PanelTools::ContinueRow(3.f);
+        if(ControlHelp::Small("Path","Go to an asset folder"))ImGui::OpenPopup("Navigate");
         if(ImGui::BeginPopup("Navigate")){
             for(auto folder=m_CurrentDirectory;!folder.empty();folder=folder.parent_path()){
-                if(ImGui::Selectable(folder.generic_string().c_str())){
-                    Navigate(folder);
-                }
+                if(ImGui::Selectable(folder.generic_string().c_str()))Navigate(folder);
                 if(folder==s_GameAssetPath || folder==folder.parent_path())break;
             }
             ImGui::EndPopup();
         }
+        PanelTools::ContinueRow(7.f);
+        ImGui::SetNextItemWidth(7.f*em);
+        if(ImGui::Combo("##type",&m_type,"All assets\0Models\0Textures\0Scenes\0Folders\0"))m_UIChanged=true;
+    }
+    PanelTools::ContinueRow(4.f);
+    if(ImGui::SmallButton((m_type || bySize || !collection.empty())?"Filter *":"Filter"))ImGui::OpenPopup("Asset filters");
+    if(ImGui::BeginPopup("Asset filters")){
+        if(ImGui::Selectable("Find missing assets...")){
+            missingAssets=catalog.Missing();showMissing=true;
+        }
+        if(ImGui::Checkbox("Largest first",&bySize))m_UIChanged=true;
+        if(!collection.empty())ImGui::Text("Collection  %s",collection.c_str());
+        if(ImGui::Button("Reset filters")){collection.clear();m_type=0;bySize=false;m_search.Clear();m_UIChanged=true;}
+        ImGui::EndPopup();
     }
     if(showMissing){ImGui::OpenPopup("Missing assets");showMissing=false;}
     if(ImGui::BeginPopupModal("Missing assets",nullptr,ImGuiWindowFlags_AlwaysAutoResize)){
@@ -213,7 +227,7 @@ void ContentBrowserUI::ShowWindow()
         ImGui::SameLine();
         if(ImGui::Button("Show collection")){
             catalog.Tag(details,catalog.Star(details),tag);
-            collection=tag;favorites=false;m_project=m_UIChanged=true;m_type=0;m_search.Clear();
+            collection=tag;editorLayout.assets=1;m_UIChanged=true;m_type=0;m_search.Clear();
             details.clear();ImGui::CloseCurrentPopup();
         }
         ImGui::Separator();ImGui::TextDisabled("REFERENCES   /   SAVED FILES AND OPEN SCENE");
@@ -348,7 +362,7 @@ void ContentBrowserUI::RefreshCache()
 		CachedFile file;
 		file.Path = entry.path();
         if(entry.is_symlink())return;
-        if(favorites && !catalog.Star(file.Path))return;
+        if(editorLayout.assets==2 && !catalog.Star(file.Path))return;
         if(!collection.empty() && collection!=catalog.Collection(file.Path))return;
         if(entry.is_regular_file()){file.bytes=entry.file_size();if(indexed)file.id=catalog.Track(file.Path);}
         file.displayPath=file.Path.generic_string();
@@ -369,7 +383,7 @@ void ContentBrowserUI::RefreshCache()
 		m_DirectoryCache.push_back(std::move(file));
     };
     try{
-        if(m_project){
+        if(editorLayout.assets!=0){
             for(const auto& item:std::filesystem::recursive_directory_iterator(s_GameAssetPath,std::filesystem::directory_options::skip_permission_denied))add(item);
         }else for(const auto& item:std::filesystem::directory_iterator(m_CurrentDirectory))add(item);
     }catch(const std::filesystem::filesystem_error&){m_CurrentDirectory=s_GameAssetPath;}
@@ -480,7 +494,6 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
 				if (file.IsDirectory)
 				{
 					Navigate(file.Path);
-                    m_search.Clear();m_project=false;m_type=0;
 					m_UIChanged = true;
                 }else if(file.Icon==m_pMeshIcon)Shelf::Drop(file.Path);
             }
@@ -522,7 +535,6 @@ void ContentBrowserUI::RecursivelyDisplayDirectoryNode(DirectoryNode& parentNode
 	if (ImGui::IsItemClicked())
 	{
 		Navigate(parentNode.FullPath);
-        m_project=false;
 		m_UIChanged = true;
 
 		if (opened) parentNode.AddFlags(State_Flags::IS_OPEN);

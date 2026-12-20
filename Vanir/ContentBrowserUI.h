@@ -115,11 +115,11 @@ private:
     Preview::Cache m_previews;
     ImGuiTextFilter m_search;
     int m_type=0;
-    bool m_project=false;
+    int cachedTab=-1;
     AssetCatalog catalog;
     std::vector<std::string> missingAssets;
     bool showMissing=false;
-    bool indexed=false,favorites=false,bySize=false;
+    bool indexed=false,bySize=false;
     std::string collection;
     std::vector<std::filesystem::path> backward,forward;
     std::filesystem::path details;

@@ -11,6 +11,12 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 baseline frames and 8 editor interaction frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
 
+## VE-UI-02 | Grouped editor
+
+Use the arrows to fold hierarchy search, viewport transforms, camera controls and asset navigation. Inspector keeps Add component above the Transform and Physics and gameplay sections. Try Folder, Project and Favorites with an asset search. Path opens parent folders. Filter resets hidden filters. Toggle panels under Window, close normally and reopen. Check panel visibility, folded groups, asset tab, dock layout and previous viewport preferences. Reset layout or Ctrl+Shift+L restores the default groups and panels.
+
+Inspect smoke-ui02 frames 10, 11 and 16 for normal and compact groups. Check smoke-ui02.txt for a successful disk round trip. Run the independent preference tests with `g++ -std=c++17 tests/EditorLayoutTests.cpp -o layout-test && ./layout-test`.
+
 ## VE-UI-03 and VE-UI-04 | Component browser and native discovery
 
 Select an unlocked object. In Inspector choose Add component. Search by category, name or stable key. Space-separated words narrow the results. Enter adds the first eligible match. Hover over a row to check how many selected objects qualify. Test a mixed selection, undo, redo, save and reopen. Character Behaviour moves along the parent Z axis only during Play.

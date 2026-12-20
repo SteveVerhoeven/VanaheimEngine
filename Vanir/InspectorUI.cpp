@@ -2,7 +2,7 @@
 #include "InspectorUI.h"
 #include "EditorHistory.h"
 #include "ComponentBrowser.h"
-#include "ControlHelp.h"
+#include "PanelTools.h"
 #include <Material_Basic.h>
 #include <algorithm>
 
@@ -192,9 +192,9 @@ void InspectorUI::DrawComponents()
         if(ImGui::InputText("##Name",buffer,sizeof(buffer))) name->SetName(std::string(buffer));
     }
     AddComponent();
-    if(auto* pComponent=m_pGameObject->GetComponent<TransformComponent>()){
+    if(auto* pComponent=m_pGameObject->GetComponent<TransformComponent>();
+       pComponent && PanelTools::Section("Transform",editorLayout.transform)){
         bool hasChanged=false;
-        ImGui::TextDisabled("TRANSFORM"); ImGui::SameLine();
         if(ImGui::SmallButton("Undo")){Restore(false);return;}
         ImGui::SameLine();
         if(ImGui::SmallButton("Redo")){Restore(true);return;}
@@ -315,58 +315,62 @@ void InspectorUI::DrawComponents()
     auto* playerPart=Components::controller.Find(*m_pGameObject);
     auto* physicsPart=Components::physicsBody.Find(*m_pGameObject);
     auto* meshPart=m_pGameObject->GetComponent<ModelComponent>();
-    if(!(playerPart && playerPart->enabled)){
-        if(physicsPart){
-            const auto& s=physicsPart->settings;
-            if(!s.enabled)ImGui::TextWrapped("Physics is disabled. This object cannot stop falling bodies.");
-            else if(s.trigger)ImGui::TextWrapped("Trigger only. Objects can pass through this shape.");
-            else if(s.mask==0)ImGui::TextWrapped("An empty collision mask prevents all contacts.");
-            else ImGui::TextDisabled("%s collider  /  %s",s.movable?"Dynamic":"Static",
-                s.shape==Physics::Shape::Box?"Box":s.shape==Physics::Shape::Sphere?"Sphere":"Capsule");
+    if((playerPart || physicsPart || meshPart || Components::interaction.Find(*m_pGameObject) ||
+        Components::health.Find(*m_pGameObject) || Components::zone.Find(*m_pGameObject)) &&
+        PanelTools::Section("Physics and gameplay",editorLayout.advice)){
+        if(!(playerPart && playerPart->enabled)){
+            if(physicsPart){
+                const auto& s=physicsPart->settings;
+                if(!s.enabled)ImGui::TextWrapped("Physics is disabled. This object cannot stop falling bodies.");
+                else if(s.trigger)ImGui::TextWrapped("Trigger only. Objects can pass through this shape.");
+                else if(s.mask==0)ImGui::TextWrapped("An empty collision mask prevents all contacts.");
+                else ImGui::TextDisabled("%s collider  /  %s",s.movable?"Dynamic":"Static",
+                    s.shape==Physics::Shape::Box?"Box":s.shape==Physics::Shape::Sphere?"Sphere":"Capsule");
+            }
+            if(auto* modelMesh=meshPart?meshPart->GetMesh():nullptr){
+                if(!physicsPart)ImGui::TextWrapped("No collider. This mesh is visual only in Play.");
+                const auto& bounds=modelMesh->Bounds();
+                auto fit=[&](const char* label,bool floorPreset){
+                    Physics::Settings next=physicsPart?physicsPart->settings:Physics::Settings{};
+                    const auto& c=bounds.Center;
+                    const auto& e=bounds.Extents;
+                    const bool valid=Physics::FitBox(next,{c.x,c.y,c.z},{e.x,e.y,e.z},floorPreset);
+                    ImGui::BeginDisabled(!valid);
+                    if(ImGui::SmallButton(label)){
+                        History().Commit();
+                        if(!physicsPart && Components::physicsBody.Add(*m_pGameObject))
+                            physicsPart=Components::physicsBody.Find(*m_pGameObject);
+                        if(physicsPart)physicsPart->settings=next;
+                        History().Label(label);
+                        History().Commit();
+                    }
+                    if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",floorPreset?
+                        "Replace this object's physics with a static solid box. Restores default filters and material. Undo with Ctrl+Z.":
+                        "Fit one local box to this mesh. Keeps existing body type and filters. Gaps will be solid.");
+                    ImGui::EndDisabled();
+                };
+                fit("Fit box to mesh",false);
+                fit("Make solid floor",true);
+            }
         }
-        if(auto* modelMesh=meshPart?meshPart->GetMesh():nullptr){
-            if(!physicsPart)ImGui::TextWrapped("No collider. This mesh is visual only in Play.");
-            const auto& bounds=modelMesh->Bounds();
-            auto fit=[&](const char* label,bool floorPreset){
-                Physics::Settings next=physicsPart?physicsPart->settings:Physics::Settings{};
-                const auto& c=bounds.Center;
-                const auto& e=bounds.Extents;
-                const bool valid=Physics::FitBox(next,{c.x,c.y,c.z},{e.x,e.y,e.z},floorPreset);
-                ImGui::BeginDisabled(!valid);
-                if(ImGui::SmallButton(label)){
-                    History().Commit();
-                    if(!physicsPart && Components::physicsBody.Add(*m_pGameObject))
-                        physicsPart=Components::physicsBody.Find(*m_pGameObject);
-                    if(physicsPart)physicsPart->settings=next;
-                    History().Label(label);
-                    History().Commit();
-                }
-                if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",floorPreset?
-                    "Replace this object's physics with a static solid box. Restores default filters and material. Undo with Ctrl+Z.":
-                    "Fit one local box to this mesh. Keeps existing body type and filters. Gaps will be solid.");
-                ImGui::EndDisabled();
-            };
-            fit("Fit box to mesh",false);
-            fit("Make solid floor",true);
+        if(auto* action=Components::interaction.Find(*m_pGameObject);action && action->settings.enabled){
+            if(!physicsPart || !physicsPart->settings.enabled)ImGui::TextWrapped("Interaction needs an enabled Physics body.");
+            else if(physicsPart->settings.trigger!=Gameplay::UsesTrigger(action->settings.action))
+                ImGui::TextWrapped("Enable Trigger for pressure plates and finish zones only.");
+            if(action->settings.action==Gameplay::Action::Finish)
+                ImGui::TextWrapped("Give the finish and its pickups the same positive channel. Collect all of them and open any doors on this channel to finish.");
+            ImGui::TextWrapped("Use F in Play with a player. Door channel 0 allows direct use. Link controls to doors with matching positive channels.");
         }
-    }
-    if(auto* action=Components::interaction.Find(*m_pGameObject);action && action->settings.enabled){
-        if(!physicsPart || !physicsPart->settings.enabled)ImGui::TextWrapped("Interaction needs an enabled Physics body.");
-        else if(physicsPart->settings.trigger!=Gameplay::UsesTrigger(action->settings.action))
-            ImGui::TextWrapped("Enable Trigger for pressure plates and finish zones only.");
-        if(action->settings.action==Gameplay::Action::Finish)
-            ImGui::TextWrapped("Give the finish and its pickups the same positive channel. Collect all of them and open any doors on this channel to finish.");
-        ImGui::TextWrapped("Use F in Play with a player. Door channel 0 allows direct use. Link controls to doors with matching positive channels.");
-    }
-    if(auto* hp=Components::health.Find(*m_pGameObject);hp && hp->enabled){
-        auto* motor=Components::controller.Find(*m_pGameObject);
-        if(!motor || !motor->enabled)ImGui::TextWrapped("Enable a Player controller here to use Player health.");
-    }
-    if(auto* area=Components::zone.Find(*m_pGameObject);area && area->settings.enabled){
-        if(!physicsPart || !physicsPart->settings.enabled || !physicsPart->settings.trigger ||
-           physicsPart->settings.movable || !(physicsPart->settings.mask&1))
-            ImGui::TextWrapped("Effect zones need a static Physics body with Trigger enabled and player mask bit 1.");
-        ImGui::TextWrapped("Add Player health on the player. Repeat 0 applies once per entry. Checkpoints require ground contact.");
+        if(auto* hp=Components::health.Find(*m_pGameObject);hp && hp->enabled){
+            auto* motor=Components::controller.Find(*m_pGameObject);
+            if(!motor || !motor->enabled)ImGui::TextWrapped("Enable a Player controller here to use Player health.");
+        }
+        if(auto* area=Components::zone.Find(*m_pGameObject);area && area->settings.enabled){
+            if(!physicsPart || !physicsPart->settings.enabled || !physicsPart->settings.trigger ||
+               physicsPart->settings.movable || !(physicsPart->settings.mask&1))
+                ImGui::TextWrapped("Effect zones need a static Physics body with Trigger enabled and player mask bit 1.");
+            ImGui::TextWrapped("Add Player health on the player. Repeat 0 applies once per entry. Checkpoints require ground contact.");
+        }
     }
     static ImGuiTextFilter filter;
     filter.Draw("Properties",-ImGui::GetFontSize()*5.6f);

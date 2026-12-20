@@ -1,5 +1,5 @@
 #include "VanirPCH.h"
-#include "ControlHelp.h"
+#include "PanelTools.h"
 #include "ViewportUI.h"
 #include "EditorHistory.h"
 #include "ColliderPreview.h"
@@ -93,85 +93,92 @@ void ViewportUI::ShowWindow()
         EndWindowBase(); ImGui::PopStyleVar();return;
     }
     ImGui::SetCursorPosX(ImGui::GetCursorPosX()+5.f);
-    const char* modes[]={"W  Move","E  Rotate","R  Scale"};
-    for(int i=0;i<3;i++){
-        if(i) ImGui::SameLine();
-        if(i==m_mode) ImGui::PushStyleColor(ImGuiCol_Button,ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
-        const bool pressed=ImGui::Button(modes[i]);
-        ControlHelp::Describe(i==0?"Move the selection":i==1?"Rotate the selection":"Scale the selection",i==0?"W":i==1?"E":"R");
-        if(i==m_mode) ImGui::PopStyleColor();
-        if(pressed){m_mode=i;m_axis=-1;}
-    }
-    ImGui::SameLine();
-    ImGui::Checkbox("Snap",&m_snap);
-    if(ImGui::IsItemHovered()) ImGui::SetTooltip("Ctrl temporarily snaps. Shift slows movement");
-    ImGui::SameLine();
-    if(ImGui::Button("Options")) ImGui::OpenPopup("Gizmo");
-    ControlHelp::Describe("Adjust snapping and transform axes");
-    if(ImGui::BeginPopup("Gizmo")){
-        ImGui::Checkbox("Local move axes   X",&m_local);
-        ImGui::Checkbox("Handle at origin",&m_origin);
-        ImGui::SliderFloat("Handle size",&m_size,.6f,2.f);
-        ImGui::SliderFloat("Move step",&m_moveStep,.01f,5.f);
-        ImGui::SliderFloat("Degrees",&m_angleStep,1.f,90.f);
-        ImGui::SliderFloat("Scale step",&m_scaleStep,.01f,1.f);
-        if(ImGui::Button("Reset snapping and axes")){
-            m_snap=false;m_local=false;
-            m_moveStep=.5f;m_angleStep=15.f;m_scaleStep=.1f;
-        }
-        ImGui::TextDisabled("Saved on normal editor exit");
-        ImGui::EndPopup();
-    }
-    ImGui::SameLine();
-    m_frame=ImGui::Button("F  Frame");
-    ControlHelp::Describe("Focus the camera on the selection","F");
     auto* graphics=Locator::GetGraphicsService();
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(108);
-    ImGui::Combo("##view",&graphics->editorView,"Lit\0Unlit\0Normals\0Roughness\0Metallic\0Depth\0Wireframe\0Sun visibility\0Shadow cascades\0");
-    ImGui::SameLine();
-    auto* activeInspector=Locator::GetEditorService()->GetUI<InspectorUI>();
-    if(ImGui::Button(activeInspector->History().Isolated()?"Solo":"View")) ImGui::OpenPopup("Camera tools");
-    if(ImGui::BeginPopup("Camera tools")){
-        if(ImGui::MenuItem(activeInspector->History().Isolated()?"Exit isolation":"Isolate selection","I"))
-            activeInspector->History().ToggleIsolation(activeInspector->Selection());
-        ImGui::Checkbox("Game view  G",&graphics->gameView);
-        ImGui::Checkbox("Ground grid",&m_grid);
-        ImGui::SliderFloat("Fly speed",&MoveCameraCommand::speedFactor,.1f,8.f,"%.1fx");
-        ImGui::TextDisabled("RMB + WASD   Fly   /   Wheel   Dolly");
-        ImGui::TextDisabled("Alt + drag   Orbit selection   /   MMB   Pan");
-        auto* eye=Locator::GetSceneManagerService()->GetActiveGameScene()->GetSceneCamera()->GetComponent<TransformComponent>();
-        auto* lens=Locator::GetSceneCameraService();
-        bool ortho=lens->OrthoHeight()>0;
-        if(ImGui::Checkbox("Orthographic",&ortho))lens->SetOrthoHeight(ortho?16.f:0.f);
-        const char* views[]={"Front","Side","Top"};
+    m_frame=false;
+    if(PanelTools::Fold("Transform tools",editorLayout.viewTools)){
+        const char* modes[]={"W  Move","E  Rotate","R  Scale"};
         for(int i=0;i<3;i++){
-            if(i)ImGui::SameLine();
-            if(ImGui::SmallButton(views[i])){
-                auto* target=Locator::GetEditorService()->GetUI<InspectorUI>()->GetHighlightedCameraGameobject();
-                DirectX::XMFLOAT3 center{};
-                if(target){
-                    auto* t=target->GetComponent<TransformComponent>();
-                    center=t->GetWorldPosition();
-                    if(auto* model=target->GetComponent<ModelComponent>())if(auto* mesh=model->GetMesh())
-                        DirectX::XMStoreFloat3(&center,DirectX::XMVector3TransformCoord(DirectX::XMLoadFloat3(&mesh->Bounds().Center),t->WorldNow()));
-                }
-                eye->Rotate(i==2?90.f:0.f,i==1?90.f:0.f,0.f);
-                eye->Translate(center.x-(i==1?30.f:0.f),center.y+(i==2?30.f:0.f),center.z-(i==0?30.f:0.f));
-                lens->SetOrthoHeight(16.f);
+            PanelTools::ContinueRow(4.7f);
+            if(i==m_mode) ImGui::PushStyleColor(ImGuiCol_Button,ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
+            const bool pressed=ImGui::Button(modes[i]);
+            ControlHelp::Describe(i==0?"Move the selection":i==1?"Rotate the selection":"Scale the selection",i==0?"W":i==1?"E":"R");
+            if(i==m_mode) ImGui::PopStyleColor();
+            if(pressed){m_mode=i;m_axis=-1;}
+        }
+        PanelTools::ContinueRow(4.f);
+        ImGui::Checkbox("Snap",&m_snap);
+        if(ImGui::IsItemHovered()) ImGui::SetTooltip("Ctrl temporarily snaps. Shift slows movement");
+        PanelTools::ContinueRow(4.f);
+        if(ImGui::Button("Options")) ImGui::OpenPopup("Gizmo");
+        ControlHelp::Describe("Adjust snapping and transform axes");
+        if(ImGui::BeginPopup("Gizmo")){
+            ImGui::Checkbox("Local move axes   X",&m_local);
+            ImGui::Checkbox("Handle at origin",&m_origin);
+            ImGui::SliderFloat("Handle size",&m_size,.6f,2.f);
+            ImGui::SliderFloat("Move step",&m_moveStep,.01f,5.f);
+            ImGui::SliderFloat("Degrees",&m_angleStep,1.f,90.f);
+            ImGui::SliderFloat("Scale step",&m_scaleStep,.01f,1.f);
+            if(ImGui::Button("Reset snapping and axes")){
+                m_snap=false;m_local=false;
+                m_moveStep=.5f;m_angleStep=15.f;m_scaleStep=.1f;
             }
+            ImGui::TextDisabled("Saved on normal editor exit");
+            ImGui::EndPopup();
         }
-        for(int i=0;i<4;i++){
-            auto& slot=m_slots[i];
-            ImGui::PushID(i);
-            ImGui::Text("Bookmark %d",i+1);ImGui::SameLine();
-            if(ImGui::SmallButton("Store"))slot={eye->GetPosition(),eye->GetLocalRotationRadians(),true,lens->OrthoHeight()};
-            ImGui::SameLine();ImGui::BeginDisabled(!slot.saved);
-            if(ImGui::SmallButton("Recall")){eye->Translate(slot.position);eye->SetLocalRotation(slot.angles);lens->SetOrthoHeight(slot.ortho);}
-            ImGui::EndDisabled();ImGui::PopID();
+    }else{ImGui::SameLine();ImGui::TextDisabled("Transform");}
+    PanelTools::ContinueRow(2.f);
+    if(PanelTools::Fold("Camera and shading",editorLayout.cameraTools)){
+        PanelTools::ContinueRow(4.5f);
+        m_frame=ImGui::Button("F  Frame");
+        ControlHelp::Describe("Focus the camera on the selection","F");
+        PanelTools::ContinueRow(7.2f);
+        ImGui::SetNextItemWidth(7.2f*ImGui::GetFontSize());
+        ImGui::Combo("##view",&graphics->editorView,"Lit\0Unlit\0Normals\0Roughness\0Metallic\0Depth\0Wireframe\0Sun visibility\0Shadow cascades\0");
+        PanelTools::ContinueRow(3.f);
+        auto* activeInspector=Locator::GetEditorService()->GetUI<InspectorUI>();
+        if(ImGui::Button(activeInspector->History().Isolated()?"Solo":"View")) ImGui::OpenPopup("Camera tools");
+        if(ImGui::BeginPopup("Camera tools")){
+            if(ImGui::MenuItem(activeInspector->History().Isolated()?"Exit isolation":"Isolate selection","I"))
+                activeInspector->History().ToggleIsolation(activeInspector->Selection());
+            ImGui::Checkbox("Game view  G",&graphics->gameView);
+            ImGui::Checkbox("Ground grid",&m_grid);
+            ImGui::SliderFloat("Fly speed",&MoveCameraCommand::speedFactor,.1f,8.f,"%.1fx");
+            ImGui::TextDisabled("RMB + WASD   Fly   /   Wheel   Dolly");
+            ImGui::TextDisabled("Alt + drag   Orbit selection   /   MMB   Pan");
+            auto* eye=Locator::GetSceneManagerService()->GetActiveGameScene()->GetSceneCamera()->GetComponent<TransformComponent>();
+            auto* lens=Locator::GetSceneCameraService();
+            bool ortho=lens->OrthoHeight()>0;
+            if(ImGui::Checkbox("Orthographic",&ortho))lens->SetOrthoHeight(ortho?16.f:0.f);
+            const char* views[]={"Front","Side","Top"};
+            for(int i=0;i<3;i++){
+                if(i)ImGui::SameLine();
+                if(ImGui::SmallButton(views[i])){
+                    auto* target=Locator::GetEditorService()->GetUI<InspectorUI>()->GetHighlightedCameraGameobject();
+                    DirectX::XMFLOAT3 center{};
+                    if(target){
+                        auto* t=target->GetComponent<TransformComponent>();
+                        center=t->GetWorldPosition();
+                        if(auto* model=target->GetComponent<ModelComponent>())if(auto* mesh=model->GetMesh())
+                            DirectX::XMStoreFloat3(&center,DirectX::XMVector3TransformCoord(DirectX::XMLoadFloat3(&mesh->Bounds().Center),t->WorldNow()));
+                    }
+                    eye->Rotate(i==2?90.f:0.f,i==1?90.f:0.f,0.f);
+                    eye->Translate(center.x-(i==1?30.f:0.f),center.y+(i==2?30.f:0.f),center.z-(i==0?30.f:0.f));
+                    lens->SetOrthoHeight(16.f);
+                }
+            }
+            for(int i=0;i<4;i++){
+                auto& slot=m_slots[i];
+                ImGui::PushID(i);
+                ImGui::Text("Bookmark %d",i+1);ImGui::SameLine();
+                if(ImGui::SmallButton("Store"))slot={eye->GetPosition(),eye->GetLocalRotationRadians(),true,lens->OrthoHeight()};
+                ImGui::SameLine();ImGui::BeginDisabled(!slot.saved);
+                if(ImGui::SmallButton("Recall")){eye->Translate(slot.position);eye->SetLocalRotation(slot.angles);lens->SetOrthoHeight(slot.ortho);}
+                ImGui::EndDisabled();ImGui::PopID();
+            }
+            ImGui::EndPopup();
         }
-        ImGui::EndPopup();
-    }
+
+    }else{ImGui::SameLine();ImGui::TextDisabled("Camera");}
 
     // Docked and floating viewports use the same letterboxed display.
     const auto available=ImGui::GetContentRegionAvail();

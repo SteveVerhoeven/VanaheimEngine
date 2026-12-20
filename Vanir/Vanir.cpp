@@ -185,6 +185,19 @@ void Vanir::FixedUpdate()
         m_pUIs[i]->FixedUpdate();
 }
 
+void Vanir::SyncPanels(bool restore)
+{
+    UI* panels[]={GetUI<ViewportUI>(),GetUI<HierarchyUI>(),GetUI<InspectorUI>(),
+        GetUI<ContentBrowserUI>(),GetUI<CameraViewportUI>(),GetUI<ConsoleUI>()};
+    unsigned bit=1;
+    if(!restore)editorLayout.panels=0;
+    for(auto* panel:panels){
+        if(restore)*panel->CanRenderUI()=(editorLayout.panels&bit)!=0;
+        else if(*panel->CanRenderUI())editorLayout.panels|=bit;
+        bit<<=1;
+    }
+}
+
 void Vanir::Prerender()
 {
     ImGui_ImplDX11_NewFrame();
@@ -198,6 +211,16 @@ void Vanir::Prerender()
     auto activeScene=[](){return Locator::GetSceneManagerService()->GetActiveGameScene();};
     history.Bind(activeScene());
     EditorSession::Get().Start(inspector);
+    if(!m_layoutLoaded && EditorSession::Get().Ready()){
+        SyncPanels(true);
+        m_layoutLoaded=true;
+    }
+    if(ControlHelp::Smoke()){
+        const int n=ImGui::GetFrameCount();
+        if(n==11)editorLayout.viewTools=false;
+        if(n==12)editorLayout.viewTools=true;
+        if(n==16)editorLayout.transform=editorLayout.advice=false;
+    }
     if(!m_pWindow->confirmClose)m_pWindow->confirmClose=[this](){
         return CloseDocument([](){return EditorSession::Get().Confirm(true);});
     };
@@ -778,6 +801,7 @@ void Vanir::Postrender()
         auto& history=GetUI<InspectorUI>()->History();
         history.Bind(Locator::GetSceneManagerService()->GetActiveGameScene());
         history.Observe();
+        SyncPanels(false);
         EditorSession::Get().Tick();
         CloseDockSpace();
     }
@@ -794,6 +818,11 @@ void Vanir::Postrender()
         const auto file="smoke-ui01-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"UI capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && (frame==10 || frame==11 || frame==16)){
+        const auto file="smoke-ui02-"+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"Layout capture failed "<<frame<<std::endl;
     }
     if(ControlHelp::Smoke() && frame>=17 && frame<=23){
         const auto file=std::string(frame<=20?"smoke-ui03-":"smoke-ui04-")+std::to_string(frame)+".bmp";
@@ -917,7 +946,11 @@ void Vanir::InitDockSpace(const bool drawCustomTitleBar)
     {
         ImGuiID dockspace_id = ImGui::GetID("MyDockSpace");
         if(resetLayout || (ImGui::GetIO().KeyCtrl && ImGui::GetIO().KeyShift && ImGui::IsKeyPressed(ImGuiKey_L,false)))
+        {
+            editorLayout={};
+            SyncPanels(true);
             ImGui::DockBuilderRemoveNode(dockspace_id);
+        }
         if (!ImGui::DockBuilderGetNode(dockspace_id))
         {
             const auto room = ImGui::GetContentRegionAvail();
