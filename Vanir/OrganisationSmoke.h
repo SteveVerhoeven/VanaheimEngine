@@ -13,7 +13,7 @@ struct ReloadScope {
     ~ReloadScope(){Locator::ProvideResourceService(original);}
 };
 inline void Run(int n,Scene& scene,InspectorUI& panel) try {
-    if(n<76 || n>87)return;
+    if(n<76 || n>91)return;
     auto& h=panel.History();
     auto find=[&](const char* name){return scene.GetObjectByName(name);};
     static GameObject::Id bookmark=0,baseline=0;
@@ -78,7 +78,7 @@ inline void Run(int n,Scene& scene,InspectorUI& panel) try {
         panel.SetHighlightedGameObject(saved);
         std::ofstream("smoke-qol15.txt")<<"VE-QOL-15 rename, reload, duplicate, delete and undo passed\n";
     }
-    if(n>=84){
+    if(n>=84 && n<88){
         auto* a=find("Survey box");
         auto* b=find("Survey sphere");
         auto* c=find("Survey anchor");
@@ -110,6 +110,40 @@ inline void Run(int n,Scene& scene,InspectorUI& panel) try {
                 !saved->Parent() && saved->GetComponent<TransformComponent>()->GetPosition().x==1.f &&
                 saved->GetComponent<RenderComponent>()->GetCanRenderComponent(),"folder snapshot");
             std::ofstream("smoke-qol16.txt")<<"VE-QOL-16 nested folder, undo, redo, world pose and reload passed\n";
+        }
+    }
+    if(n>=88){
+        auto* a=find("Survey box");
+        auto* b=find("Survey sphere");
+        Check((a || n==91) && b,"lock targets");
+        if(n==88){
+            panel.SetHighlightedGameObject(a);
+            Check(h.SetLock(a,true,false),"lock object");
+        }
+        if(n==89){
+            panel.MoveGroup({22,0,0});
+            panel.SetMeshRendering(false);
+            Check(a->locked && a->GetComponent<TransformComponent>()->GetPosition().x==1.f &&
+                a->GetComponent<RenderComponent>()->GetCanRenderComponent() &&
+                !h.Attach({a},b) && !h.Erase({a,b}) && find("Survey sphere")==b,"locked mutation");
+            SceneSerializer io;
+            const auto snapshot=io.Snapshot(scene);
+            ReloadScope resources;
+            Scene restored;
+            Check(io.RestoreSnapshot(snapshot,restored),"lock reload");
+            auto* saved=restored.GetObjectByName("Survey box");
+            Check(saved && saved->locked,"persistent lock");
+        }
+        if(n==90){
+            h.show=false;
+            Check(h.SetLock(a,false,false) && h.Erase({a}) && !find("Survey box"),"unlock and delete");
+        }
+        if(n==91){
+            h.Restore(false);
+            a=find("Survey box");
+            Check(a && !a->locked,"undo unlocked deletion");
+            panel.SetHighlightedGameObject(a);
+            std::ofstream("smoke-qol17.txt")<<"VE-QOL-17 lock, blocked edits and deletion, reload, unlock and undo passed\n";
         }
     }
 }catch(const std::exception& e){

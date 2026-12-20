@@ -188,6 +188,15 @@ public:
         steps.clear();parked.clear();cursor=0;pending=false;nextScan=0;
         hint.clear();message.clear();Commit();MarkSaved();
     }
+    bool SetLock(GameObject* root,bool state,bool branch){
+        if(!LiveSelection({root}))return false;
+        Group(state?"Lock editing":"Unlock editing",[&]{
+            root->locked=state;
+            if(branch)for(auto* obj:scene->GetObjects())
+                for(auto* p=obj->Parent();p;p=p->Parent())if(p==root){obj->locked=state;break;}
+        });
+        return true;
+    }
     bool SetFolder(const std::vector<GameObject*>& selection,const std::string& path){
         if(!LiveSelection(selection))return false;
         if(!path.empty() && (path.front()=='/' || path.back()=='/' ||

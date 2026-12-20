@@ -165,6 +165,10 @@ void InspectorUI::Draw()
     }
     if(ImGui::IsItemHovered())ImGui::SetTooltip("Keep this object in the Inspector while selecting other objects");
     ImGui::SameLine();
+    if(m_pGameObject->locked){
+        if(ImGui::SmallButton("Unlock"))History().SetLock(m_pGameObject,false,false);
+        ImGui::TextDisabled("Editing locked");
+    }
     ImGui::BeginDisabled(m_pGameObject->locked);
     DrawComponents();
     ImGui::EndDisabled();

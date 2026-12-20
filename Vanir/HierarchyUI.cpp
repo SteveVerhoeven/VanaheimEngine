@@ -216,6 +216,7 @@ void HierarchyUI::Draw()
         }else {ImGui::Dummy({ImGui::GetFontSize(),1});ImGui::SameLine();}
         const auto a=ImGui::GetCursorScreenPos();
         const auto width=(std::max)(26.f,ImGui::GetContentRegionAvail().x-52.f*ImGui::GetFontSize()/15.f);
+        if(obj->locked && edit==obj->ObjectId())edit=0;
         if(edit==obj->ObjectId()){
             if(focus){ImGui::SetKeyboardFocusHere();focus=false;}
             ImGui::SetNextItemWidth(width);
@@ -250,8 +251,7 @@ void HierarchyUI::Draw()
                 if(ImGui::MenuItem(obj->favourite?"Remove favourite":"Add favourite"))
                     m_pInspectorUI->History().ToggleFavourite(obj->ObjectId());
                 if(ImGui::MenuItem(obj->locked?"Unlock branch":"Lock branch")){
-                    const bool state=!obj->locked;
-                    for(auto* item:objects)for(auto* p=item;p;p=p->Parent())if(p==obj){item->locked=state;break;}
+                    m_pInspectorUI->History().SetLock(obj,!obj->locked,true);
                 }
                 if(ImGui::MenuItem("Duplicate branch",Shortcuts::Key(Shortcuts::Duplicate)))duplicate=obj;
                 if(!obj->Parent() && !obj->locked && ImGui::BeginMenu("Folder")){
@@ -277,10 +277,13 @@ void HierarchyUI::Draw()
             }
         }
         ImGui::SameLine();
-        auto toggle=[](const char* id,bool& flag,bool lock){
+        auto toggle=[&](const char* id,bool& flag,bool lock){
             auto pos=ImGui::GetCursorScreenPos();
             const float s=ImGui::GetFontSize()/15.f;
-            if(ImGui::InvisibleButton(id,{19*s,18*s}))flag=!flag;
+            if(ImGui::InvisibleButton(id,{19*s,18*s})){
+                if(lock)m_pInspectorUI->History().SetLock(obj,!flag,false);
+                else flag=!flag;
+            }
             auto* painter=ImGui::GetWindowDrawList();
             if(!ImGui::IsItemVisible())return;
             auto at=[&](float x,float y){return ImVec2{pos.x+x*s,pos.y+y*s};};
