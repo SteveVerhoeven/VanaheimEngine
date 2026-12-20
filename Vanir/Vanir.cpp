@@ -124,11 +124,8 @@ void Vanir::PostInitialize()
     OpenSceneCommand* pOpenSceneCommand = new OpenSceneCommand();
     m_pMenubarUI->SetSceneCommands(pCreateNewSceneCommand, pSaveSceneCommand, pOpenSceneCommand);
 
-    // Create editor shortcuts
-    InputManager* pInputManager{ Locator::GetInputManagerService() };
-    pInputManager->AddBaseKeyComboToMap({ KeyboardButton::L_CTRL, KeyboardButton::N }, "", pCreateNewSceneCommand);
-    pInputManager->AddBaseKeyComboToMap({ KeyboardButton::L_CTRL, KeyboardButton::S }, "", pSaveSceneCommand);
-    pInputManager->AddBaseKeyComboToMap({ KeyboardButton::L_CTRL, KeyboardButton::O }, "", pOpenSceneCommand);
+    // MenubarUI owns the file commands. Dispatch them once via the editable
+    // ImGui bindings instead of also polling fixed Win32 combinations.
 }
 
 void Vanir::StopPlay()
@@ -208,6 +205,12 @@ void Vanir::Prerender()
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ControlHelp::SmokeInput();
+    if(ControlHelp::Smoke()){
+        const int next=ImGui::GetFrameCount()+1;
+        auto& io=ImGui::GetIO();
+        if(next==61 || next==62)io.AddKeyEvent(ImGuiKey_F5,next==61);
+        if(next>=62 && next<=64)io.AddKeyEvent(ImGuiKey_F6,next!=63);
+    }
     ImGui::NewFrame();
     if(m_play)return;
 
@@ -216,6 +219,16 @@ void Vanir::Prerender()
     auto activeScene=[](){return Locator::GetSceneManagerService()->GetActiveGameScene();};
     history.Bind(activeScene());
     EditorSession::Get().Start(inspector);
+    if(ControlHelp::Smoke()){
+        const int n=ImGui::GetFrameCount();
+        if(n==60){
+            history.show=false;
+            Shortcuts::open=true;
+            Shortcuts::BeginCapture(Shortcuts::History);
+        }
+        if(n==62)Shortcuts::BeginCapture(Shortcuts::History);
+    }
+    Shortcuts::Poll();
     if(!m_layoutLoaded && EditorSession::Get().Ready()){
         SyncPanels(true);
         m_layoutLoaded=true;
@@ -249,14 +262,14 @@ void Vanir::Prerender()
     history.Bind(activeScene());
     if(!ImGui::GetIO().WantTextInput && !ImGui::IsMouseDown(0)){
         auto* current=inspector->GetHighlightedCameraGameobject();
-        if(current && ImGui::IsKeyPressed(ImGuiKey_Delete,false) && history.Erase(inspector->Selection()))
+        if(current && Shortcuts::Hit(Shortcuts::Remove) && history.Erase(inspector->Selection()))
             inspector->SetHighlightedGameObject(nullptr);
-        else if(ImGui::GetIO().KeyCtrl){
-            if(current && ImGui::IsKeyPressed(ImGuiKey_C,false)){
+        else{
+            if(current && Shortcuts::Hit(Shortcuts::Copy)){
                 history.clipboard=SceneSerializer{}.CopyBranch(*activeScene(),current);
                 if(history.clipboard.empty()){history.message="Branch could not be copied.";history.show=true;}
             }
-            if(!history.clipboard.empty() && ImGui::IsKeyPressed(ImGuiKey_V,false)){
+            if(!history.clipboard.empty() && Shortcuts::Hit(Shortcuts::Paste)){
                 if(auto* obj=SceneSerializer{}.PasteBranch(*activeScene(),history.clipboard)){
                     history.Label("Paste branch");inspector->SetHighlightedGameObject(obj);
                 }else{history.message="Paste failed. Check source textures.";history.show=true;}
@@ -270,7 +283,33 @@ void Vanir::Prerender()
             ImGui::SetNextWindowPos({origin.x+48,origin.y+92},ImGuiCond_Always);
         }else if(ImGui::GetFrameCount()==4)history.show=false;
     }
+    if(Shortcuts::Hit(Shortcuts::History))history.show=!history.show;
     history.Draw();
+    if(ControlHelp::Smoke() && Shortcuts::open){
+        const auto origin=ImGui::GetMainViewport()->Pos;
+        ImGui::SetNextWindowPos({origin.x+420,origin.y+92},ImGuiCond_Always);
+    }
+    Shortcuts::Draw([](const Shortcuts::Map& keys){return EditorSession::Get().SaveKeys(keys);});
+    if(ControlHelp::Smoke()){
+        const int n=ImGui::GetFrameCount();
+        auto fail=[](const char* reason){std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-11 "<<reason<<std::endl;};
+        if(n==61 && (Shortcuts::bindings.keys[Shortcuts::History]!="Ctrl+H" ||
+            Shortcuts::message.find("Play")==std::string::npos || m_startPlay))fail("conflict or input leaked");
+        if(n==62 && (Shortcuts::bindings.keys[Shortcuts::History]!="F6" || history.show))fail("binding failed");
+        if(n==63){
+            Shortcuts::Map fromDisk;
+            if(!EditorSession::Get().ReadKeys(fromDisk) || fromDisk.keys!=Shortcuts::bindings.keys ||
+                fromDisk.keys[Shortcuts::History]!="F6")fail("shortcut reload failed");
+            else{
+                Shortcuts::bindings=fromDisk;
+                Shortcuts::message="Reloaded shortcuts from disk.";
+            }
+        }
+        if(n==64){
+            if(!history.show || !Shortcuts::Hit(Shortcuts::History))fail("rebound key did not open History");
+            else std::ofstream("smoke-qol11.txt")<<"VE-QOL-11 conflict rejection, F6 reassignment, disk reload and History dispatch passed\n";
+        }
+    }
     Blockout::Palette();
     Examples::Draw();
     EditorSession::Get().Draw();
@@ -282,7 +321,7 @@ void Vanir::Prerender()
     if(ImGui::GetFrameCount()==12 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
         inspector->SetHighlightedGameObject(nullptr);
     const auto selection=inspector->Selection();
-    if(!ImGui::GetIO().WantTextInput && !ImGui::IsMouseDown(0) && ImGui::IsKeyPressed(ImGuiKey_I,false))
+    if(!ImGui::GetIO().WantTextInput && !ImGui::IsMouseDown(0) && Shortcuts::Hit(Shortcuts::Isolate))
         history.ToggleIsolation(selection);
     history.UpdateIsolation();
     Locator::GetGraphicsService()->SetSelection(selection);
@@ -828,7 +867,7 @@ void Vanir::Postrender()
         CloseDockSpace();
     }
 
-    if(!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F8,false))
+    if(Shortcuts::blocked!=ImGui::GetFrameCount() && Shortcuts::capture<0 && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F8,false))
         m_showProfiler=!m_showProfiler;
     const int frame=ImGui::GetFrameCount();
     const bool capture=frame>=12 && frame<=15 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0);
@@ -860,6 +899,11 @@ void Vanir::Postrender()
         const auto file="smoke-qol04-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-04 capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && frame>=60 && frame<=64){
+        const auto file="smoke-qol11-"+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-11 capture failed "<<frame<<std::endl;
     }
     if(ControlHelp::Smoke() && frame>=34 && frame<=37){
         const auto file="smoke-ui07-"+std::to_string(frame)+".bmp";
@@ -1002,7 +1046,7 @@ void Vanir::InitDockSpace(const bool drawCustomTitleBar)
     if (io.ConfigFlags & ImGuiConfigFlags_DockingEnable)
     {
         ImGuiID dockspace_id = ImGui::GetID("MyDockSpace");
-        if(resetLayout || (ImGui::GetIO().KeyCtrl && ImGui::GetIO().KeyShift && ImGui::IsKeyPressed(ImGuiKey_L,false)))
+        if(resetLayout || Shortcuts::Hit(Shortcuts::ResetLayout))
         {
             editorLayout={};
             SyncPanels(true);

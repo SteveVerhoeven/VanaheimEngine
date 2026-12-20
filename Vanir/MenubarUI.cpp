@@ -21,7 +21,11 @@ MenubarUI::MenubarUI()
           , m_pOpenSceneCommand(nullptr)
 {}
 MenubarUI::~MenubarUI()
-{}
+{
+    delete m_pCreateNewSceneCommand;
+    delete m_pSaveSceneCommand;
+    delete m_pOpenSceneCommand;
+}
 
 void MenubarUI::Initialize(const Vanir& /*vEditor*/)
 {}
@@ -100,15 +104,14 @@ bool MenubarUI::Toolbar()
 {
     auto* inspector=Locator::GetEditorService()->GetUI<InspectorUI>();
     auto* scene=Locator::GetSceneManagerService()->GetActiveGameScene();
-    if(ControlHelp::Small("New","Create a blank scene","Ctrl+N"))m_pCreateNewSceneCommand->Execute();
+    if(ControlHelp::Small("New","Create a blank scene",Shortcuts::Key(Shortcuts::NewScene)) || Shortcuts::Hit(Shortcuts::NewScene))m_pCreateNewSceneCommand->Execute();
     ImGui::SameLine();
-    if(ControlHelp::Small("Open","Open a scene from disk","Ctrl+O"))m_pOpenSceneCommand->Execute();
+    if(ControlHelp::Small("Open","Open a scene from disk",Shortcuts::Key(Shortcuts::OpenScene)) || Shortcuts::Hit(Shortcuts::OpenScene))m_pOpenSceneCommand->Execute();
     ImGui::SameLine();
-    if(ControlHelp::Small(inspector->History().Dirty()?"Save *":"Save","Save the current scene","Ctrl+S"))m_pSaveSceneCommand->Execute();
+    if(ControlHelp::Small(inspector->History().Dirty()?"Save *":"Save","Save the current scene",Shortcuts::Key(Shortcuts::SaveScene)) || Shortcuts::Hit(Shortcuts::SaveScene))m_pSaveSceneCommand->Execute();
     ImGui::SameLine(0,16);
-    if(ControlHelp::Small("Play  F5","Run a temporary copy of the scene","F5") || (!ImGui::GetIO().WantTextInput && !ImGui::IsAnyItemActive() &&
-       !ImGui::IsPopupOpen(nullptr,ImGuiPopupFlags_AnyPopupId|ImGuiPopupFlags_AnyPopupLevel) &&
-       ImGui::IsKeyPressed(ImGuiKey_F5,false)))Locator::GetEditorService()->RequestPlay();
+    if(ControlHelp::Small(Shortcuts::Label("Play",Shortcuts::Play).c_str(),"Run a temporary copy of the scene",Shortcuts::Key(Shortcuts::Play)) ||
+       Shortcuts::Hit(Shortcuts::Play))Locator::GetEditorService()->RequestPlay();
     ImGui::SameLine(0,16);
     if(ControlHelp::Small("+ Add","Place a new object or camera"))ImGui::OpenPopup("Place");
     if(ControlHelp::Smoke() && ImGui::GetFrameCount()==13)ImGui::OpenPopup("Place");
@@ -132,24 +135,21 @@ bool MenubarUI::Toolbar()
     for(int i=0;i<2;++i){
         ImGui::SameLine();
         ImGui::BeginDisabled(!inspector->CanRestore(i!=0));
-        if(ControlHelp::Small(i?"Redo":"Undo",i?"Reapply the last undone change":"Undo the last edit",i?"Ctrl+Y":"Ctrl+Z",i?"No changes to redo.":"No changes to undo."))inspector->Restore(i!=0);
+        if(ControlHelp::Small(i?"Redo":"Undo",i?"Reapply the last undone change":"Undo the last edit",i?Shortcuts::Key(Shortcuts::Redo):Shortcuts::Key(Shortcuts::Undo),i?"No changes to redo.":"No changes to undo."))inspector->Restore(i!=0);
         ImGui::EndDisabled();
     }
-    if(!ImGui::GetIO().WantTextInput && ImGui::GetIO().KeyCtrl && !ImGui::IsMouseDown(0)){
-        if(ImGui::IsKeyPressed(ImGuiKey_Z,false))inspector->Restore(false);
-        if(ImGui::IsKeyPressed(ImGuiKey_Y,false))inspector->Restore(true);
-    }
+    if(Shortcuts::Hit(Shortcuts::Undo))inspector->Restore(false);
+    if(Shortcuts::Hit(Shortcuts::Redo))inspector->Restore(true);
     ImGui::SameLine(0,16);
-    if(ControlHelp::Small("History","Inspect the scene edit history"))inspector->History().show=true;
+    if(ControlHelp::Small("History","Inspect the scene edit history",Shortcuts::Key(Shortcuts::History)))inspector->History().show=true;
     ImGui::SameLine();
     if(ControlHelp::Small("Recovery","Manage autosaves and recovery copies"))EditorSession::Get().settings=true;
     ImGui::SameLine();
-    bool reset=ControlHelp::Small("Reset layout","Restore the default panel layout","Ctrl+Shift+L");
+    bool reset=ControlHelp::Small("Reset layout","Restore the default panel layout",Shortcuts::Key(Shortcuts::ResetLayout));
     ImGui::SameLine(0,16);
-    const auto& io=ImGui::GetIO();
-    const bool shortcut=io.KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_P,false);
+    const bool shortcut=Shortcuts::Hit(Shortcuts::Palette);
     const bool demo=GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0) && (ImGui::GetFrameCount()==4 || ImGui::GetFrameCount()==5);
-    if(ControlHelp::Small("Commands  Ctrl+P","Find and run an editor command","Ctrl+P") || shortcut || (demo && ImGui::GetFrameCount()==4))ImGui::OpenPopup("Command palette");
+    if(ControlHelp::Small(Shortcuts::Label("Commands",Shortcuts::Palette).c_str(),"Find and run an editor command",Shortcuts::Key(Shortcuts::Palette)) || shortcut || (demo && ImGui::GetFrameCount()==4))ImGui::OpenPopup("Command palette");
     const auto* screen=ImGui::GetMainViewport();
     ImGui::SetNextWindowPos({screen->Pos.x+screen->Size.x*.5f,screen->Pos.y+screen->Size.y*.19f},ImGuiCond_Appearing,{.5f,0});
     ImGui::SetNextWindowSize({ImGui::GetFontSize()*27,ImGui::GetFontSize()*20});
@@ -169,7 +169,8 @@ bool MenubarUI::Toolbar()
             }
             first=false;
         };
-        action("Scene    /    Play    F5",[]{Locator::GetEditorService()->RequestPlay();});
+        action(Shortcuts::Label("Scene    /    Play",Shortcuts::Play).c_str(),[]{Locator::GetEditorService()->RequestPlay();});
+        action("Edit    /    Keyboard shortcuts",[]{Shortcuts::open=true;});
         action("Edit    /    History",[&]{inspector->History().show=true;});
         action("Editor    /    Recovery and preferences",[]{EditorSession::Get().settings=true;});
         action("Scene    /    Save as...",[]{EditorSession::Get().Save(true);});
@@ -204,13 +205,13 @@ void MenubarUI::FileMenu()
 {
     if (ImGui::BeginMenu("File"))
     {
-        if (ControlHelp::Menu("New","Create a blank scene", "Ctrl+N"))
+        if (ControlHelp::Menu("New","Create a blank scene", Shortcuts::Key(Shortcuts::NewScene)))
         {
             m_pCreateNewSceneCommand->Execute();
 
             ImGui::CloseCurrentPopup();
         }
-        if (ControlHelp::Menu("Open...","Open a scene from disk", "Ctrl+O"))
+        if (ControlHelp::Menu("Open...","Open a scene from disk", Shortcuts::Key(Shortcuts::OpenScene)))
         {
             m_pOpenSceneCommand->Execute();
 
@@ -218,7 +219,7 @@ void MenubarUI::FileMenu()
         }
         if(ControlHelp::Menu("Example Scenes...","Browse editable copies of built-in scenes"))Examples::open=true;
         if(ControlHelp::Menu("Save As...","Save to a new scene file"))EditorSession::Get().Save(true);
-        if (ControlHelp::Menu("Save","Write changes to disk", "Ctrl+S"))
+        if (ControlHelp::Menu("Save","Write changes to disk", Shortcuts::Key(Shortcuts::SaveScene)))
         {
             m_pSaveSceneCommand->Execute();
 
@@ -239,9 +240,10 @@ void MenubarUI::EditMenu()
     if (ImGui::BeginMenu("Edit"))
     {
         auto* inspector = Locator::GetEditorService()->GetUI<InspectorUI>();
-        if(ControlHelp::Menu("History","Inspect the scene edit history"))inspector->History().show=true;
-        if (ControlHelp::Menu("Undo","Undo a scene edit","Ctrl+Z",inspector->CanRestore(false),"No changes to undo.")) inspector->Restore(false);
-        if (ControlHelp::Menu("Redo","Redo a scene edit","Ctrl+Y",inspector->CanRestore(true),"No changes to redo.")) inspector->Restore(true);
+        if(ImGui::MenuItem("Keyboard shortcuts..."))Shortcuts::open=true;
+        if(ControlHelp::Menu("History","Inspect the scene edit history",Shortcuts::Key(Shortcuts::History)))inspector->History().show=true;
+        if (ControlHelp::Menu("Undo","Undo a scene edit",Shortcuts::Key(Shortcuts::Undo),inspector->CanRestore(false),"No changes to undo.")) inspector->Restore(false);
+        if (ControlHelp::Menu("Redo","Redo a scene edit",Shortcuts::Key(Shortcuts::Redo),inspector->CanRestore(true),"No changes to redo.")) inspector->Restore(true);
         ImGui::Separator();
         if (ControlHelp::Menu("Fullscreen","Toggle fullscreen display"))
         {

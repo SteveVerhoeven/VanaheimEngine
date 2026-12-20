@@ -1,5 +1,6 @@
 #include "VanirPCH.h"
 #include "Blockout.h"
+#include "Shortcuts.h"
 #include "PanelTools.h"
 #include "HierarchyUI.h"
 #include "EditorHistory.h"
@@ -176,7 +177,7 @@ void HierarchyUI::Draw()
         edit=obj->ObjectId();focus=true;
         strncpy_s(buffer,sizeof(buffer),obj->GetComponent<NameComponent>()->GetName().c_str(),_TRUNCATE);
     };
-    if(current && !current->locked && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F2,false)) rename(current);
+    if(current && !current->locked && !ImGui::GetIO().WantTextInput && Shortcuts::Hit(Shortcuts::Rename)) rename(current);
     std::function<void(GameObject*)> row=[&](GameObject* obj){
         auto* name=obj->GetComponent<NameComponent>();
         if(!name)return;
@@ -229,7 +230,7 @@ void HierarchyUI::Draw()
                 d->PopClipRect();
             }
             if(current==obj && reveal)ImGui::SetScrollHereY(.5f);
-            if(ImGui::IsItemHovered())ImGui::SetTooltip("%s\nDrag to parent   F2 rename   Ctrl add",title.c_str());
+            if(ImGui::IsItemHovered())ImGui::SetTooltip("%s\nDrag to parent   %s rename   Ctrl add",title.c_str(),Shortcuts::Key(Shortcuts::Rename));
             if(!obj->locked && ImGui::BeginDragDropSource()){
                 auto id=obj->ObjectId();
                 ImGui::SetDragDropPayload("VANIR_OBJECT",&id,sizeof(id));
@@ -243,7 +244,7 @@ void HierarchyUI::Draw()
                     const bool state=!obj->locked;
                     for(auto* item:objects)for(auto* p=item;p;p=p->Parent())if(p==obj){item->locked=state;break;}
                 }
-                if(ImGui::MenuItem("Duplicate branch","Ctrl+D"))duplicate=obj;
+                if(ImGui::MenuItem("Duplicate branch",Shortcuts::Key(Shortcuts::Duplicate)))duplicate=obj;
                 if(!obj->Parent() && !obj->locked && ImGui::BeginMenu("Folder")){
                     static char group[128]{};
                     ImGui::InputTextWithHint("##group","Group/Subgroup",group,sizeof(group));
@@ -255,12 +256,12 @@ void HierarchyUI::Draw()
                     if(ImGui::MenuItem("Remove from folder"))obj->folder.clear();
                     ImGui::EndMenu();
                 }
-                if(!obj->locked && ImGui::MenuItem("Rename","F2"))rename(obj);
+                if(!obj->locked && ImGui::MenuItem("Rename",Shortcuts::Key(Shortcuts::Rename)))rename(obj);
                 if(obj->Parent() && ImGui::MenuItem("Detach")){
                     m_pInspectorUI->SetHighlightedGameObject(obj);
                     if(!m_pInspectorUI->Attach(nullptr))status="Cannot detach this transform.";
                 }
-                if(ImGui::MenuItem("Delete branch","Del",false,!obj->locked))erase=obj;
+                if(ImGui::MenuItem("Delete branch",Shortcuts::Key(Shortcuts::Remove),false,!obj->locked))erase=obj;
                 ImGui::EndPopup();
             }
         }
@@ -327,7 +328,7 @@ void HierarchyUI::Draw()
     }
     expand=0;
     if(erase && m_pInspectorUI->History().Erase({erase}))m_pInspectorUI->SetHighlightedGameObject(nullptr);
-    if(!ImGui::GetIO().WantTextInput && ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D,false))duplicate=m_pInspectorUI->GetHighlightedCameraGameobject();
+    if(Shortcuts::Hit(Shortcuts::Duplicate))duplicate=m_pInspectorUI->GetHighlightedCameraGameobject();
     if(duplicate){
         auto* copy=SceneSerializer{}.DuplicateBranch(*m_pScene,duplicate);
         if(copy)m_pInspectorUI->SetHighlightedGameObject(copy);

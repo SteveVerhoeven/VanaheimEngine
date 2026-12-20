@@ -2,6 +2,7 @@
 #include "CameraTools.h"
 #include "Blockout.h"
 #include "SnapTarget.h"
+#include "Shortcuts.h"
 #include "PanelTools.h"
 #include "ViewportUI.h"
 #include "EditorHistory.h"
@@ -82,14 +83,14 @@ void ViewportUI::ShowWindow()
 	window_flags |= ImGuiWindowFlags_NoScrollbar;
 	window_flags |= ImGuiWindowFlags_NoScrollWithMouse;
     static bool maximized=false;
-    if(!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_F11,false))maximized=!maximized;
+    if(!ImGui::GetIO().WantTextInput && Shortcuts::Hit(Shortcuts::Maximize))maximized=!maximized;
     if(maximized){
         auto* screen=ImGui::GetMainViewport();
         ImGui::SetNextWindowViewport(screen->ID);
         ImGui::SetNextWindowPos(screen->WorkPos);
         ImGui::SetNextWindowSize(screen->WorkSize);
         ImGui::Begin("##Maximized viewport",nullptr,window_flags|ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoDocking|ImGuiWindowFlags_NoSavedSettings);
-        if(ImGui::Button("Restore  F11"))maximized=false;
+        if(ImGui::Button(Shortcuts::Label("Restore",Shortcuts::Maximize).c_str()))maximized=false;
         ImGui::SameLine();
     }else BeginWindowBase(window_flags);
     if(ImGui::GetCurrentWindow()->SkipItems){
@@ -103,12 +104,13 @@ void ViewportUI::ShowWindow()
     auto* graphics=Locator::GetGraphicsService();
     m_frame=false;
     if(PanelTools::Fold("Transform tools",editorLayout.viewTools)){
-        const char* modes[]={"W  Move","E  Rotate","R  Scale"};
+        const Shortcuts::Action actions[]={Shortcuts::Move,Shortcuts::Rotate,Shortcuts::Scale};
         for(int i=0;i<3;i++){
             PanelTools::ContinueRow(4.7f);
             if(i==m_mode) ImGui::PushStyleColor(ImGuiCol_Button,ImGui::GetStyleColorVec4(ImGuiCol_HeaderActive));
-            const bool pressed=ImGui::Button(modes[i]);
-            ControlHelp::Describe(i==0?"Move the selection":i==1?"Rotate the selection":"Scale the selection",i==0?"W":i==1?"E":"R");
+            const auto label=std::string(Shortcuts::Key(actions[i]))+"  "+Shortcuts::commands[actions[i]].title;
+            const bool pressed=ImGui::Button(label.c_str());
+            ControlHelp::Describe(i==0?"Move the selection":i==1?"Rotate the selection":"Scale the selection",Shortcuts::Key(actions[i]));
             if(i==m_mode) ImGui::PopStyleColor();
             if(pressed){m_mode=i;m_axis=-1;}
         }
@@ -121,7 +123,7 @@ void ViewportUI::ShowWindow()
         if(ImGui::BeginPopup("Gizmo")){
             if(ImGui::Combo("Move snap",&m_snapTarget,"Grid\0Surface\0Vertex\0"))m_snap=true;
             ImGui::TextDisabled("Drag the centre handle to a surface or vertex.");
-            ImGui::Checkbox("Local transform axes   X",&m_local);
+            ImGui::Checkbox(Shortcuts::Label("Local transform axes",Shortcuts::SpaceMode).c_str(),&m_local);
             ImGui::Checkbox("Handle at origin",&m_origin);
             ImGui::SliderFloat("Handle size",&m_size,.6f,2.f);
             ImGui::SliderFloat("Move step",&m_moveStep,.01f,5.f);
@@ -138,8 +140,8 @@ void ViewportUI::ShowWindow()
     PanelTools::ContinueRow(2.f);
     if(PanelTools::Fold("Camera and shading",editorLayout.cameraTools)){
         PanelTools::ContinueRow(4.5f);
-        m_frame=ImGui::Button("F  Frame");
-        ControlHelp::Describe("Focus the camera on the selection","F");
+        m_frame=ImGui::Button((std::string(Shortcuts::Key(Shortcuts::Frame))+"  Frame").c_str());
+        ControlHelp::Describe("Focus the camera on the selection",Shortcuts::Key(Shortcuts::Frame));
         PanelTools::ContinueRow(7.2f);
         ImGui::SetNextItemWidth(7.2f*ImGui::GetFontSize());
         ImGui::Combo("##view",&graphics->editorView,"Lit\0Unlit\0Normals\0Roughness\0Metallic\0Depth\0Wireframe\0Sun visibility\0Shadow cascades\0");
@@ -147,9 +149,9 @@ void ViewportUI::ShowWindow()
         auto* activeInspector=Locator::GetEditorService()->GetUI<InspectorUI>();
         if(ImGui::Button(activeInspector->History().Isolated()?"Solo":"View")) ImGui::OpenPopup("Camera tools");
         if(ImGui::BeginPopup("Camera tools")){
-            if(ImGui::MenuItem(activeInspector->History().Isolated()?"Exit isolation":"Isolate selection","I"))
+            if(ImGui::MenuItem(activeInspector->History().Isolated()?"Exit isolation":"Isolate selection",Shortcuts::Key(Shortcuts::Isolate)))
                 activeInspector->History().ToggleIsolation(activeInspector->Selection());
-            ImGui::Checkbox("Game view  G",&graphics->gameView);
+            ImGui::Checkbox(Shortcuts::Label("Game view",Shortcuts::GameView).c_str(),&graphics->gameView);
             ImGui::Checkbox("Ground grid",&m_grid);
             ImGui::SliderFloat("Fly speed",&MoveCameraCommand::speedFactor,.1f,8.f,"%.1fx");
             ImGui::TextDisabled("RMB + WASD   Fly   /   Wheel   Dolly");
@@ -210,10 +212,6 @@ void ViewportUI::ShowWindow()
 			const std::filesystem::path preRelativeFilePath{ "../Game/Assets/" };
 			const std::filesystem::path fullPath{ preRelativeFilePath / relativeFilePath };
 
-			// Get the openscene command
-			InputManager* pInputManager{ Locator::GetInputManagerService() };
-			Command* pCommand{ pInputManager->GetCommand({ KeyboardButton::L_CTRL, KeyboardButton::O }) };
-			OpenSceneCommand* pOpenSceneCommand{ dynamic_cast<OpenSceneCommand*>(pCommand) };
 			if (_wcsicmp(fullPath.extension().c_str(),L".Vanaheim")!=0) {
                 const auto cursor=ImGui::GetMousePos();
                 const float u=(cursor.x-imageOrigin.x)/imageSize.x,v=(cursor.y-imageOrigin.y)/imageSize.y;
@@ -229,10 +227,11 @@ void ViewportUI::ShowWindow()
                     }
                 }else if(ext==".glb" || ext==".gltf" || ext==".obj" || ext==".prefab")Shelf::Drop(fullPath,u,v);
             }
-            else if (pOpenSceneCommand)
+            else
             {
-                pOpenSceneCommand->SetPath(fullPath);
-                pOpenSceneCommand->Execute();
+                OpenSceneCommand open;
+                open.SetPath(fullPath);
+                open.Execute();
             }
 		}	
 
@@ -463,7 +462,7 @@ void ViewportUI::Navigate(ImVec2 origin,ImVec2 size)
     auto* selected=Locator::GetEditorService()->GetUI<InspectorUI>()->GetHighlightedCameraGameobject();
     const auto& io=ImGui::GetIO();
     auto position=XMLoadFloat3(&eye->GetPosition());
-    if(m_MouseInWindow && !io.WantTextInput && !ImGui::IsMouseDown(0) && ImGui::IsKeyPressed(ImGuiKey_G,false))
+    if(m_MouseInWindow && !io.WantTextInput && !ImGui::IsMouseDown(0) && Shortcuts::Hit(Shortcuts::GameView))
         graphics->gameView=!graphics->gameView;
     if(graphics->gameView && CameraTools::rendered)return;
     if(m_MouseInWindow && m_axis<0){
@@ -532,13 +531,13 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
         m_axis=-1;return;
     }
     const bool keys=(m_MouseInWindow || ImGui::IsWindowFocused()) && !io.WantTextInput &&
-        !ImGui::IsMouseDown(1) && m_axis<0 && !io.KeyCtrl && !io.KeyAlt;
+        !ImGui::IsMouseDown(1) && m_axis<0 && !io.KeyAlt && Shortcuts::capture<0 && Shortcuts::blocked!=ImGui::GetFrameCount();
     if(keys){
-        if(ImGui::IsKeyPressed(ImGuiKey_X,false)) m_local=!m_local;
-        if(ImGui::IsKeyPressed(ImGuiKey_W,false)) m_mode=0;
-        if(ImGui::IsKeyPressed(ImGuiKey_E,false)) m_mode=1;
-        if(ImGui::IsKeyPressed(ImGuiKey_R,false)) m_mode=2;
-        if(ImGui::IsKeyPressed(ImGuiKey_F,false)) m_frame=true;
+        if(Shortcuts::Hit(Shortcuts::SpaceMode)) m_local=!m_local;
+        if(Shortcuts::Hit(Shortcuts::Move)) m_mode=0;
+        if(Shortcuts::Hit(Shortcuts::Rotate)) m_mode=1;
+        if(Shortcuts::Hit(Shortcuts::Scale)) m_mode=2;
+        if(Shortcuts::Hit(Shortcuts::Frame)) m_frame=true;
         if(ImGui::IsKeyPressed(ImGuiKey_Escape,false)){ inspector->SetHighlightedGameObject(nullptr);return; }
     }
     auto pick=[&](){

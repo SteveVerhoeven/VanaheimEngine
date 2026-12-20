@@ -347,7 +347,7 @@ void InspectorUI::DrawComponents()
                         History().Commit();
                     }
                     if(ImGui::IsItemHovered())ImGui::SetTooltip("%s",floorPreset?
-                        "Replace this object's physics with a static solid box. Restores default filters and material. Undo with Ctrl+Z.":
+                        "Replace this object's physics with a static solid box. Restores default filters and material. Use Undo to restore.":
                         "Fit one local box to this mesh. Keeps existing body type and filters. Gaps will be solid.");
                     ImGui::EndDisabled();
                 };
@@ -489,7 +489,7 @@ void InspectorUI::DrawComponents()
                 }
             }
             if(edited){History().Label("Animation playback");animated->SetPlayback(config);}
-            ImGui::TextWrapped("Drag Start pose to preview. Press F5 to play.");
+            ImGui::TextWrapped("Drag Start pose to preview. Choose Play to start.");
         }
     }
     if (surface && ImGui::CollapsingHeader("Surface", ImGuiTreeNodeFlags_DefaultOpen))

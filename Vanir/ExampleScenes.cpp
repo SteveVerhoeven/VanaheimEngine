@@ -21,9 +21,9 @@ struct Template {
 const Template library[]={
     {"Courtyard","Move the cover with Snap on. Duplicate it to change the route through the gate.",
         "Low cover",{0,5,-12},19},
-    {"Camera studio","Press G to see the shot. Adjust the camera FOV, then press F5 to watch the sign spin.",
+    {"Camera studio","Enable Game view to see the shot. Adjust the FOV, then choose Play to watch the sign spin.",
         "Studio camera",{0,3,-9},13},
-    {"Gravity lab","Press F5 to drop the ball and capsule. Stop, change their heights and run it again.",
+    {"Gravity lab","Choose Play to drop the ball and capsule. Stop, change their heights and run it again.",
         "Drop ball",{0,3,-10},7}
 };
 constexpr int count=int(sizeof(library)/sizeof(library[0]));

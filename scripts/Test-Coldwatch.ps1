@@ -68,6 +68,12 @@ foreach ($n in 53..59) {
 if (!(Select-String -Quiet -Path "$evidence/smoke-qol04.txt" -Pattern '^VE-QOL-04 .*passed$')) {
     throw 'VE-QOL-04 verification incomplete'
 }
+foreach ($n in 60..64) {
+    if ((Get-Item "$evidence/smoke-qol11-$n.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing shortcut frame $n" }
+}
+if (!(Select-String -Quiet -Path "$evidence/smoke-qol11.txt" -Pattern '^VE-QOL-11 .*passed$')) {
+    throw 'VE-QOL-11 verification incomplete'
+}
 $exe = Get-Item 'bin/Release-*/Coldwatch/Coldwatch.exe'
 $bytes = [IO.File]::ReadAllBytes($exe.FullName)
 $offset = [BitConverter]::ToInt32($bytes,0x3c)

@@ -2,6 +2,7 @@
 #include "EditorHistory.h"
 #include "ComponentBrowser.h"
 #include "EditorLayout.h"
+#include "Shortcuts.h"
 #include "Window.h"
 #include "WindowsUtils.h"
 #include <filesystem>
@@ -121,6 +122,15 @@ public:
         Write(dir+"/next",std::to_string(nextSlot));
         checkpoint=h.RevisionId();externalCheckpoint=h.ExternalId();notice="Autosaved "+Slot(n);Schedule();return true;
     }
+    bool SaveKeys(const Shortcuts::Map& keys){
+        std::ostringstream data;
+        keys.Write(data);
+        return CanWrite() && Write(dir+"/shortcuts",data.str());
+    }
+    bool ReadKeys(Shortcuts::Map& keys){
+        std::ifstream in(dir+"/shortcuts");
+        return in && keys.Read(in);
+    }
     void BindViewport(ViewportUI* ui){viewport=ui;}
     void Start(InspectorUI* ui,bool initialize=true){
         panel=ui;
@@ -133,6 +143,8 @@ public:
         if(lock==INVALID_HANDLE_VALUE){
             enabled=false;notice="Recovery disabled. Folder unavailable or in use by another editor.";settings=true;return;
         }
+        if(std::filesystem::exists(dir+"/shortcuts") && !ReadKeys(Shortcuts::bindings))
+            Shortcuts::message="Invalid shortcut settings. Using defaults.";
         int interval=120,count=5,capacity=64,automatic=1;
         std::ifstream preferences(dir+"/preferences");
         if(preferences>>interval>>count>>capacity>>automatic){
@@ -194,7 +206,7 @@ public:
             ImGui::Separator();
             ImGui::BeginDisabled(lock==INVALID_HANDLE_VALUE);
             if(ImGui::Combo("Accent",&accent,"Fjord\0Spruce\0Amber\0Heather\0")){ApplyAccent();Preferences();}
-            ImGui::TextDisabled("Ctrl+P   Commands     F11   Maximize viewport");
+            ImGui::TextDisabled("%s   Commands     %s   Maximize viewport",Shortcuts::Key(Shortcuts::Palette),Shortcuts::Key(Shortcuts::Maximize));
             ImGui::Separator();
             bool edited=ImGui::Checkbox("Autosave",&enabled);
             edited|=ImGui::SliderInt("Seconds",&seconds,15,1800,"%d",ImGuiSliderFlags_AlwaysClamp);

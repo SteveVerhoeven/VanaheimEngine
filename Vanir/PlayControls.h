@@ -78,7 +78,7 @@ inline bool DrawPlayControls(PlaySession& play,bool mission=false){
     auto* gfx=Locator::GetGraphicsService();
     ImGui::Image(gfx->GetShaderResourceView_Game(),{width,height});
     if(play.drawColliders && play.Bodies().Count())DrawPhysicsOverlay(play,ImGui::GetItemRectMin(),width,height);
-    DrawMissionHUD(play,width,height,mission,mission?"Enter to replay    /    Esc to edit":"Esc to stop    /    F5 to replay after Stop");
+    DrawMissionHUD(play,width,height,mission,mission?"Enter to replay    /    Esc to edit":"Esc to stop    /    Play to replay after Stop");
     // Keep unconsumed button edges and mouse deltas across sub-tick frames.
     const bool active=!finished && ImGui::IsItemHovered() && keys && !play.Paused() && !io.KeyCtrl && !io.KeyAlt;
     if(!active)play.input={};
