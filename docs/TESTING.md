@@ -424,3 +424,7 @@ Check that cancelling a dirty-document prompt preserves the scene and filename. 
 - VE-QOL-17 (88–91). Lock a row or branch, then try changing transforms, rendering, parenting and deletion. Check reload and Inspector unlock. Undo the unlocked deletion.
 - VE-QOL-18 (92–95). Hide a selection, isolate one visible object, exit isolation and undo. Reload retains explicit hiding only. Play startup clears editor hiding on its clone. The runtime renderer component remains authoritative.
 - VE-QOL-19 (96–99). Copy registered component properties to matching unlocked targets. Verify undo, redo, foreign targets, invalid ranges, and rollback on invalid Play dependencies. Validation considers the whole scene. Only scalar schema fields transfer, never object pointers.
+
+### Session 11 / v0.9.9.7 — saved layouts
+
+- VE-QOL-14 (100–104). Window → Saved layouts stores up to six named workspaces with docking, panel visibility and tool sections. Choose a slot, name it and save, then switch with Load. A damaged preset falls back to default docking and panels. The ordinary preferences and imgui.ini still track the active workspace.

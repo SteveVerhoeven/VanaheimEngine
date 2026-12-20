@@ -203,6 +203,7 @@ void Vanir::SyncPanels(bool restore)
 
 void Vanir::Prerender()
 {
+    if(!m_play && EditorSession::Get().ApplyPendingLayout())SyncPanels(true);
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ControlHelp::SmokeInput();
@@ -334,6 +335,35 @@ void Vanir::Prerender()
         ImGui::SetNextWindowFocus();
     }
     EditorSession::Get().Draw();
+    auto& session=EditorSession::Get();
+    if(ControlHelp::Smoke() && ImGui::GetFrameCount()>=100){
+        const auto n=ImGui::GetFrameCount();
+        session.layoutWindow=true;
+        const auto pos=ImGui::GetMainViewport()->Pos;
+        ImGui::SetNextWindowPos({pos.x+24,pos.y+90},ImGuiCond_Always);
+        auto fail=[](const char* reason){std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-14 "<<reason<<std::endl;};
+        if(n==100 || n==101){
+            editorLayout.panels=n==100?63u:7u;
+            editorLayout.hierarchy=n==100;
+            SyncPanels(true);
+            if(!session.SaveLayout(n-100,n==100?"Scene editing":"Focus"))fail("save");
+            if(n==101)session.pendingLayout=0;
+        }
+        if(n==102){
+            if(editorLayout.panels!=63 || !editorLayout.hierarchy || session.layoutStatus!="Loaded Scene editing")fail("first layout");
+            session.pendingLayout=1;
+        }
+        if(n==103){
+            if(editorLayout.panels!=7 || editorLayout.hierarchy || session.layoutStatus!="Loaded Focus")fail("second layout");
+            std::ofstream(session.LayoutPath(2))<<"truncated";
+            session.pendingLayout=2;
+        }
+        if(n==104){
+            if(editorLayout.panels!=63 || !editorLayout.hierarchy || session.layoutStatus!="Invalid layout. Restored defaults.")fail("fallback");
+            else std::ofstream("smoke-qol14.txt")<<"VE-QOL-14 named layouts, switching and corrupt preset recovery passed\n";
+        }
+    }
+    session.DrawLayouts();
     if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)){
         const auto frame=ImGui::GetFrameCount();
         Locator::GetGraphicsService()->editorView=frame==10?2:frame==6?6:0;
@@ -954,6 +984,11 @@ void Vanir::Postrender()
         const auto file="smoke-qol19-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-19 capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && frame>=100 && frame<=104){
+        const auto file="smoke-qol14-"+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-14 capture failed "<<frame<<std::endl;
     }
     if(ControlHelp::Smoke() && frame>=69 && frame<=75){
         const auto file="smoke-qol12-"+std::to_string(frame)+".bmp";

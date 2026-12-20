@@ -49,6 +49,12 @@ foreach ($n in 96..99) {
 if (!(Select-String -Quiet -Path "$evidence/smoke-qol19.txt" -Pattern '^VE-QOL-19 .*passed$')) {
     throw 'VE-QOL-19 verification incomplete'
 }
+foreach ($n in 100..104) {
+    if ((Get-Item "$evidence/smoke-qol14-$n.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing VE-QOL-14 frame $n" }
+}
+if (!(Select-String -Quiet -Path "$evidence/smoke-qol14.txt" -Pattern '^VE-QOL-14 .*passed$')) {
+    throw 'VE-QOL-14 verification incomplete'
+}
 foreach ($n in 24..26) {
     if ((Get-Item "$evidence/smoke-ui02-$n.bmp").Length -lt 1024) { throw "Missing grouped editor frame $n" }
 }

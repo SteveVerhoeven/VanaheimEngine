@@ -3,6 +3,7 @@
 #include "RecoveryChain.h"
 #include "ComponentBrowser.h"
 #include "EditorLayout.h"
+#include "LayoutPreset.h"
 #include "Shortcuts.h"
 #include "Window.h"
 #include "WindowsUtils.h"
@@ -151,6 +152,84 @@ public:
         chain=updated;ownsMarker=true;nextSlot=(n+1)%slots;
         Write(dir+"/next",std::to_string(nextSlot));
         checkpoint=h.RevisionId();externalCheckpoint=h.ExternalId();notice="Autosaved "+Slot(n);Schedule();return true;
+    }
+    bool layoutWindow=false;
+    int pendingLayout=-1;
+    std::string layoutStatus;
+    static constexpr int layoutCount=6;
+    std::string LayoutPath(int slot)const{return dir+"/workspace-"+std::to_string(slot);}
+    bool ReadLayout(int slot,LayoutPreset& preset)const{
+        if(slot<0 || slot>=layoutCount)return false;
+        std::ifstream file(LayoutPath(slot),std::ios::binary);
+        return file && preset.Read(file);
+    }
+    bool SaveLayout(int slot,const std::string& name){
+        if(!CanWrite() || slot<0 || slot>=layoutCount || !LayoutPreset::ValidName(name))return false;
+        size_t size=0;
+        const char* ini=ImGui::SaveIniSettingsToMemory(&size);
+        LayoutPreset preset{name,editorLayout,std::string(ini,size)};
+        const auto data=preset.Encode();
+        std::istringstream check(data);
+        return preset.Read(check) && Write(LayoutPath(slot),data);
+    }
+    // Docking nodes must be replaced between frames, outside all Begin/End pairs.
+    bool ApplyPendingLayout(){
+        if(pendingLayout<0)return false;
+        LayoutPreset preset;
+        const bool ok=ReadLayout(pendingLayout,preset);
+        pendingLayout=-1;
+        ImGui::ClearIniSettings();
+        editorLayout=ok?preset.panels:EditorLayout{};
+        if(ok)ImGui::LoadIniSettingsFromMemory(preset.docking.data(),preset.docking.size());
+        ImGui::MarkIniSettingsDirty();
+        layoutStatus=ok?"Loaded "+preset.name:"Invalid layout. Restored defaults.";
+        return true;
+    }
+    void DrawLayouts(){
+        if(!layoutWindow)return;
+        static int selected=0;
+        static char name[48]{};
+        ImGui::SetNextWindowSize({332,310},ImGuiCond_FirstUseEver);
+        if(ImGui::Begin("Saved layouts",&layoutWindow,ImGuiWindowFlags_NoSavedSettings)){
+            static std::string titles[layoutCount];
+            static bool existsOnDisk[layoutCount]{};
+            static bool refresh=true;
+            if(refresh || ImGui::IsWindowAppearing() || Smoke()){
+                for(int i=0;i<layoutCount;++i){
+                    LayoutPreset item;
+                    existsOnDisk[i]=GetFileAttributesA(LayoutPath(i).c_str())!=INVALID_FILE_ATTRIBUTES;
+                    titles[i]=ReadLayout(i,item)?item.name:"";
+                }
+                refresh=false;
+            }
+            for(int i=0;i<layoutCount;++i){
+                ImGui::PushID(i);
+                const auto label=std::to_string(i+1)+"   "+(!titles[i].empty()?titles[i]:
+                    existsOnDisk[i]?"Invalid":"Empty");
+                if(ImGui::Selectable(label.c_str(),selected==i)){
+                    selected=i;
+                    strncpy_s(name,sizeof(name),titles[i].c_str(),_TRUNCATE);
+                    layoutStatus.clear();
+                }
+                ImGui::PopID();
+            }
+            ImGui::Separator();
+            ImGui::SetNextItemWidth(-1);
+            ImGui::InputTextWithHint("##name","Layout name",name,sizeof(name));
+            const bool exists=existsOnDisk[selected];
+            ImGui::BeginDisabled(!CanWrite() || !LayoutPreset::ValidName(name));
+            if(ImGui::Button(exists?"Replace selected":"Save current")){
+                layoutStatus=SaveLayout(selected,name)?"Saved "+std::string(name):"Save failed.";
+                refresh=true;
+            }
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!exists);
+            if(ImGui::Button("Load"))pendingLayout=selected;
+            ImGui::EndDisabled();
+            if(!layoutStatus.empty())ImGui::TextWrapped("%s",layoutStatus.c_str());
+        }
+        ImGui::End();
     }
     bool SaveKeys(const Shortcuts::Map& keys){
         std::ostringstream data;

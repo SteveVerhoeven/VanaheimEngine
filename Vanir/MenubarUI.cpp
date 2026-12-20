@@ -299,6 +299,7 @@ void MenubarUI::WindowMenu()
     if (ImGui::BeginMenu("Window"))
     {
         auto* editor = Locator::GetEditorService();
+        ImGui::MenuItem("Saved layouts...",nullptr,&EditorSession::Get().layoutWindow);
         ImGui::MenuItem("Primitives",nullptr,&Blockout::open);
         ImGui::MenuItem("Viewport", nullptr, editor->GetUI<ViewportUI>()->CanRenderUI());
         ControlHelp::Describe("Show or hide the viewport panel");
