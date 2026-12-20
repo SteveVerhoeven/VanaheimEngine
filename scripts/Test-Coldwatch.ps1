@@ -13,7 +13,7 @@ foreach ($expected in 'Copy the selected branch disabled=1','Run a temporary cop
 foreach ($n in 2,3,10,11,12,13,14,15) {
     if ((Get-Item "$evidence/smoke-ui01-$n.bmp").Length -lt 1024) { throw "Missing control frame $n" }
 }
-foreach ($n in 10,11,16) {
+foreach ($n in 24..26) {
     if ((Get-Item "$evidence/smoke-ui02-$n.bmp").Length -lt 1024) { throw "Missing grouped editor frame $n" }
 }
 if (!(Select-String -Quiet -SimpleMatch -Path "$evidence/smoke-ui02.txt" -Pattern 'Layout preferences round trip: 1')) {

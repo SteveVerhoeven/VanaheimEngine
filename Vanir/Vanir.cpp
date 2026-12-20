@@ -220,6 +220,16 @@ void Vanir::Prerender()
         if(n==11)editorLayout.viewTools=false;
         if(n==12)editorLayout.viewTools=true;
         if(n==16)editorLayout.transform=editorLayout.advice=false;
+        if(n==24){
+            if(auto* panel=ImGui::FindWindowByName("Inspector"))ImGui::SetScrollY(panel,0.f);
+            editorLayout.assets=1;
+        }
+        if(n==25)editorLayout.viewTools=false;
+        if(n==26){
+            editorLayout.viewTools=true;
+            editorLayout.transform=true;
+            editorLayout.hierarchy=false;
+        }
     }
     if(!m_pWindow->confirmClose)m_pWindow->confirmClose=[this](){
         return CloseDocument([](){return EditorSession::Get().Confirm(true);});
@@ -819,7 +829,7 @@ void Vanir::Postrender()
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"UI capture failed "<<frame<<std::endl;
     }
-    if(ControlHelp::Smoke() && (frame==10 || frame==11 || frame==16)){
+    if(ControlHelp::Smoke() && frame>=24 && frame<=26){
         const auto file="smoke-ui02-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"Layout capture failed "<<frame<<std::endl;

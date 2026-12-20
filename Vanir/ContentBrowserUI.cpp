@@ -144,7 +144,7 @@ void ContentBrowserUI::ShowWindow()
         ControlHelp::Describe(i==0?"Browse the current folder":i==1?"Search all project assets":"Browse starred assets");
     }
     PanelTools::ContinueRow(7.f);
-    ImGui::SetNextItemWidth((std::max)(7.f*em,(std::min)(12.f*em,ImGui::GetContentRegionAvail().x-23.f*em)));
+    ImGui::SetNextItemWidth((std::max)(7.f*em,(std::min)(12.f*em,ImGui::GetContentRegionAvail().x-24.5f*em)));
     if(ImGui::InputTextWithHint("##assets","Search assets",m_search.InputBuf,sizeof(m_search.InputBuf))){
         m_search.Build();m_UIChanged=true;
     }
@@ -176,7 +176,7 @@ void ContentBrowserUI::ShowWindow()
         ImGui::SetNextItemWidth(7.f*em);
         if(ImGui::Combo("##type",&m_type,"All assets\0Models\0Textures\0Scenes\0Folders\0"))m_UIChanged=true;
     }
-    PanelTools::ContinueRow(4.f);
+    PanelTools::ContinueRow(3.4f);
     if(ImGui::SmallButton((m_type || bySize || !collection.empty())?"Filter *":"Filter"))ImGui::OpenPopup("Asset filters");
     if(ImGui::BeginPopup("Asset filters")){
         if(ImGui::Selectable("Find missing assets...")){
