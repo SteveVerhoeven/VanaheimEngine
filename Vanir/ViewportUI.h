@@ -1,5 +1,6 @@
 #pragma once
 #include "UI.h"
+#include "GizmoPose.h"
 #include <iosfwd>
 
 class ViewportUI final : public UI
@@ -17,6 +18,7 @@ class ViewportUI final : public UI
 		void Update() override;
 		void FixedUpdate() override;
 		void ShowWindow() override;
+        void SmokeGizmos(int frame,Scene& scene,InspectorUI& panel);
         float PlacementStep() const {return m_snap || ImGui::GetIO().KeyCtrl?m_moveStep:0.f;}
         void ReadPreferences(std::istream& in);
         void WritePreferences(std::ostream& out) const;
@@ -30,7 +32,8 @@ class ViewportUI final : public UI
         GameObject* m_dragTarget = nullptr;
         int m_axis = -1;
         ImVec2 m_unitsPerPixel{}, m_start{};
-        DirectX::XMFLOAT3 m_initial{};
+        GizmoPose m_press;
+        unsigned long long m_beforeDrag=0;
         int m_mode=0;
         bool m_snap=false, m_frame=false, m_recorded=false;
         void DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool click, bool dragging, bool held);

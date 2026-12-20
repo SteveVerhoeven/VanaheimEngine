@@ -114,7 +114,7 @@ void ViewportUI::ShowWindow()
         if(ImGui::Button("Options")) ImGui::OpenPopup("Gizmo");
         ControlHelp::Describe("Adjust snapping and transform axes");
         if(ImGui::BeginPopup("Gizmo")){
-            ImGui::Checkbox("Local move axes   X",&m_local);
+            ImGui::Checkbox("Local transform axes   X",&m_local);
             ImGui::Checkbox("Handle at origin",&m_origin);
             ImGui::SliderFloat("Handle size",&m_size,.6f,2.f);
             ImGui::SliderFloat("Move step",&m_moveStep,.01f,5.f);
@@ -477,7 +477,11 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
     auto* camera = Locator::GetSceneCameraService();
     const auto& io=ImGui::GetIO();
     if(m_axis>=0 && ImGui::IsKeyPressed(ImGuiKey_Escape,false)){
-        if(m_recorded) inspector->Restore(false);
+        if(m_recorded){
+            auto& history=inspector->History();
+            history.Commit();
+            if(history.RevisionId()!=m_beforeDrag)inspector->Restore(false);
+        }
         m_axis=-1;return;
     }
     const bool keys=(m_MouseInWindow || ImGui::IsWindowFocused()) && !io.WantTextInput &&
@@ -542,9 +546,7 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
             if(m_MouseInWindow && distance*distance<best){best=distance*distance;hover=i;}
             continue;
         }
-        XMFLOAT3 dir{};
-        (i==0?dir.x:i==1?dir.y:dir.z)=1.f;
-        if(m_local || m_mode==2) XMStoreFloat3(&dir,XMVector3Normalize(XMVector3TransformNormal(XMLoadFloat3(&dir),transform->WorldNow())));
+        const auto dir=GizmoPose::Direction(*transform,i,m_local);
         if(m_axis<0)m_dirs[i]=dir;
         XMFLOAT3 end;
         XMStoreFloat3(&end,XMVectorAdd(XMLoadFloat3(&pos),XMVectorScale(XMLoadFloat3(&dir),.1f)));
@@ -576,10 +578,10 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
         if(hover<0){draw->PopClipRect();pick();return;}
         m_axis=hover;m_dragTarget=selected;m_start=mouse;m_recorded=false;
         m_copyDrag=io.KeyAlt && m_mode==0;
-        m_initial=transform->GetPosition();
+        inspector->History().Commit();
+        m_beforeDrag=inspector->History().RevisionId();
+        m_press.Read(*transform);
         m_anchor=pos;
-        if(m_mode==1){const auto r=transform->GetRotation(false);m_initial={r.x,r.y,r.z};}
-        if(m_mode==2) m_initial=transform->GetScale();
         m_pivot=center;
         if(hover>=4){
             const int i=hover-4,j=(i+1)%3;
@@ -594,6 +596,10 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
         }
     }
     const int active=m_axis>=0?m_axis:hover;
+    const ImVec2 badge{origin.x+8,origin.y+8};
+    draw->AddRectFilled(badge,{badge.x+114,badge.y+22},IM_COL32(13,22,32,220),4.f);
+    draw->AddText({badge.x+6,badge.y+3},IM_COL32(138,208,255,255),m_local?"Local":"World");
+    draw->AddText({badge.x+56,badge.y+3},IM_COL32_WHITE,m_mode==0?"Move":m_mode==1?"Rotate":"Scale");
     if(active>=0) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
     for(int i=0;i<3;++i){
         if(m_mode==1){
@@ -631,36 +637,32 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
     const float mx=(mouse.x-m_start.x)*precision,my=(mouse.y-m_start.y)*precision;
     auto snap=[&](float v,float step){return m_snap || io.KeyCtrl?std::round(v/step)*step:v;};
     const float delta=mx*m_unitsPerPixel.x+my*m_unitsPerPixel.y;
-    auto value=m_initial;
-    float& component=m_axis==0?value.x:m_axis==1?value.y:value.z;
+    bool applied=false;
     if(m_mode==0){
+        XMVECTOR offset;
         if(m_axis==3){
-            const auto offset=XMVectorAdd(XMVectorScale(XMLoadFloat3(&eye->GetRight()),snap(mx*m_unitsPerPixel.x,m_moveStep)),
+            offset=XMVectorAdd(XMVectorScale(XMLoadFloat3(&eye->GetRight()),snap(mx*m_unitsPerPixel.x,m_moveStep)),
                 XMVectorScale(XMLoadFloat3(&eye->GetUp()),snap(-my*m_unitsPerPixel.x,m_moveStep)));
-            XMStoreFloat3(&value,XMVectorAdd(XMLoadFloat3(&m_initial),offset));
         }else{
             int i=m_axis>=4?m_axis-4:m_axis;
-            auto offset=XMVectorScale(XMLoadFloat3(&m_dirs[i]),snap(delta,m_moveStep));
+            offset=XMVectorScale(XMLoadFloat3(&m_dirs[i]),snap(delta,m_moveStep));
             if(m_axis>=4)offset=XMVectorAdd(offset,XMVectorScale(XMLoadFloat3(&m_dirs[(i+1)%3]),snap(mx*m_second.x+my*m_second.y,m_moveStep)));
-            XMStoreFloat3(&value,XMVectorAdd(XMLoadFloat3(&m_initial),offset));
         }
-        if(auto* parent=selected->Parent()){
-            const auto basis=parent->GetComponent<TransformComponent>()->WorldNow();
-            if(std::abs(XMVectorGetX(XMMatrixDeterminant(basis)))<1.e-8f)return;
-            const auto localDelta=XMVector3TransformNormal(XMVectorSubtract(XMLoadFloat3(&value),XMLoadFloat3(&m_initial)),XMMatrixInverse(nullptr,basis));
-            XMStoreFloat3(&value,XMVectorAdd(XMLoadFloat3(&m_initial),localDelta));
-        }
-        inspector->MoveGroup(value);
+        XMFLOAT3 movement;
+        XMStoreFloat3(&movement,offset);
+        applied=m_press.Move(*inspector,*selected,movement);
     }else if(m_mode==1){
         const auto start=std::atan2(m_start.y-m_pivot.y,m_start.x-m_pivot.x);
         const auto angle=std::atan2(mouse.y-m_pivot.y,mouse.x-m_pivot.x)-start;
-        component+=snap(XMConvertToDegrees(std::remainder(angle,XM_2PI))*precision,m_angleStep);
-        transform->Rotate(value.x,value.y,value.z);
+        const float degrees=snap(XMConvertToDegrees(std::remainder(angle,XM_2PI))*precision,m_angleStep);
+        applied=m_press.Apply(*selected,true,m_axis,m_local,XMConvertToRadians(degrees));
     }else{
         const float factor=(std::max)(.01f,1.f+snap((m_axis==3?mx-my:delta)*.01f,m_scaleStep));
-        if(m_axis==3){value.x*=factor;value.y*=factor;value.z*=factor;}
-        else component*=factor;
-        transform->Scale(value);
+        applied=m_press.Apply(*selected,false,m_axis,m_local,factor);
+    }
+    if(!applied){
+        ImGui::SetTooltip("This transform requires shear or a singular basis. Try local axes or uniform scale.");
+        return;
     }
     if(m_mode!=0 && selected->customPivot){
         auto deltaWorld=XMVectorSubtract(XMLoadFloat3(&m_anchor),
@@ -672,5 +674,71 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
         }
         transform->Translate(XMVectorAdd(XMLoadFloat3(&transform->GetPosition()),deltaWorld));
     }
-    if(!GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))ImGui::SetTooltip("%s   %.2f   %.2f   %.2f",m_mode==0?"Move":m_mode==1?"Rotate":"Scale",value.x,value.y,value.z);
+    if(!GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)){
+        const auto r=transform->GetRotation(false);
+        const auto value=m_mode==0?transform->GetPosition():m_mode==1?XMFLOAT3{r.x,r.y,r.z}:transform->GetScale();
+        ImGui::SetTooltip("%s   %.2f   %.2f   %.2f",m_mode==0?"Move":m_mode==1?"Rotate":"Scale",value.x,value.y,value.z);
+    }
+}
+
+// Exercise the same drag math in both spaces before the editor renders each frame.
+void ViewportUI::SmokeGizmos(int frame,Scene& scene,InspectorUI& panel) try {
+    using namespace DirectX;
+    if(frame<43 || frame>48)return;
+    auto require=[](bool pass,const char* why){if(!pass)throw std::runtime_error(why);};
+    auto& h=panel.History();
+    h.show=false;
+    auto* obj=scene.GetObjectByName("Low cover");
+    require(obj && !obj->Parent(),"missing cover");
+    panel.SetHighlightedGameObject(obj);
+    m_mode=(frame-43)%3;
+    m_local=frame>=46;
+    m_axis=-1;
+    auto* t=obj->GetComponent<TransformComponent>();
+    t->Translate(-1,.5f,-1);
+    t->Rotate(0,90,0);
+    t->Scale(2,1,.65f);
+    h.Commit();
+    const auto revision=h.RevisionId();
+    GizmoPose pose;
+    pose.Read(*t);
+    const auto before=t->WorldNow();
+    const auto turn=XMMatrixRotationX(XM_PIDIV4);
+    auto expected=before;
+    if(m_mode==0){
+        const auto axis=GizmoPose::Direction(*t,0,m_local);
+        require(pose.Move(panel,*obj,axis),"move");
+        expected.r[3]=XMVectorAdd(before.r[3],m_local?XMVectorSet(0,0,-1,0):XMVectorSet(1,0,0,0));
+    }else if(m_mode==1){
+        require(pose.Apply(*obj,true,0,m_local,XM_PIDIV4),"rotate");
+        expected=m_local?XMMatrixScaling(2,1,.65f)*turn*XMMatrixRotationY(XM_PIDIV2):before*turn;
+        expected.r[3]=before.r[3];
+    }else{
+        require(pose.Apply(*obj,false,0,m_local,1.5f),"scale");
+        const int row=m_local?0:2;
+        expected.r[row]=XMVectorScale(expected.r[row],1.5f);
+    }
+    auto same=[](const XMMATRIX& a,const XMMATRIX& b){
+        for(int i=0;i<4;i++)if(!XMVector4NearEqual(a.r[i],b.r[i],XMVectorReplicate(.0005f)))return false;
+        return true;
+    };
+    require(same(t->WorldNow(),expected),"axis mismatch");
+    h.Commit();
+    h.Restore(false);
+    require(h.RevisionId()==revision && same(t->WorldNow(),before) && panel.Selected(obj),"undo or selection");
+    h.Restore(true);
+    require(same(t->WorldNow(),expected) && panel.Selected(obj),"redo or selection");
+    obj->FixedUpdate(0.f);
+    if(frame==48){
+        SceneSerializer io;
+        const auto id=obj->ObjectId();
+        require(io.Serialize("smoke-gizmo.Vanaheim",&scene) && io.Deserialize("smoke-gizmo.Vanaheim",&scene,&panel),"reload");
+        h.Bind(&scene);
+        obj=scene.GetObjectByName("Low cover");
+        require(obj && obj->ObjectId()==id && same(obj->GetComponent<TransformComponent>()->WorldNow(),expected),"persisted transform");
+        panel.SetHighlightedGameObject(obj);
+        std::ofstream("smoke-qol01.txt")<<"VE-QOL-01 move rotate scale in local and world space, selection, undo, redo and reload passed\n";
+    }
+}catch(const std::exception& ex){
+    std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-01 frame "<<frame<<" "<<ex.what()<<std::endl;
 }

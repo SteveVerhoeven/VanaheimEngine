@@ -50,6 +50,12 @@ foreach ($n in 38..42) {
 if (!(Select-String -Quiet -Path "$evidence/smoke-qol09.txt" -Pattern '^VE-QOL-09 .*passed$')) {
     throw 'VE-QOL-09 verification incomplete'
 }
+foreach ($n in 43..48) {
+    if ((Get-Item "$evidence/smoke-qol01-$n.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing gizmo frame $n" }
+}
+if (!(Select-String -Quiet -Path "$evidence/smoke-qol01.txt" -Pattern '^VE-QOL-01 .*passed$')) {
+    throw 'VE-QOL-01 verification incomplete'
+}
 $exe = Get-Item 'bin/Release-*/Coldwatch/Coldwatch.exe'
 $bytes = [IO.File]::ReadAllBytes($exe.FullName)
 $offset = [BitConverter]::ToInt32($bytes,0x3c)

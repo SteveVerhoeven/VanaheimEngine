@@ -8,8 +8,14 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 4. Open Lighting and diagnostics. Change sun intensity, ambient color, exposure and fog; toggle directional shadows. Compare the concrete and textured steel; HDR exposure is applied during the full-screen composite. Compare the scene and confirm the shadow pass status.
 5. Check hierarchy, inspector, content browser, camera preview, scene save/open and normal editor exit. Report any freezes, visual artifacts, crashes or unexpected changes with screenshots, GPU/driver and BUILD-COMMIT.txt.
 
-CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 baseline frames and 27 editor interaction frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
+CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 baseline frames and 33 editor interaction frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## VE-QOL-01 | Transform spaces
+
+Select a rotated object. W, E and R select Move, Rotate and Scale. X changes the space for all three. Check the badge, drag one axis, undo and redo. Move applies to unlocked selection roots. Rotation and scale use the primary selection. With a custom pivot, check that its world position stays fixed. A world-space stretch on an oblique axis can require shear. Vanir rejects unrepresentable matrices and suggests local or uniform scaling. Save and reopen the scene and check viewport preferences after a normal exit.
+
+Frames 43–48 and `smoke-qol01.txt` cover the two spaces on a quarter-turned mesh, independent matrix expectations, retained selection, undo, redo and disk reload. Frame 11 continues to exercise handle hit tests. Physical mouse use remains a manual check.
 
 ## VE-QOL-09 | Grouped history
 
