@@ -160,8 +160,8 @@ public:
     std::string LayoutPath(int slot)const{return dir+"/workspace-"+std::to_string(slot);}
     bool ReadLayout(int slot,LayoutPreset& preset)const{
         if(slot<0 || slot>=layoutCount)return false;
-        std::ifstream file(LayoutPath(slot),std::ios::binary);
-        return file && preset.Read(file);
+        std::ifstream layoutFile(LayoutPath(slot),std::ios::binary);
+        return layoutFile && preset.Read(layoutFile);
     }
     bool SaveLayout(int slot,const std::string& name){
         if(!CanWrite() || slot<0 || slot>=layoutCount || !LayoutPreset::ValidName(name))return false;
