@@ -129,12 +129,26 @@ class EditorHistory final {
     std::weak_ptr<int> contents;
     Scene* scene=nullptr;
     Id sequence=0,saved=0,external=0,savedExternal=0;
-    bool pending=false;
+    bool pending=false,grouping=false;
+    void DiscardRedo(){
+        while(steps.size()>cursor+1)steps.pop_back();
+    }
+    bool LiveSelection(const std::vector<GameObject*>& objects,GameObject* target=nullptr) const {
+        if(contents.expired() || objects.empty())return false;
+        const auto& live=scene->GetObjects();
+        std::unordered_set<GameObject*> wanted(objects.begin(),objects.end());
+        if(target)wanted.insert(target);
+        // Compare addresses first. A drag may outlive deletion or history pruning.
+        for(auto* obj:live)if(!obj->GetToBeRemoved())wanted.erase(obj);
+        return wanted.empty();
+    }
     std::unordered_set<Id> isolated;
     double nextScan=0;
     size_t cursor=0;
     std::string hint;
+    bool parkedSinceTrim=false;
     void Trim(){
+        parkedSinceTrim=false;
         while(steps.size()>size_t(limit)+1){
             if(cursor){steps.pop_front();--cursor;}else steps.pop_back();
         }
@@ -148,6 +162,7 @@ class EditorHistory final {
         }
     }
     void Park(GameObject* obj){
+        parkedSinceTrim=true;
         obj->m_lifetime.reset();
         parked[obj->ObjectId()].reset(obj);
     }
@@ -158,16 +173,19 @@ public:
     Id RevisionId() const {return steps.empty()?0:steps[cursor].number;}
     bool Dirty() const {return RevisionId()!=saved || external!=savedExternal;}
     // Geometry replacement is not a replayable property. Undo must not mark it saved.
-    void MarkExternal(){++external;pending=true;}
+    void MarkExternal(){
+        ++external;pending=true;
+        if(Can(true)){DiscardRedo();Trim();}
+    }
     Id ExternalId() const {return external;}
     void MarkSaved(){saved=RevisionId();savedExternal=external;}
     void MarkRecovered(){saved=0;}
     void Bind(Scene* next){
-        if(!next)return;
-        if(!contents.expired() && next->Contents().lock()==contents.lock())return;
+        if(next && !contents.expired() && next->Contents().lock()==contents.lock())return;
         if(!contents.expired())ClearIsolation();
         isolated.clear();
-        scene=next;contents=scene->Contents();steps.clear();parked.clear();cursor=0;
+        scene=next;contents=scene?scene->Contents():std::weak_ptr<int>{};
+        steps.clear();parked.clear();cursor=0;pending=false;nextScan=0;
         hint.clear();message.clear();Commit();MarkSaved();
     }
     bool Isolated() const {return !isolated.empty();}
@@ -217,6 +235,22 @@ public:
     }
     void Label(const char* label){hint=label;}
     bool Can(bool redo) const {return !contents.expired() && (redo?cursor+1<steps.size():cursor>0);}
+    // Explicit, synchronous commands can call existing Commit-based helpers.
+    // The outermost command owns the label and the only resulting revision.
+    template<class Edit> void Group(const char* label,Edit edit){
+        if(contents.expired())return;
+        if(grouping){edit();return;}
+        Commit();
+        grouping=true;
+        try{edit();}
+        catch(...){
+            grouping=false;
+            Label(label);Commit(); // Keep any applied part undoable.
+            throw;
+        }
+        grouping=false;
+        Label(label);Commit();
+    }
     void Observe(){
         if(ImGui::IsMouseDown(0) || ImGui::IsAnyItemActive()){pending=true;return;}
         const double now=ImGui::GetTime();
@@ -226,7 +260,7 @@ public:
         Commit();
     }
     void Commit(){
-        if(contents.expired())return;
+        if(grouping || contents.expired())return;
         const Revision* old=steps.empty()?nullptr:&steps[cursor];
         Revision next;
         next.lights=scene->GetLighting();next.shadows=scene->AreShadowsEnabled();
@@ -260,15 +294,20 @@ public:
             changed=true;
             next.rows.emplace_back(std::make_shared<Record>(std::move(state)));
         }
-        if(!changed){hint.clear();return;}
+        if(!changed){
+            hint.clear();
+            // A group may create and delete the same object without a revision.
+            if(parkedSinceTrim)Trim();
+            return;
+        }
         next.label=hint.empty()?action:hint;hint.clear();
         next.number=++sequence;
-        while(steps.size()>cursor+1)steps.pop_back();
+        DiscardRedo();
         steps.push_back(std::move(next));cursor=steps.size()-1;Trim();
     }
     // Only selected roots change parent. Descendants follow without a second transform.
     bool Attach(const std::vector<GameObject*>& selection,GameObject* target,bool before=false){
-        if(contents.expired() || selection.empty() || (before && !target))return false;
+        if(!LiveSelection(selection,target) || (before && !target))return false;
         auto& live=scene->m_pGameObjects;
         std::unordered_set<GameObject*> selected(selection.begin(),selection.end());
         auto* parent=before?target->Parent():target;
@@ -307,7 +346,7 @@ public:
         Label(before?"Reorder":parent?"Attach":"Detach");Commit();return true;
     }
     bool Erase(const std::vector<GameObject*>& roots){
-        if(contents.expired() || roots.empty())return false;
+        if(!LiveSelection(roots))return false;
         Commit();
         std::unordered_set<GameObject*> selected(roots.begin(),roots.end()),group;
         for(auto* obj:scene->GetObjects()){
@@ -325,11 +364,17 @@ public:
         hint="Delete "+std::to_string(group.size())+" object(s)";Commit();return true;
     }
     bool Jump(size_t index){
-        if(contents.expired() || index>=steps.size() || index==cursor)return false;
+        if(grouping || contents.expired() || index>=steps.size() || index==cursor)return false;
         auto& target=steps[index];
         std::unordered_map<Id,GameObject*> all;
-        for(auto* obj:scene->GetObjects())all[obj->ObjectId()]=obj;
-        for(auto& pair:parked)all[pair.first]=pair.second.get();
+        for(auto* obj:scene->GetObjects()){
+            if(obj->GetToBeRemoved() || !all.emplace(obj->ObjectId(),obj).second){
+                message="Scene objects changed outside history. Finish removal or reopen the scene.";return false;
+            }
+        }
+        for(auto& pair:parked)if(!all.emplace(pair.first,pair.second.get()).second){
+            message="A restored object ID would collide with a live object.";return false;
+        }
         std::unordered_set<Id> keep;
         std::vector<GameObject*> result;
         for(auto& row:target.rows){
@@ -367,7 +412,7 @@ public:
             if(row->parent)obj->Reparent(all.at(row->parent),false);
         }
         scene->SetLighting(target.lights);scene->EnableShadows(target.shadows);
-        cursor=index;message.clear();hint.clear();return true;
+        cursor=index;message.clear();hint.clear();UpdateIsolation();return true;
     }
     void Restore(bool redo){
         Commit();
@@ -377,6 +422,14 @@ public:
         if(!show || contents.expired())return;
         ImGui::SetNextWindowSize({355,340},ImGuiCond_FirstUseEver);
         if(ImGui::Begin("History",&show)){
+            for(int i=0;i<2;++i){
+                if(i)ImGui::SameLine();
+                ImGui::BeginDisabled(!Can(i!=0));
+                if(ImGui::Button(i?"Redo":"Undo"))Restore(i!=0);
+                ImGui::EndDisabled();
+            }
+            ImGui::SameLine();
+            ImGui::TextDisabled("%d undo / %d redo",int(cursor),int(steps.size()-cursor-1));
             if(ImGui::SliderInt("Edit limit",&limit,4,256,"%d",ImGuiSliderFlags_AlwaysClamp))Trim();
             if(!message.empty())ImGui::TextWrapped("%s",message.c_str());
             for(size_t i=0;i<steps.size();++i){

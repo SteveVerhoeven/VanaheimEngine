@@ -58,14 +58,13 @@ void Create(Shape shape,float u,float v){
     const float step=editor->GetUI<ViewportUI>()->PlacementStep();
     at={Snap(at.x,step),Snap(at.y,step),Snap(at.z,step)};
     history.Bind(scene);
-    history.Commit();
-    if(auto* obj=Place(*scene,shape,at,collider)){
-        history.ClearIsolation();
-        panel->SetHighlightedGameObject(obj);
-        history.Label("Create primitive");
-        history.Commit();
-        status="Added "+obj->GetComponent<NameComponent>()->GetName();
-    }else status="Mesh upload failed.";
+    history.Group("Create primitive",[&]{
+        if(auto* obj=Place(*scene,shape,at,collider)){
+            history.ClearIsolation();
+            panel->SetHighlightedGameObject(obj);
+            status="Added "+obj->GetComponent<NameComponent>()->GetName();
+        }else status="Mesh upload failed.";
+    });
 }
 
 void Palette(){

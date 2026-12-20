@@ -8,8 +8,14 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 4. Open Lighting and diagnostics. Change sun intensity, ambient color, exposure and fog; toggle directional shadows. Compare the concrete and textured steel; HDR exposure is applied during the full-screen composite. Compare the scene and confirm the shadow pass status.
 5. Check hierarchy, inspector, content browser, camera preview, scene save/open and normal editor exit. Report any freezes, visual artifacts, crashes or unexpected changes with screenshots, GPU/driver and BUILD-COMMIT.txt.
 
-CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 baseline frames and 22 editor interaction frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
+CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 baseline frames and 27 editor interaction frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## VE-QOL-09 | Grouped history
+
+Open History and note the undo and redo counts. Create a primitive with a collider. Select two objects and add Spin, then paste or reset their transforms. Each command should use one revision. Delete the parent and child together. Undo should restore the hierarchy, mesh visibility and components without reviving the deleted selection. Redo should remove the branch again. Undo and make a different edit to discard redo. A no-op keeps redo. Geometry replacements are still outside the replayable history and mark the scene dirty.
+
+Check `smoke-qol09.txt` and consecutive frames 38–42. The packaged editor checks nested commands, a stale drop target, parent and child identity, registered components, branching, external edits and format 3 reload. Human input and drag/drop acceptance remain separate.
 
 ## VE-UI-02 | Grouped editor
 

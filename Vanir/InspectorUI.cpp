@@ -210,13 +210,14 @@ void InspectorUI::DrawComponents()
             }
             const bool paste=ImGui::MenuItem("Paste to selection",nullptr,false,copied);
             if(paste || ImGui::MenuItem("Reset selection")){
-                RecordTransform();
-                for(auto* obj:Selection())if(!obj->locked){
-                    auto* t=obj->GetComponent<TransformComponent>();
-                    t->Translate(paste?translation:DirectX::XMFLOAT3{});
-                    t->SetLocalRotation(paste?rotation:DirectX::XMFLOAT4{0,0,0,1});
-                    t->Scale(paste?scale:DirectX::XMFLOAT3{1,1,1});
-                }
+                History().Group(paste?"Paste transforms":"Reset transforms",[&]{
+                    for(auto* obj:Selection())if(!obj->locked){
+                        auto* t=obj->GetComponent<TransformComponent>();
+                        t->Translate(paste?translation:DirectX::XMFLOAT3{});
+                        t->SetLocalRotation(paste?rotation:DirectX::XMFLOAT4{0,0,0,1});
+                        t->Scale(paste?scale:DirectX::XMFLOAT3{1,1,1});
+                    }
+                });
             }
             ImGui::Checkbox("Link scale axes",&linked);
             ImGui::Separator();
@@ -775,13 +776,10 @@ void InspectorUI::AddComponent()
     if(frame>=18 && frame<=20)
         std::ofstream("smoke-ui03.txt",std::ios::app)<<frame<<" matches="<<count<<" query="<<query<<std::endl;
     if(chosen){
-        History().Commit();
         try{
-            if(chosen->Attach(objects)){
-                History().Label("Add component");
-                History().Commit();
-                ImGui::CloseCurrentPopup();
-            }
+            History().Group("Add component",[&]{
+                if(chosen->Attach(objects))ImGui::CloseCurrentPopup();
+            });
         }catch(const std::exception& ex){error=std::string("Cannot add ")+chosen->name+". "+ex.what();}
         catch(...){error="Component initialization failed.";}
     }

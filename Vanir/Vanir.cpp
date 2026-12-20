@@ -7,6 +7,7 @@
 #include "ProfilerUI.h"
 #include "EditorHistory.h"
 #include "EditorSession.h"
+#include "HistorySmoke.h"
 #include "AssetShelf.h"
 #include "Landscape.h"
 #include "PlayControls.h"
@@ -223,6 +224,7 @@ void Vanir::Prerender()
         const int n=ImGui::GetFrameCount();
         Blockout::Smoke(n,*activeScene(),*inspector);
         Examples::Smoke(n);
+        HistorySmoke::Run(n,*activeScene(),*inspector);
         if(n==11)editorLayout.viewTools=false;
         if(n==12)editorLayout.viewTools=true;
         if(n==16)editorLayout.transform=editorLayout.advice=false;
@@ -835,6 +837,11 @@ void Vanir::Postrender()
         const auto file="smoke-ui01-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"UI capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && frame>=38 && frame<=42){
+        const auto file="smoke-qol09-"+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-09 capture failed "<<frame<<std::endl;
     }
     if(ControlHelp::Smoke() && frame>=34 && frame<=37){
         const auto file="smoke-ui07-"+std::to_string(frame)+".bmp";

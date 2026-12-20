@@ -44,6 +44,12 @@ foreach ($n in 34..37) {
 if (!(Select-String -Quiet -SimpleMatch -Path "$evidence/smoke-ui07.txt" -Pattern 'edited copy and pristine reopen passed')) {
     throw 'Example Scenes did not round-trip'
 }
+foreach ($n in 38..42) {
+    if ((Get-Item "$evidence/smoke-qol09-$n.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing history frame $n" }
+}
+if (!(Select-String -Quiet -Path "$evidence/smoke-qol09.txt" -Pattern '^VE-QOL-09 .*passed$')) {
+    throw 'VE-QOL-09 verification incomplete'
+}
 $exe = Get-Item 'bin/Release-*/Coldwatch/Coldwatch.exe'
 $bytes = [IO.File]::ReadAllBytes($exe.FullName)
 $offset = [BitConverter]::ToInt32($bytes,0x3c)
