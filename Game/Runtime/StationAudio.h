@@ -15,7 +15,7 @@ class StationAudio final {
         IXAudio2SourceVoice* output=nullptr;
         Physics::Id body=0;
         SpatialAudio::Source source;
-        SpatialAudio::Stereo gains;
+        SpatialAudio::Stereo dry,gains;
         unsigned triggers=0;
     };
     Voice voices[StationSounds::Count];
@@ -47,6 +47,15 @@ class StationAudio final {
         buffer.LoopCount=StationSounds::Loops(cue)?XAUDIO2_LOOP_INFINITE:0;
         buffer.Flags=XAUDIO2_END_OF_STREAM;
         return SUCCEEDED(voices[cue].output->SubmitSourceBuffer(&buffer));
+    }
+    void ApplyMix(Cue cue){
+        auto& v=voices[cue];
+        const float group=cue==StationSounds::Wind?ambience:cue==StationSounds::Score?music:effects;
+        v.gains=SpatialAudio::Mix(v.dry,group,muted);
+        if(!engine)return;
+        const float matrix[]={v.gains.left,v.gains.right};
+        if(FAILED(v.output->SetOutputMatrix(stereo,1,2,matrix)) ||
+           FAILED(v.output->SetVolume(1.f)))Close();
     }
     bool Open(){
         const auto hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
@@ -108,9 +117,13 @@ public:
     }
     void Suspend(bool value){
         suspended=value;
-        if(!engine)return;
-        if(value)engine->StopEngine();
-        else if(FAILED(engine->StartEngine()))Close();
+        if(value){
+            if(engine)engine->StopEngine();
+            return;
+        }
+        // Commit edits from the pause menu before restarting the device.
+        for(int i=0;i<StationSounds::Count;++i)ApplyMix(static_cast<Cue>(i));
+        if(engine && FAILED(engine->StartEngine()))Close();
     }
     void Update(SpatialAudio::Listener ear,const Physics::World& simulation,
                 const Gameplay::Interactions& actions){
@@ -127,18 +140,10 @@ public:
             const bool trigger=!Loops(cue) && std::find(actions.changed.begin(),
                 actions.changed.end(),v.body)!=actions.changed.end();
             if(trigger)++v.triggers;
-            const float group=cue==Wind?ambience:cue==Score?music:effects;
-            auto gain=v.body?SpatialAudio::Pan(ear,v.source):
+            v.dry=v.body?SpatialAudio::Pan(ear,v.source):
                 cue==Wind?SpatialAudio::Stereo{.13f,.13f}:SpatialAudio::Stereo{.085f,.085f};
-            const float volume=muted?0.f:group;
-            v.gains={gain.left*volume,gain.right*volume};
-            if(!engine)continue;
-            const float matrix[]={v.gains.left,v.gains.right};
-            if(FAILED(v.output->SetOutputMatrix(stereo,1,2,matrix)) ||
-               FAILED(v.output->SetVolume(1.f)) || (trigger && !Submit(cue))){
-                Close();
-                return;
-            }
+            ApplyMix(cue);
+            if(engine && trigger && !Submit(cue))Close();
         }
     }
 };

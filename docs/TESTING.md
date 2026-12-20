@@ -82,7 +82,7 @@ For portable checks, compile tests/ShadowVisibilityTests.cpp and tests/FrameProf
 1. On x64, Launch-Coldwatch.cmd starts Coldwatch/Coldwatch.exe. The separate coldwatch-windows-x64 archive contains no editor. Extract to a path containing spaces, launch the executable from another working directory and check that Signal 07 loads directly. Check that no editor layout or recovery files appear.
 2. Use Esc for pause, audio, restart and quit. Check Alt+Tab pause and F8 profiling. Complete both fuse objectives, restore the signal and replay with Enter. Verify input, output audio, window focus and GPU behaviour manually.
 3. Vanir.exe --coldwatch remains the editor preview path on both architectures. The x86 launcher uses that path and Esc returns to editing. References to opening the editor from a mission below apply to this preview.
-4. The Windows x64 WARP job launches a separate copy of the game with no Vanir directory. Check smoke-standalone.txt, 16 rows in smoke-runtime-profile.txt and consecutive captures smoke-v097-runtime-02.bmp through 07.bmp. The test advances movement, pauses, resumes and starts a fresh session.
+4. The Windows x64 WARP job launches a separate copy of the game with no Vanir directory. Check smoke-standalone.txt, 23 rows in smoke-runtime-profile.txt and consecutive captures smoke-v097-runtime-02.bmp through 07.bmp. The test advances movement, pauses, resumes and starts a fresh session.
 
 ## v0.9.6 Frame profiler
 
@@ -110,6 +110,10 @@ For portable checks, compile tests/ShadowVisibilityTests.cpp and tests/FrameProf
 5. The packaged smoke test also follows a second route through the actual mission using controller input, aim and interaction. Check smoke-navigation.txt for successful extraction at full health. Portable checks run with `g++ -std=c++17 tests/NavigationTests.cpp -o nav-tests && ./nav-tests`. Verify map readability, controls and hardware rendering separately on a Windows desktop.
 
 ## v0.9.3 spatial audio
+
+Press F7 in standalone Coldwatch to inspect the cable and heater stereo gains. The numbers show the linear mix after Effects and Mute. The mirrored bars use a square-root scale for quiet sources. The panel hides while paused. Change Effects or Mute during pause and confirm that the new mix applies immediately on resume.
+
+The x64 DX11 WARP run records a stationary half-turn in consecutive frames `smoke-v093-stereo-17.bmp` through `smoke-v093-stereo-23.bmp`. Compare the displayed gains with `smoke-stereo.txt`. The two sources must trade sides. The packaged editor on both architectures also checks mixer changes before the first resumed tick. Output remains offline in smoke mode. Audible playback still needs a device.
 
 1. Launch Coldwatch from the extracted Windows package. Use stereo headphones at low volume. In Audio, lower Music and Ambience separately. Check that the electrical crackle is left of spawn and the heater hum is on the right. Turn 180 degrees to swap sides. Walk closer to each source and then to the exit to check attenuation.
 2. Collect both fuses. Each plays a different chime once. The locked desk should stay quiet. Opening the gate produces a short mechanical sound at the gate. Check that Effects changes these cues independently of wind and music.

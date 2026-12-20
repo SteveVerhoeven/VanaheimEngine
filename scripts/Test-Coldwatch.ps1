@@ -129,8 +129,16 @@ try {
     if ((Test-Path "$dir/imgui.ini") -or (Test-Path "$dir/Recovery")) { throw 'Editor settings in standalone' }
     Get-Content "$dir/smoke-standalone.txt"
     $rows = @(Import-Csv "$dir/smoke-runtime-profile.txt")
-    if ($rows.Count -ne 16 -or ($rows | Where-Object { $_.mode -ne 'play' -or [int]$_.draws -lt 1 })) {
+    if ($rows.Count -ne 23 -or ($rows | Where-Object { $_.mode -ne 'play' -or [int]$_.draws -lt 1 })) {
         throw 'Invalid standalone frame profile'
+    }
+    $mix = @(Import-Csv "$dir/smoke-stereo.txt")
+    if ($mix.Count -ne 7) { throw 'Missing stereo gain samples' }
+    foreach ($n in 17..23) {
+        if ([int]$mix[$n-17].frame -ne $n -or
+            (Get-Item "$dir/smoke-v093-stereo-$n.bmp" -ErrorAction Stop).Length -lt 1024) {
+            throw "Missing stereo turn frame $n"
+        }
     }
     foreach ($n in 2..7) {
         if ((Get-Item "$dir/smoke-v097-runtime-0$n.bmp").Length -lt 1024) { throw "Missing runtime frame $n" }

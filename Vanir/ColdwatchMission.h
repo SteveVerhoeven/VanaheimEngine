@@ -118,8 +118,23 @@ inline void TestSignalStation(GameObject& eye){
     const float frozen=skin.controller.Weight();
     play->Advance(.2f);
     if(skin.controller.Weight()!=frozen)throw std::runtime_error("Blend advanced on Pause");
+    const auto pausedTick=play->Ticks();
+    const auto wind=sound.Gains(StationSounds::Wind);
+    const auto score=sound.Gains(StationSounds::Score);
+    play->audio.effects*=.5f;
     play->Pause(false);
+    if(sound.Gains(StationSounds::Cable).left!=west.left*.5f ||
+       sound.Gains(StationSounds::Heater).right!=east.right*.5f ||
+       sound.Gains(StationSounds::Wind).left!=wind.left ||
+       sound.Gains(StationSounds::Score).right!=score.right || play->Ticks()!=pausedTick)
+        throw std::runtime_error("Pause mixer changed other buses or failed to refresh");
+    play->Pause(true);
+    play->audio.effects*=2.f;
     play->audio.muted=true;
+    play->Pause(false);
+    if(play->Ticks()!=pausedTick || sound.Gains(StationSounds::Cable).left!=0 ||
+       sound.Gains(StationSounds::Wind).left!=0 || sound.Gains(StationSounds::Score).right!=0)
+        throw std::runtime_error("Mute was not applied before resume");
     step(1);
     if(sound.Suspended() || sound.Gains(StationSounds::Cable).left!=0 ||
        sound.Gains(StationSounds::Wind).left!=0 || sound.Gains(StationSounds::Score).right!=0)
@@ -193,7 +208,7 @@ inline void TestSignalStation(GameObject& eye){
        sound.Gains(StationSounds::Cable).left!=0 || sound.Gains(StationSounds::Heater).right!=0)
         throw std::runtime_error("Station audio events or distance cutoff failed");
     std::ofstream("smoke-audio.txt")<<"Offline PCM and mix passed. Cable L, heater R, mute, pause, "
-        "resume, two pickup cues, gate, distance cutoff, completion. No hardware playback tested.\n";
+        "resume with bus isolation and immediate mute, two pickup cues, gate, distance cutoff, completion. No hardware playback tested.\n";
     play.reset();
     TestStationNavigation(bytes,eye);
     if(GameObject::LiveCount()!=before || SceneSerializer{}.Snapshot(source)!=bytes)

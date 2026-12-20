@@ -21,6 +21,14 @@ int main(){
     assert(at({0,4,0}).right<above.right && at({0,10,0}).left==0 && at({11,0,0}).right==0);
     assert(at({std::numeric_limits<float>::quiet_NaN(),0,0}).left==0);
     assert(Pan({},{{},0,1}).left==0);
+    const auto inf=std::numeric_limits<float>::infinity();
+    assert(Pan({},{{1,0,0},inf,1}).right==0);
+    const auto half=Mix(left,.5f,false);
+    assert(half.left==left.left*.5f && half.right==left.right*.5f);
+    assert(Mix(left,1,true).left==0 && Mix(left,1,true).right==0);
+    assert(Mix(left,1,false).left==left.left && Mix(left,1,false).right==left.right);
+    assert(Mix(left,-1,false).left==0 && Mix(left,2,false).right==left.right);
+    assert(Mix(left,inf,false).right==0 && Mix(left,NAN,false).left==0);
     for(int i=0;i<StationSounds::Count;++i){
         const auto cue=static_cast<StationSounds::Cue>(i);
         const auto& pcm=StationSounds::Samples(cue);
@@ -30,5 +38,5 @@ int main(){
         assert(energy/pcm.size()>1000000.);
     }
     assert(StationSounds::Samples(StationSounds::WestFuse)!=StationSounds::Samples(StationSounds::EastFuse));
-    std::cout<<"Spatial audio passed: yaw, distance, height, cutoff, invalid input and seven PCM clips.\n";
+    std::cout<<"Spatial audio passed: yaw, distance, height, cutoff, bus level, mute, invalid input and seven PCM clips.\n";
 }

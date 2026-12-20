@@ -16,7 +16,8 @@
 #include <stdexcept>
 
 namespace {
-constexpr unsigned smokeFrames=16;
+constexpr unsigned audioFirst=17, audioLast=23;
+constexpr unsigned smokeFrames=audioLast;
 constexpr const char* fontPath="../VanaheimEngine/Resources/Fonts/Roboto/Roboto-Regular.ttf";
 
 void SelectGameDirectory(){
@@ -36,7 +37,7 @@ void SelectGameDirectory(){
 
 class GameHost final : public Application {
     const bool smoke;
-    bool platform=false,renderer=false,restart=false,profile=false;
+    bool platform=false,renderer=false,restart=false,profile=false,mixVisible=false;
     unsigned frame=0;
     std::string snapshot,packLabel;
     std::unique_ptr<PlaySession> play;
@@ -66,9 +67,63 @@ class GameHost final : public Application {
         if(frame==6)play->Pause(true);
         if(frame==7)play->Pause(false);
         const auto before=play->Ticks();
-        play->input.forward=1.f;
+        const bool turn=frame>=audioFirst && frame<=audioLast;
+        play->input.forward=turn?0.f:1.f;
+        if(turn && frame>audioFirst)play->input.lookX=3.14159265f/(audioLast-audioFirst);
         play->Advance(1.f/60.f);
         if(play->Ticks()!=before+(frame==6?0u:1u))throw std::runtime_error("Runtime tick failed");
+    }
+
+    void StereoPanel(){
+        const auto& audio=play->audio;
+        const auto* view=ImGui::GetMainViewport();
+        const float font=ImGui::GetFontSize();
+        ImGui::SetNextWindowViewport(view->ID);
+        ImGui::SetNextWindowPos({view->Pos.x+12,view->Pos.y+font*4.5f},ImGuiCond_Always);
+        ImGui::SetNextWindowSize({20.f*font,0});
+        constexpr auto flags=ImGuiWindowFlags_NoDecoration|ImGuiWindowFlags_NoInputs|
+            ImGuiWindowFlags_NoDocking|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoFocusOnAppearing;
+        const bool shown=ImGui::Begin("##StereoMix",nullptr,flags);
+        if(shown){
+            ImGui::TextColored({.43f,.94f,.84f,1.f},"SPATIAL AUDIO    /    F7");
+            ImGui::TextDisabled("%s   /   Linear gain",audio.Available()?"XAudio2":"Offline");
+            ImGui::Separator();
+            const auto row=[&](const char* name,SpatialAudio::Stereo gain){
+                ImGui::Text("%-7s   L %.3f    R %.3f",name,gain.left,gain.right);
+                const auto p=ImGui::GetCursorScreenPos();
+                auto* draw=ImGui::GetWindowDrawList();
+                const float w=ImGui::GetContentRegionAvail().x, mid=p.x+w*.5f;
+                const float h=font*.38f;
+                draw->AddRectFilled(p,{p.x+w,p.y+h},IM_COL32(44,68,81,255),2);
+                // Square-root scale keeps quiet emitters legible. Values above are linear.
+                const float half=w*.5f-1.f;
+                draw->AddRectFilled({mid-1-half*std::sqrt(gain.left),p.y},{mid-1,p.y+h},IM_COL32(92,232,204,255));
+                draw->AddRectFilled({mid+1,p.y},{mid+1+half*std::sqrt(gain.right),p.y+h},IM_COL32(255,191,100,255));
+                ImGui::Dummy({w,h+3});
+            };
+            row("Cable",audio.Gains(StationSounds::Cable));
+            row("Heater",audio.Gains(StationSounds::Heater));
+            if(audio.muted)ImGui::TextDisabled("Muted");
+        }
+        ImGui::End();
+        if(smoke && !shown)throw std::runtime_error("Stereo gain display hidden");
+    }
+    void CaptureStereo(Graphics* gfx){
+        const auto& audio=play->audio;
+        const auto cable=audio.Gains(StationSounds::Cable);
+        const auto heater=audio.Gains(StationSounds::Heater);
+        if(!audio.Enabled() || audio.Available() || audio.Suspended() ||
+           !(cable.left>0 && cable.right>0 && heater.left>0 && heater.right>0) ||
+           (frame==audioFirst && !(cable.left>cable.right && heater.right>heater.left)) ||
+           (frame==audioLast && !(cable.right>cable.left && heater.left>heater.right)))
+            throw std::runtime_error("Offline station stereo turn failed");
+        const auto path="smoke-v093-stereo-"+std::to_string(frame)+".bmp";
+        if(FAILED(gfx->CaptureSmokeFrame(path.c_str())))throw std::runtime_error("Stereo capture failed");
+        std::ofstream trace("smoke-stereo.txt",frame==audioFirst?std::ios::trunc:std::ios::app);
+        if(frame==audioFirst)trace<<"frame,yaw,cableL,cableR,heaterL,heaterR\n";
+        trace<<frame<<','<<play->Bodies().Player()->Yaw()<<','<<cable.left<<','<<cable.right
+             <<','<<heater.left<<','<<heater.right<<std::endl;
+        if(!trace)throw std::runtime_error("Stereo trace write failed");
     }
 
     void PauseMenu(){
@@ -83,7 +138,7 @@ class GameHost final : public Application {
         ImGui::TextWrapped("Recover both fuses and restore the rail signal. Follow the route to the exit.");
         ImGui::TextDisabled("WASD move    Shift sprint    Space jump");
         ImGui::TextDisabled("RMB look    Q / E turn    F use    R reset");
-        ImGui::TextDisabled("N map    F8 profiler");
+        ImGui::TextDisabled("N map    F7 stereo    F8 profiler");
         if(sound.Available()){
             ImGui::Checkbox("Mute",&sound.muted);
             ImGui::SliderFloat("Effects",&sound.effects,0.f,1.f,"%.2f",ImGuiSliderFlags_AlwaysClamp);
@@ -159,6 +214,7 @@ public:
     void Render() override{
         if(!smoke && !ImGui::GetIO().WantTextInput){
             auto pressed=[](ImGuiKey key){return ImGui::IsKeyPressed(key,false);};
+            if(pressed(ImGuiKey_F7))mixVisible=!mixVisible;
             if(pressed(ImGuiKey_F8))profile=!profile;
             if(play->Complete()){
                 if(pressed(ImGuiKey_Enter))restart=true;
@@ -193,7 +249,9 @@ public:
         }
         ImGui::End();
         if(play->Paused())PauseMenu();
-        if(profile || (smoke && frame>=8)){
+        if(!play->Paused() && !play->Complete() && (mixVisible || (smoke && frame>=audioFirst && frame<=audioLast)))
+            StereoPanel();
+        if(profile || (smoke && frame>=8 && frame<=16)){
             const bool visible=ProfilerUI::Overlay(Locator::GetGraphicsService()->profiler.history,smoke,packLabel.c_str());
             if(smoke && !visible)throw std::runtime_error("Game data overlay missing");
         }
@@ -218,10 +276,11 @@ public:
         }
         // The profiler displays the last completed frame. Frame 12 shows
         // the reference sample, 13 shows the optimized sample at the same tick.
-        if(frame>=12 && frame<=smokeFrames){
+        if(frame>=12 && frame<=16){
             const auto path="smoke-v099-shadows-"+std::to_string(frame)+".bmp";
             if(FAILED(gfx->CaptureSmokeFrame(path.c_str())))throw std::runtime_error("Shadow overlay capture failed");
         }
+        if(frame>=audioFirst && frame<=audioLast)CaptureStereo(gfx);
         if(frame==smokeFrames){
             if(Locator::GetEditorService() || !play->World().GetShadowDraws() || !play->Ticks())
                 throw std::runtime_error("Standalone scene failed");
