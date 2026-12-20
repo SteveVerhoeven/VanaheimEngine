@@ -527,6 +527,7 @@ try
     Scene sample;
     auto* rotor=new GameObject("Test rotor");
     sample.AddGameObject(rotor);
+    rotor->hidden=true;
     EditorHistory edits;
     edits.Bind(&sample);
     check(Components::spin.Add(*rotor),"Add behaviour");
@@ -547,6 +548,7 @@ try
         m_play=PlaySession::Start(bytes,*eye);
         auto& world=m_play->World();
         auto* clone=world.GetObjectByName("Test rotor");
+        check(clone && !clone->Hidden() && rotor->Hidden(),"Editor hiding leaked into Play");
         check(clone && clone!=rotor && world.GetSceneCamera()!=eye &&
             Locator::GetResourceManagerService()!=original && scenes->Playing(),"Shared runtime state");
         const auto life=clone->Lifetime();
@@ -942,6 +944,11 @@ void Vanir::Postrender()
         const auto file="smoke-qol17-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-17 capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && frame>=92 && frame<=95){
+        const auto file="smoke-qol18-"+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-18 capture failed "<<frame<<std::endl;
     }
     if(ControlHelp::Smoke() && frame>=69 && frame<=75){
         const auto file="smoke-qol12-"+std::to_string(frame)+".bmp";

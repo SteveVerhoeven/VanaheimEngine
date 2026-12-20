@@ -13,7 +13,7 @@ struct ReloadScope {
     ~ReloadScope(){Locator::ProvideResourceService(original);}
 };
 inline void Run(int n,Scene& scene,InspectorUI& panel) try {
-    if(n<76 || n>91)return;
+    if(n<76 || n>95)return;
     auto& h=panel.History();
     auto find=[&](const char* name){return scene.GetObjectByName(name);};
     static GameObject::Id bookmark=0,baseline=0;
@@ -112,7 +112,7 @@ inline void Run(int n,Scene& scene,InspectorUI& panel) try {
             std::ofstream("smoke-qol16.txt")<<"VE-QOL-16 nested folder, undo, redo, world pose and reload passed\n";
         }
     }
-    if(n>=88){
+    if(n>=88 && n<92){
         auto* a=find("Survey box");
         auto* b=find("Survey sphere");
         Check((a || n==91) && b,"lock targets");
@@ -144,6 +144,34 @@ inline void Run(int n,Scene& scene,InspectorUI& panel) try {
             Check(a && !a->locked,"undo unlocked deletion");
             panel.SetHighlightedGameObject(a);
             std::ofstream("smoke-qol17.txt")<<"VE-QOL-17 lock, blocked edits and deletion, reload, unlock and undo passed\n";
+        }
+    }
+    if(n>=92){
+        auto* a=find("Survey box");
+        auto* b=find("Survey sphere");
+        Check(a && b,"visibility targets");
+        if(n==92)Check(h.SetHidden({b},true) && b->Hidden() && !a->Hidden(),"editor hide");
+        if(n==93){
+            h.ToggleIsolation({a});
+            Check(h.Isolated() && !a->Hidden() && find("Survey anchor")->Hidden(),"solo selection");
+            SceneSerializer io;
+            const auto snapshot=io.Snapshot(scene);
+            ReloadScope resources;
+            Scene restored;
+            Check(io.RestoreSnapshot(snapshot,restored),"visibility reload");
+            auto* sphere=restored.GetObjectByName("Survey sphere");
+            auto* anchor=restored.GetObjectByName("Survey anchor");
+            Check(sphere && sphere->Hidden() && anchor && !anchor->Hidden() &&
+                sphere->GetComponent<RenderComponent>()->GetCanRenderComponent(),"hidden persistence or leaked isolation");
+        }
+        if(n==94){
+            h.ClearIsolation();
+            Check(!h.Isolated() && b->Hidden() && !find("Survey anchor")->Hidden(),"exit isolation");
+        }
+        if(n==95){
+            h.Restore(false);
+            Check(!b->Hidden() && b->GetComponent<RenderComponent>()->GetCanRenderComponent(),"undo hide");
+            std::ofstream("smoke-qol18.txt")<<"VE-QOL-18 hide, isolate, reload, restore and renderer independence passed\n";
         }
     }
 }catch(const std::exception& e){

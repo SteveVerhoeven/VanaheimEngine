@@ -248,6 +248,10 @@ void HierarchyUI::Draw()
             }
             receive(obj);
             if(ImGui::BeginPopupContextItem()){
+                if(ImGui::MenuItem(obj->hidden?"Show selection in editor":"Hide selection in editor")){
+                    if(!m_pInspectorUI->Selected(obj))m_pInspectorUI->SetHighlightedGameObject(obj);
+                    m_pInspectorUI->History().SetHidden(m_pInspectorUI->Selection(),!obj->hidden);
+                }
                 if(ImGui::MenuItem(obj->favourite?"Remove favourite":"Add favourite"))
                     m_pInspectorUI->History().ToggleFavourite(obj->ObjectId());
                 if(ImGui::MenuItem(obj->locked?"Unlock branch":"Lock branch")){
@@ -282,7 +286,7 @@ void HierarchyUI::Draw()
             const float s=ImGui::GetFontSize()/15.f;
             if(ImGui::InvisibleButton(id,{19*s,18*s})){
                 if(lock)m_pInspectorUI->History().SetLock(obj,!flag,false);
-                else flag=!flag;
+                else m_pInspectorUI->History().SetHidden({obj},!flag);
             }
             auto* painter=ImGui::GetWindowDrawList();
             if(!ImGui::IsItemVisible())return;

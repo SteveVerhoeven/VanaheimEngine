@@ -188,6 +188,13 @@ public:
         steps.clear();parked.clear();cursor=0;pending=false;nextScan=0;
         hint.clear();message.clear();Commit();MarkSaved();
     }
+    bool SetHidden(const std::vector<GameObject*>& objects,bool hidden){
+        if(!LiveSelection(objects))return false;
+        Group(hidden?"Hide in editor":"Show in editor",[&]{
+            for(auto* obj:objects)obj->hidden=hidden;
+        });
+        return true;
+    }
     bool SetLock(GameObject* root,bool state,bool branch){
         if(!LiveSelection({root}))return false;
         Group(state?"Lock editing":"Unlock editing",[&]{

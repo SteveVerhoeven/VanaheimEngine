@@ -422,3 +422,4 @@ Check that cancelling a dirty-document prompt preserves the scene and filename. 
 - Windows smoke checks the commands on a disposable scene. Retain the numbered BMP files. Physical GPU, audible playback and manual editor/game checks remain separate.
 - VE-QOL-16 (84–87). Assign Survey/Markers to selected roots using Folder. Reject empty path segments. Undo, redo and reload preserve world position, parent, object IDs and mesh rendering. Folder names are editor metadata.
 - VE-QOL-17 (88–91). Lock a row or branch, then try changing transforms, rendering, parenting and deletion. Check reload and Inspector unlock. Undo the unlocked deletion.
+- VE-QOL-18 (92–95). Hide a selection, isolate one visible object, exit isolation and undo. Reload retains explicit hiding only. Play startup clears editor hiding on its clone. The runtime renderer component remains authoritative.

@@ -197,6 +197,8 @@ class PlaySession final {
         Locator::ProvideRenderCameraService(lens);
         SceneSerializer reader;
         if(!reader.RestoreSnapshot(bytes,world))throw std::runtime_error(reader.error);
+        // Visibility flags belong to the editor document. Preserve render components.
+        for(auto* obj:world.GetObjects())obj->hidden=false;
         world.ActivateScene();
         physics=std::make_unique<ScenePhysics>(world);
         if(physics->Player()){
