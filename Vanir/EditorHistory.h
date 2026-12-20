@@ -188,6 +188,19 @@ public:
         steps.clear();parked.clear();cursor=0;pending=false;nextScan=0;
         hint.clear();message.clear();Commit();MarkSaved();
     }
+    bool SetFolder(const std::vector<GameObject*>& selection,const std::string& path){
+        if(!LiveSelection(selection))return false;
+        if(!path.empty() && (path.front()=='/' || path.back()=='/' ||
+            path.find("//")!=std::string::npos || std::count(path.begin(),path.end(),'/')>=16))return false;
+        bool eligible=false;
+        Group(path.empty()?"Remove from folder":"Assign folder",[&]{
+            for(auto* obj:selection)if(!obj->Parent() && !obj->locked){
+                obj->folder=path;
+                eligible=true;
+            }
+        });
+        return eligible;
+    }
     bool ToggleFavourite(Id id){
         if(contents.expired())return false;
         for(auto* obj:scene->GetObjects())if(obj->ObjectId()==id && !obj->GetToBeRemoved()){

@@ -259,10 +259,12 @@ void HierarchyUI::Draw()
                     ImGui::InputTextWithHint("##group","Group/Subgroup",group,sizeof(group));
                     if(ImGui::Button("Assign to selected roots")){
                         if(!m_pInspectorUI->Selected(obj))m_pInspectorUI->SetHighlightedGameObject(obj);
-                        for(auto* member:m_pInspectorUI->Selection())if(!member->Parent() && !member->locked)member->folder=group;
-                        ImGui::CloseCurrentPopup();
+                        if(m_pInspectorUI->History().SetFolder(m_pInspectorUI->Selection(),group)){
+                            status.clear();
+                            ImGui::CloseCurrentPopup();
+                        }else status="Use up to 16 non-empty folder names separated by /.";
                     }
-                    if(ImGui::MenuItem("Remove from folder"))obj->folder.clear();
+                    if(ImGui::MenuItem("Remove from folder"))m_pInspectorUI->History().SetFolder({obj},"");
                     ImGui::EndMenu();
                 }
                 if(!obj->locked && ImGui::MenuItem("Rename",Shortcuts::Key(Shortcuts::Rename)))rename(obj);

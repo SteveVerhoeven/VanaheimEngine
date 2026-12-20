@@ -13,7 +13,7 @@ struct ReloadScope {
     ~ReloadScope(){Locator::ProvideResourceService(original);}
 };
 inline void Run(int n,Scene& scene,InspectorUI& panel) try {
-    if(n<76 || n>83)return;
+    if(n<76 || n>87)return;
     auto& h=panel.History();
     auto find=[&](const char* name){return scene.GetObjectByName(name);};
     static GameObject::Id bookmark=0,baseline=0;
@@ -77,6 +77,40 @@ inline void Run(int n,Scene& scene,InspectorUI& panel) try {
         Check(saved && saved->ObjectId()==bookmark && saved->favourite,"undo favourite deletion");
         panel.SetHighlightedGameObject(saved);
         std::ofstream("smoke-qol15.txt")<<"VE-QOL-15 rename, reload, duplicate, delete and undo passed\n";
+    }
+    if(n>=84){
+        auto* a=find("Survey box");
+        auto* b=find("Survey sphere");
+        auto* c=find("Survey anchor");
+        Check(a && b && c,"folder objects");
+        if(n==84){
+            panel.SetHighlightedGameObject(a);
+            panel.Select(b,true);
+            Check(!h.SetFolder(panel.Selection(),"Survey//Invalid") &&
+                h.SetFolder(panel.Selection(),"Survey/Markers"),"folder command");
+        }
+        if(n==85)h.Restore(false);
+        if(n==86)h.Restore(true);
+        const std::string path=n==85?"":"Survey/Markers";
+        for(auto* obj:{a,b}){
+            const auto pose=obj->GetComponent<TransformComponent>()->WorldNow();
+            Check(obj->folder==path && !obj->Parent() &&
+                DirectX::XMVectorGetX(pose.r[3])==(obj==a?1.f:3.f) &&
+                obj->GetComponent<RenderComponent>()->GetCanRenderComponent(),"folder changed object");
+        }
+        Check(c->folder.empty(),"unselected folder");
+        if(n==87){
+            SceneSerializer io;
+            const auto snapshot=io.Snapshot(scene);
+            ReloadScope resources;
+            Scene restored;
+            Check(io.RestoreSnapshot(snapshot,restored),"folder reload");
+            auto* saved=restored.GetObjectByName("Survey box");
+            Check(saved && saved->folder==path && saved->ObjectId()==a->ObjectId() &&
+                !saved->Parent() && saved->GetComponent<TransformComponent>()->GetPosition().x==1.f &&
+                saved->GetComponent<RenderComponent>()->GetCanRenderComponent(),"folder snapshot");
+            std::ofstream("smoke-qol16.txt")<<"VE-QOL-16 nested folder, undo, redo, world pose and reload passed\n";
+        }
     }
 }catch(const std::exception& e){
     std::ofstream("smoke-errors.txt",std::ios::app)<<"Organisation "<<n<<" "<<e.what()<<std::endl;
