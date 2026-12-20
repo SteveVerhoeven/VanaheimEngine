@@ -1,4 +1,5 @@
 #include "VanirPCH.h"
+#include "CameraTools.h"
 #include "InspectorUI.h"
 #include "EditorHistory.h"
 #include "ComponentBrowser.h"
@@ -621,6 +622,27 @@ void InspectorUI::DrawComponents()
         ImGui::PopID();
     });
     DrawSingleComponent<CameraComponent>("Camera", [&](CameraComponent* camera){
+        auto* scene=m_pGameObject->GetParentScene();
+        auto* active=CameraTools::Active(*scene);
+        ImGui::BeginDisabled(active && active->locked);
+        if(ImGui::Button(camera->activeInGame?"Active  /  Clear":"Make active")){
+            History().Commit();
+            CameraTools::Activate(*scene,camera->activeInGame?nullptr:m_pGameObject);
+            History().Label("Set active camera");
+            History().Commit();
+        }
+        ImGui::EndDisabled();
+        ControlHelp::Describe("Use this camera in Game view and as the starting view for Play");
+        if(ImGui::Button("Align to editor view")){
+            History().Commit();
+            if(CameraTools::Align(*m_pGameObject,*scene->GetSceneCamera())){
+                History().Label("Align camera");History().Commit();
+            }else{History().message="Cannot align through a singular or sheared parent.";History().show=true;}
+        }
+        if(camera->OrthoHeight()>0){
+            ImGui::Text("Ortho height %.2f",camera->OrthoHeight());
+            if(ImGui::SmallButton("Perspective"))camera->SetOrthoHeight(0);
+        }
         static float savedNear=0,savedFar=0,savedFov=0;
         if(ImGui::SmallButton("Copy lens")){
             savedNear=camera->GetNear();savedFar=camera->GetFar();savedFov=camera->GetFOV_Radians();

@@ -1,4 +1,6 @@
 #include "VanirPCH.h"
+#include "CameraTools.h"
+#include "Blockout.h"
 #include "ControlHelp.h"
 #include "Vanir.h"
 #include "ProfilerUI.h"
@@ -157,7 +159,8 @@ void Vanir::Update()
             inspector->History().Bind(source);
             inspector->History().Commit();
             const auto snapshot=SceneSerializer{}.Snapshot(*source);
-            m_play=PlaySession::Start(snapshot,*source->GetSceneCamera());
+            auto* active=CameraTools::Active(*source);
+            m_play=PlaySession::Start(snapshot,active?*active:*source->GetSceneCamera());
             if(auto* obj=inspector->GetHighlightedCameraGameobject())m_play->selected=obj->ObjectId();
             return;
         }catch(const std::exception& ex){
@@ -217,6 +220,7 @@ void Vanir::Prerender()
     }
     if(ControlHelp::Smoke()){
         const int n=ImGui::GetFrameCount();
+        Blockout::Smoke(n,*activeScene(),*inspector);
         if(n==11)editorLayout.viewTools=false;
         if(n==12)editorLayout.viewTools=true;
         if(n==16)editorLayout.transform=editorLayout.advice=false;
@@ -260,6 +264,7 @@ void Vanir::Prerender()
         }else if(ImGui::GetFrameCount()==4)history.show=false;
     }
     history.Draw();
+    Blockout::Palette();
     EditorSession::Get().Draw();
     if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)){
         const auto frame=ImGui::GetFrameCount();
@@ -276,16 +281,15 @@ void Vanir::Prerender()
 }
 bool Vanir::PreSideCamRender()
 {
-    GameObject* pHighlightedGameObject{ GetUI<InspectorUI>()->GetHighlightedCameraGameobject() };
-    if (pHighlightedGameObject == nullptr)
-        return false;
-
-    CameraComponent* pCameraComponent{ pHighlightedGameObject->GetComponent<CameraComponent>() };
-    if (!pCameraComponent || !pCameraComponent->previewEnabled)
-        return false;
-
-    Locator::ProvideRenderCameraService(pCameraComponent);
-
+    CameraTools::rendered=false;
+    CameraTools::gameFrame=Locator::GetGraphicsService()->gameView;
+    auto* scene=Locator::GetSceneManagerService()->GetActiveGameScene();
+    auto* object=CameraTools::gameFrame?CameraTools::Active(*scene):
+        GetUI<InspectorUI>()->GetHighlightedCameraGameobject();
+    auto* lens=object?object->GetComponent<CameraComponent>():nullptr;
+    if(!lens || (!CameraTools::gameFrame && !lens->previewEnabled))return false;
+    Locator::ProvideRenderCameraService(lens);
+    CameraTools::rendered=true;
     return true;
 }
 namespace
@@ -828,6 +832,16 @@ void Vanir::Postrender()
         const auto file="smoke-ui01-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"UI capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && frame>=27 && frame<=33){
+        const auto file=std::string(frame<30?"smoke-ui05-":"smoke-ui06-")+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"Blockout capture failed "<<frame<<std::endl;
+        if(frame>=30){
+            const bool valid=CameraTools::rendered && CameraTools::gameFrame==(frame==33);
+            std::ofstream(valid?"smoke-ui06.txt":"smoke-errors.txt",std::ios::app)
+                <<frame<<" preview="<<CameraTools::rendered<<" game="<<CameraTools::gameFrame<<std::endl;
+        }
     }
     if(ControlHelp::Smoke() && frame>=24 && frame<=26){
         const auto file="smoke-ui02-"+std::to_string(frame)+".bmp";

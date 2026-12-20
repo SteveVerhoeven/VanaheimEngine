@@ -47,15 +47,12 @@ static void Start(Instance entry)
     pending=std::async(std::launch::async,[path=request.path]{return Assets::Decode(path);});
 }
 
-void Drop(const fs::path& path,float u,float v)
+DirectX::XMFLOAT3 Placement(float u,float v)
 {
     auto* active=Locator::GetSceneManagerService()->GetActiveGameScene();
     auto* t=active->GetSceneCamera()->GetComponent<TransformComponent>();
     const auto a=t->GetPosition(), d=t->GetForward();
-    Instance entry;
-    entry.path=path;
-    entry.scene=active->Contents();
-    entry.origin={a.x+d.x*6,a.y+d.y*6,a.z+d.z*6};
+    DirectX::XMFLOAT3 origin{a.x+d.x*6,a.y+d.y*6,a.z+d.z*6};
     if(u>=0 && u<=1 && v>=0 && v<=1){
         using namespace DirectX;
         auto* camera=Locator::GetSceneCameraService();
@@ -66,14 +63,23 @@ void Drop(const fs::path& path,float u,float v)
         auto* hit=Locator::GetGraphicsService()->Pick(u,v);
         auto* model=hit?hit->GetComponent<ModelComponent>():nullptr;
         if(model && model->GetMesh() && model->GetMesh()->SurfaceHit(hit->GetComponent<TransformComponent>()->WorldNow(),
-            start,ray,ImGui::GetIO().KeyCtrl,entry.origin)){
-            Start(std::move(entry));return;
+            start,ray,ImGui::GetIO().KeyCtrl,origin)){
+            return origin;
         }
         const float y=XMVectorGetY(ray);
         float distance=std::abs(y)>.0001f?-XMVectorGetY(start)/y:6.f;
         if(!(distance>.25f && distance<200.f))distance=6.f;
-        XMStoreFloat3(&entry.origin,XMVectorAdd(start,XMVectorScale(ray,distance)));
+        XMStoreFloat3(&origin,XMVectorAdd(start,XMVectorScale(ray,distance)));
     }
+    return origin;
+}
+
+void Drop(const fs::path& path,float u,float v)
+{
+    Instance entry;
+    entry.path=path;
+    entry.scene=Locator::GetSceneManagerService()->GetActiveGameScene()->Contents();
+    entry.origin=Placement(u,v);
     Start(std::move(entry));
 }
 

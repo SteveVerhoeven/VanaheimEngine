@@ -177,8 +177,13 @@ class PlaySession final {
         world.SetSceneCamera(&camera);
         auto* src=editorCamera.GetComponent<TransformComponent>();
         auto* eye=camera.GetComponent<TransformComponent>();
-        eye->SetLocalPosition(src->GetPosition());
-        eye->SetLocalRotation(src->GetLocalRotationRadians());
+        if(editorCamera.Parent()){
+            if(!eye->SetFromMatrix(src->WorldNow()))throw std::runtime_error("Cannot use a sheared camera transform.");
+            eye->SetLocalScale({1,1,1});
+        }else{
+            eye->SetLocalPosition(src->GetPosition());
+            eye->SetLocalRotation(src->GetLocalRotationRadians());
+        }
         lens->SetNear(source->GetNear());
         lens->SetFar(source->GetFar());
         lens->SetFOV(source->GetFOV_Radians());

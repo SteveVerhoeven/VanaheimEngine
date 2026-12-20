@@ -17,6 +17,7 @@ class ViewportUI final : public UI
 		void Update() override;
 		void FixedUpdate() override;
 		void ShowWindow() override;
+        float PlacementStep() const {return m_snap || ImGui::GetIO().KeyCtrl?m_moveStep:0.f;}
         void ReadPreferences(std::istream& in);
         void WritePreferences(std::ostream& out) const;
 		

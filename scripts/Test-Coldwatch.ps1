@@ -30,6 +30,14 @@ if (!(Select-String -Quiet -Path "$evidence/smoke-ui03.txt" -Pattern '^18 matche
 if (!(Select-String -Quiet -SimpleMatch -Path "$evidence/smoke-ui04.txt" -Pattern 'Inspector custom.character')) {
     throw 'Character Behaviour was not visible after keyboard attachment'
 }
+foreach ($n in 27..33) {
+    $feature = if ($n -lt 30) { 'ui05' } else { 'ui06' }
+    if ((Get-Item "$evidence/smoke-$feature-$n.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing $feature frame $n" }
+}
+if (!(Select-String -Quiet -SimpleMatch -Path "$evidence/smoke-ui05.txt" -Pattern 'redo and reload passed') -or
+    !(Select-String -Quiet -SimpleMatch -Path "$evidence/smoke-ui06.txt" -Pattern '33 preview=1 game=1')) {
+    throw 'Primitive or camera verification incomplete'
+}
 $exe = Get-Item 'bin/Release-*/Coldwatch/Coldwatch.exe'
 $bytes = [IO.File]::ReadAllBytes($exe.FullName)
 $offset = [BitConverter]::ToInt32($bytes,0x3c)

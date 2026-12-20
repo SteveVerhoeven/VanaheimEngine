@@ -25,8 +25,8 @@ class EditorHistory final {
         DirectX::XMINT2 mapSize{};
         float lacunarity=0,noiseScale=0,persistence=0;
         DirectX::XMFLOAT4 rotation;
-        float znear=0,zfar=0,fov=0,rough=0,metal=0,opacity=1,emission=0,weather=0;
-        bool camera=false,render=false,hidden=false,locked=false;
+        float ortho=0,znear=0,zfar=0,fov=0,rough=0,metal=0,opacity=1,emission=0,weather=0;
+        bool activeInGame=false,camera=false,render=false,hidden=false,locked=false;
     };
     struct Record {
         Id id=0,parent=0;
@@ -58,7 +58,7 @@ class EditorHistory final {
             v.position=t->GetPosition();v.scale=t->GetScale();v.rotation=t->GetLocalRotationRadians();
             v.render=o->GetComponent<RenderComponent>()->GetCanRenderComponent();
             if(auto* c=o->GetComponent<CameraComponent>()){
-                v.camera=true;v.preview=c->previewEnabled?1:0;v.znear=c->GetNear();v.zfar=c->GetFar();v.fov=c->GetFOV_Radians();
+                v.camera=true;v.ortho=c->OrthoHeight();v.activeInGame=c->activeInGame;v.preview=c->previewEnabled?1:0;v.znear=c->GetNear();v.zfar=c->GetFar();v.fov=c->GetFOV_Radians();
             }
             if(auto* terrain=o->GetComponent<TerrainGeneratorComponent>()){
                 v.seed=terrain->GetSeed();v.octaves=terrain->GetOctaves();v.mapSize=terrain->GetMapsize();
@@ -87,7 +87,7 @@ class EditorHistory final {
             auto* c=o->GetComponent<CameraComponent>();
             if(v.camera){
                 if(!c){c=new CameraComponent();o->AddComponent(c);}
-                c->previewEnabled=v.preview!=0;c->SetNear(v.znear);c->SetFar(v.zfar);c->SetFOV(v.fov);
+                c->previewEnabled=v.preview!=0;c->SetOrthoHeight(v.ortho);c->activeInGame=v.activeInGame;c->SetNear(v.znear);c->SetFar(v.zfar);c->SetFOV(v.fov);
             }else if(c)o->RemoveComponent<CameraComponent>();
             if(auto* terrain=o->GetComponent<TerrainGeneratorComponent>()){
                 terrain->SetSeed(v.seed);terrain->SetOctaves(v.octaves);terrain->SetMapsize(v.mapSize);

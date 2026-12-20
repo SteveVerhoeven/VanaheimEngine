@@ -634,7 +634,12 @@ try
         auto found=ids.find(link.second);
         if(found==ids.end() || !link.first->Reparent(found->second,false)) return false;
     }
+    bool hasActiveCamera=false;
     for(auto* object:candidate.GetObjects()){
+        if(auto* lens=object->GetComponent<CameraComponent>();lens && lens->activeInGame){
+            if(hasActiveCamera)return false;
+            hasActiveCamera=true;
+        }
         unsigned depth=0;
         for(auto* node=object->Parent();node;node=node->Parent()) if(++depth>128) return false;
         const auto matrix=object->GetComponent<TransformComponent>()->WorldNow();
@@ -711,6 +716,7 @@ try
         obj->GetComponent<NameComponent>()->SetName(obj->GetComponent<NameComponent>()->GetName()+" copy "+std::to_string(obj->ObjectId()));
         DeserializeTransformComponent(node,obj);
         DeserializeCameraComponent(node,obj);
+        if(auto* lens=obj->GetComponent<CameraComponent>())lens->activeInGame=false;
         ReadLight(node,obj);
         ReadRegistered(node,*obj);
         DeserializeModelComponent(node,obj,nullptr);
@@ -822,6 +828,8 @@ void SceneSerializer::SerializeCameraComponent(YAML::Emitter& out, CameraCompone
 	out << YAML::Key << "CameraComponent";
 	out << YAML::BeginMap;
 	out << YAML::Key << "Preview" << YAML::Value << pCameraComponent->previewEnabled;
+    out << YAML::Key << "ActiveInGame" << YAML::Value << pCameraComponent->activeInGame;
+    out << YAML::Key << "OrthoHeight" << YAML::Value << pCameraComponent->OrthoHeight();
     out << YAML::Key << "IsMainCamera" << YAML::Value << pCameraComponent->m_IsSceneCamera;
 
 	out << YAML::Key << "Near" << YAML::Value << pCameraComponent->m_Near;
@@ -1109,6 +1117,9 @@ void SceneSerializer::DeserializeCameraComponent(const YAML::detail::iterator_va
 
 		/** Create */
 		const bool preview=cameraComponent["Preview"].as<bool>(true);
+        const float ortho=cameraComponent["OrthoHeight"].as<float>(0.f);
+        if(!std::isfinite(ortho) || ortho<0 || ortho>1000000.f)throw std::runtime_error("Invalid orthographic height");
+        const bool active=cameraComponent["ActiveInGame"].as<bool>(false);
         CameraComponent* pCameraComponent{ new CameraComponent() };
 
 		/** Add */
@@ -1122,6 +1133,8 @@ void SceneSerializer::DeserializeCameraComponent(const YAML::detail::iterator_va
 		pCameraComponent->m_ViewProjectionInverse = viewProjectionInverse;
 
 		pCameraComponent->previewEnabled=preview;
+        pCameraComponent->activeInGame=active;
+        pCameraComponent->SetOrthoHeight(ortho);
         pGO->AddComponent(pCameraComponent);
 	}
 }

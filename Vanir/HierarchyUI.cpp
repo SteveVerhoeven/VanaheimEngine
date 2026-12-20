@@ -1,4 +1,5 @@
 #include "VanirPCH.h"
+#include "Blockout.h"
 #include "PanelTools.h"
 #include "HierarchyUI.h"
 #include "EditorHistory.h"
@@ -100,6 +101,7 @@ void HierarchyUI::Draw()
     if(ImGui::BeginPopup("Create")){
         if(ImGui::MenuItem("Empty object")) m_pScene->AddEmptyGameObject();
         if(ImGui::MenuItem("Camera")) m_pScene->AddCamera();
+        if(ImGui::MenuItem("Primitives..."))Blockout::open=true;
         const bool hasPlayer=std::any_of(objects.begin(),objects.end(),[](const auto* obj){
             const auto* part=Components::controller.Find(*obj);
             return part && part->enabled && !obj->GetToBeRemoved();

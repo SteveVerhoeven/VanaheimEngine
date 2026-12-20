@@ -1,4 +1,6 @@
 #include "VanirPCH.h"
+#include "CameraTools.h"
+#include "Blockout.h"
 #include "PanelTools.h"
 #include "ViewportUI.h"
 #include "EditorHistory.h"
@@ -189,15 +191,23 @@ void ViewportUI::ShowWindow()
 
     // Display the image
 	Graphics* pGraphics{ Locator::GetGraphicsService() };
-	ID3D11ShaderResourceView* pSRV{ pGraphics->GetShaderResourceView_Game() };
+	ID3D11ShaderResourceView* pSRV{ CameraTools::gameFrame && CameraTools::rendered ? pGraphics->GetShaderResourceView_Camera() : pGraphics->GetShaderResourceView_Game() };
 	ImGui::Image(pSRV, imageSize);
     m_MouseInWindow=ImGui::IsItemHovered();
     const auto imageOrigin = ImGui::GetItemRectMin();
 
 	// Drag Drop
-	if(ImGui::BeginDragDropTarget())
+	if(!graphics->gameView && ImGui::BeginDragDropTarget())
 	{
-		if(const ImGuiPayload * payload{ ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM") })
+		if(const auto* primitive=ImGui::AcceptDragDropPayload("VE_PRIMITIVE")){
+            if(primitive->DataSize==sizeof(int)){
+                const auto mouse=ImGui::GetMousePos();
+                const int index=*static_cast<const int*>(primitive->Data);
+                if(index>=0 && index<Blockout::Count)
+                    Blockout::Create(Blockout::Shape(index),(mouse.x-imageOrigin.x)/imageSize.x,(mouse.y-imageOrigin.y)/imageSize.y);
+            }
+        }
+        if(const ImGuiPayload * payload{ ImGui::AcceptDragDropPayload("CONTENT_BROWSER_ITEM") })
 		{
 			const wchar_t* path{ (const wchar_t*)payload->Data };
 
@@ -237,8 +247,12 @@ void ViewportUI::ShowWindow()
     if(!ImGui::IsMouseDown(0))m_axis=-1;
     const bool overCube=!graphics->gameView && Orientation(imageOrigin,imageSize);
     if(!overCube)Navigate(imageOrigin,imageSize);
-    if(!graphics->gameView){
+    bool cameraPicked=false;
+    if(!graphics->gameView && !CameraTools::gameFrame){
         auto* selectionPanel=Locator::GetEditorService()->GetUI<InspectorUI>();
+        cameraPicked=CameraTools::Draw(*Locator::GetSceneManagerService()->GetActiveGameScene(),
+            *selectionPanel,imageOrigin,imageSize,m_MouseInWindow && !overCube && !ImGui::GetIO().KeyShift &&
+            ImGui::IsMouseClicked(0) && !ImGui::IsMouseDown(1));
         DrawSelectedCollider(selectionPanel->GetHighlightedCameraGameobject(),
             Locator::GetSceneCameraService(),imageOrigin,imageSize);
     }
@@ -280,7 +294,7 @@ void ViewportUI::ShowWindow()
             if(!ImGui::GetIO().KeyCtrl)panel->SetHighlightedGameObject(nullptr);
             for(auto* obj:hits)if(!panel->Selected(obj))panel->Select(obj,true);
         }
-    }else if(!graphics->gameView && !overCube) DrawHandles(imageOrigin,imageSize,ImGui::GetMousePos(),
+    }else if(!graphics->gameView && !CameraTools::gameFrame && !cameraPicked && !overCube) DrawHandles(imageOrigin,imageSize,ImGui::GetMousePos(),
         m_MouseInWindow && ImGui::IsMouseClicked(0) && !ImGui::IsMouseDown(1),
         ImGui::IsMouseDragging(0,1.f),ImGui::IsMouseDown(0));
     if(ImGui::GetFrameCount()==11 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))
@@ -330,7 +344,7 @@ void ViewportUI::ShowWindow()
     }
     // Mouse check
 	SceneCameraMovement* pSceneCameraMovement{ Locator::GetSceneManagerService()->GetActiveGameScene()->GetSceneCamera()->GetComponent<SceneCameraMovement>() };
-	if (pSceneCameraMovement) pSceneCameraMovement->SetMouseInViewport(m_MouseInWindow);
+	if (pSceneCameraMovement) pSceneCameraMovement->SetMouseInViewport(m_MouseInWindow && !(graphics->gameView && CameraTools::rendered));
 
     // Close window
 	EndWindowBase();
@@ -404,6 +418,7 @@ void ViewportUI::Navigate(ImVec2 origin,ImVec2 size)
     auto position=XMLoadFloat3(&eye->GetPosition());
     if(m_MouseInWindow && !io.WantTextInput && !ImGui::IsMouseDown(0) && ImGui::IsKeyPressed(ImGuiKey_G,false))
         graphics->gameView=!graphics->gameView;
+    if(graphics->gameView && CameraTools::rendered)return;
     if(m_MouseInWindow && m_axis<0){
         auto& speed=MoveCameraCommand::speedFactor;
         if(io.MouseWheel!=0){

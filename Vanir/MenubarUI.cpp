@@ -1,4 +1,5 @@
 #include "VanirPCH.h"
+#include "Blockout.h"
 #include "ControlHelp.h"
 #include "MenubarUI.h"
 #include "EditorHistory.h"
@@ -258,6 +259,7 @@ void MenubarUI::WindowMenu()
     if (ImGui::BeginMenu("Window"))
     {
         auto* editor = Locator::GetEditorService();
+        ImGui::MenuItem("Primitives",nullptr,&Blockout::open);
         ImGui::MenuItem("Viewport", nullptr, editor->GetUI<ViewportUI>()->CanRenderUI());
         ControlHelp::Describe("Show or hide the viewport panel");
         ImGui::MenuItem("Inspector", nullptr, editor->GetUI<InspectorUI>()->CanRenderUI());
