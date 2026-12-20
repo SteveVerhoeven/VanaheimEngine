@@ -13,7 +13,8 @@ float4 VS(uint id : SV_VertexID) : SV_POSITION
 }
 
 float4x4 gViewInverse;
-float4 gOptics; // inverse focal lengths, ambient occlusion, bloom
+bool gOrthographic=false;
+float4 gOptics; // inverse focal lengths or ortho half extents, ambient occlusion, bloom
 float4 gSun;
 float4 gGrade;  // saturation, contrast, clouds, edge smoothing
 
@@ -49,10 +50,15 @@ float3 Ray(float2 pixel,float2 reciprocal)
 {
     return float3((pixel*reciprocal*2-1)*float2(1,-1)*gOptics.xy,1);
 }
+// In an orthographic view the pixel changes the origin of the ray.
+float3 ViewPosition(float3 view,float depth)
+{
+    return gOrthographic ? float3(view.xy,depth) : view*depth;
+}
 float3 PositionAt(float2 pixel,float2 reciprocal)
 {
     float depth=gScene.Load(int3(floor(pixel),0)).a-1;
-    return Ray(floor(pixel)+.5,reciprocal)*max(depth,0);
+    return ViewPosition(Ray(floor(pixel)+.5,reciprocal),max(depth,0));
 }
 float3 Shorter(float3 a,float3 b)
 {
@@ -65,7 +71,7 @@ float Occlusion(float2 pixel,float2 reciprocal,float3 pos)
     float3 dy=Shorter(PositionAt(pixel+float2(0,1),reciprocal)-pos,pos-PositionAt(pixel-float2(0,1),reciprocal));
     float3 n=cross(dx,dy);
     n*=rsqrt(max(dot(n,n),1e-14));
-    float radius=clamp(.45/(pos.z*gOptics.y*reciprocal.y),3,38);
+    float radius=clamp(.45/((gOrthographic?1.0:pos.z)*gOptics.y*reciprocal.y),3,38);
     float sum=0;
     [unroll] for(int i=0;i<12;++i)
     {
@@ -107,11 +113,11 @@ float4 PS(float4 position : SV_POSITION) : SV_TARGET
     float3 view=Ray(position.xy,reciprocal);
     // Linear camera depth plus one in HDR alpha. Zero denotes clear sky.
     float3 hdr;
-    if(scene.a==0) hdr=Sky(view);
+    if(scene.a==0) hdr=Sky(gOrthographic ? float3(0,0,1) : view);
     else
     {
         hdr=FilterEdge(int2(position.xy),scene.rgb);
-        hdr*=Occlusion(position.xy,reciprocal,view*(scene.a-1));
+        hdr*=Occlusion(position.xy,reciprocal,ViewPosition(view,scene.a-1));
     }
     float3 x=min(max(hdr*gExposure,0),10000);
     // Sample the highlights before compression. Normalize each ring separately.

@@ -749,6 +749,7 @@ HRESULT Graphics::ResolveHdr(const HdrTarget& target, ID3D11RenderTargetView* ou
     float sunlight[4] = {lighting.direction[0], lighting.direction[1], lighting.direction[2], lighting.intensity};
     float grade[4] = {lighting.saturation, lighting.contrast, lighting.clouds, lighting.antiAlias};
     if (FAILED(m_composite->GetVariableByName("gViewInverse")->AsMatrix()->SetMatrix(&inverse._11)) ||
+        FAILED(m_composite->GetVariableByName("gOrthographic")->AsScalar()->SetBool(projection._44==1.f)) ||
         FAILED(m_composite->GetVariableByName("gOptics")->AsVector()->SetFloatVector(optics)) ||
         FAILED(m_composite->GetVariableByName("gSun")->AsVector()->SetFloatVector(sunlight)) ||
         FAILED(m_composite->GetVariableByName("gGrade")->AsVector()->SetFloatVector(grade))) return E_FAIL;
