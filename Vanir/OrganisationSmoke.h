@@ -1,0 +1,75 @@
+#pragma once
+#include "HistorySmoke.h"
+
+// Drive production commands in the disposable editor after the palette test.
+namespace OrganisationSmoke {
+using HistorySmoke::Check;
+inline void Run(int n,Scene& scene,InspectorUI& panel) try {
+    if(n<76 || n>83)return;
+    auto& h=panel.History();
+    auto find=[&](const char* name){return scene.GetObjectByName(name);};
+    static GameObject::Id bookmark=0,baseline=0;
+    if(n==76){
+        h.show=false;
+        auto* a=Blockout::Place(scene,Blockout::Cube,{0,1,0},false);
+        auto* b=Blockout::Place(scene,Blockout::Sphere,{2,1,0},false);
+        Check(a && b,"create mixed meshes");
+        a->GetComponent<NameComponent>()->SetName("Survey box");
+        b->GetComponent<NameComponent>()->SetName("Survey sphere");
+        scene.AddEmptyGameObject();
+        auto* c=scene.GetObjects().back();
+        c->GetComponent<NameComponent>()->SetName("Survey origin");
+        bookmark=c->ObjectId();
+        b->GetComponent<RenderComponent>()->SetCanRenderComponent(false);
+        h.Commit();
+        baseline=h.RevisionId();
+        panel.SetHighlightedGameObject(c);
+        panel.Select(b,true);
+        panel.Select(a,true);
+        Check(panel.SelectedMeshes().Mixed() && panel.Selection().size()==3,"mixed selection");
+    }
+    if(n>=77 && n<=79){
+        auto* a=find("Survey box");
+        auto* b=find("Survey sphere");
+        auto* c=find("Survey origin");
+        Check(a && b && c,"missing group");
+        if(n==77)panel.EditGroup({1,0,0},true);
+        else h.Restore(n==79);
+        const float dx=n==78?0.f:1.f;
+        auto x=[](GameObject* o){return o->GetComponent<TransformComponent>()->GetPosition().x;};
+        Check(x(a)==dx && x(b)==2+dx && x(c)==dx && a->GetComponent<RenderComponent>()->GetCanRenderComponent() &&
+            b->GetComponent<RenderComponent>()->GetCanRenderComponent()==(n!=78) &&
+            (h.RevisionId()==baseline)==(n==78),"group translation, shared renderer or single undo");
+        if(n==79)std::ofstream("smoke-qol03.txt")<<"VE-QOL-03 mixed meshes, empty, offset, renderer, single undo and redo passed\n";
+    }
+    if(n==80){
+        auto* c=find("Survey origin");
+        Check(c && h.ToggleFavourite(bookmark) && c->favourite,"bookmark");
+        panel.SetHighlightedGameObject(c);
+        c->GetComponent<NameComponent>()->SetName("Survey anchor");
+        h.Commit();
+        Scene restored;
+        SceneSerializer io;
+        Check(io.Serialize("smoke-favourites.Vanaheim",&scene) &&
+              io.Deserialize("smoke-favourites.Vanaheim",&restored,nullptr),"save/reload favourites");
+        auto* saved=restored.GetObjectByName("Survey anchor");
+        Check(saved && saved->ObjectId()==bookmark && saved->favourite,"stable bookmark after rename");
+        auto* copy=io.DuplicateBranch(restored,saved);
+        Check(copy && copy->ObjectId()!=bookmark && !copy->favourite,"clone inherited favourite");
+    }
+    if(n==81){auto* box=find("Survey box");Check(box && h.ToggleFavourite(box->ObjectId()),"second favourite");}
+    if(n==82){
+        auto* saved=find("Survey anchor");
+        Check(saved && h.Erase({saved}) && !find("Survey anchor") && !h.ToggleFavourite(bookmark),"stale favourite");
+    }
+    if(n==83){
+        h.Restore(false);
+        auto* saved=find("Survey anchor");
+        Check(saved && saved->ObjectId()==bookmark && saved->favourite,"undo favourite deletion");
+        panel.SetHighlightedGameObject(saved);
+        std::ofstream("smoke-qol15.txt")<<"VE-QOL-15 rename, reload, duplicate, delete and undo passed\n";
+    }
+}catch(const std::exception& e){
+    std::ofstream("smoke-errors.txt",std::ios::app)<<"Organisation "<<n<<" "<<e.what()<<std::endl;
+}
+}

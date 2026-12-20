@@ -609,6 +609,7 @@ try
             if(yamlGO["Folder"])pGO->folder=yamlGO["Folder"].as<std::string>();
             pGO->hidden=yamlGO["Hidden"].as<bool>(false);
             pGO->locked=yamlGO["Locked"].as<bool>(false);
+            pGO->favourite=yamlGO["Favourite"].as<bool>(false);
         }
         DeserializeNameComponent(yamlGO,pGO);
         DeserializeTransformComponent(yamlGO,pGO);
@@ -757,6 +758,7 @@ void SceneSerializer::SerializeGameObject(YAML::Emitter& out, GameObject* pGameO
     if(!pGameObject->folder.empty())out << YAML::Key << "Folder" << YAML::Value << pGameObject->folder;
     out << YAML::Key << "Hidden" << YAML::Value << pGameObject->hidden;
     out << YAML::Key << "Locked" << YAML::Value << pGameObject->locked;
+    if(pGameObject->favourite)out << YAML::Key << "Favourite" << YAML::Value << true;
 
 	std::string name{};
 	if (pGameObject->HasComponent<NameComponent>())

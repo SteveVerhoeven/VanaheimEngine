@@ -46,6 +46,7 @@ class GameObject final
         DirectX::XMFLOAT3 editorPivot{};
         bool customPivot=false;
         bool hidden=false,locked=false;
+        bool favourite=false; // Scene bookmark, never inherited by a new ID.
         bool Hidden() const {
             if(m_filtered)return true;
             for(auto* obj=this;obj;obj=obj->Parent())if(obj->hidden)return true;

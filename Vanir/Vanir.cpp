@@ -8,6 +8,7 @@
 #include "EditorHistory.h"
 #include "EditorSession.h"
 #include "HistorySmoke.h"
+#include "OrganisationSmoke.h"
 #include "AssetShelf.h"
 #include "Landscape.h"
 #include "PlayControls.h"
@@ -251,6 +252,7 @@ void Vanir::Prerender()
         Blockout::Smoke(n,*activeScene(),*inspector);
         Examples::Smoke(n);
         HistorySmoke::Run(n,*activeScene(),*inspector);
+        OrganisationSmoke::Run(n,*activeScene(),*inspector);
         GetUI<ViewportUI>()->SmokeGizmos(n,*activeScene(),*inspector);
         GetUI<ViewportUI>()->SmokeSnap(n,*activeScene(),*inspector);
         GetUI<ViewportUI>()->SmokeViews(n,*activeScene(),*inspector);
@@ -920,6 +922,16 @@ void Vanir::Postrender()
         const auto file="smoke-qol04-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-04 capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && frame>=76 && frame<=79){
+        const auto file="smoke-qol03-"+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-03 capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && frame>=80 && frame<=83){
+        const auto file="smoke-qol15-"+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-15 capture failed "<<frame<<std::endl;
     }
     if(ControlHelp::Smoke() && frame>=69 && frame<=75){
         const auto file="smoke-qol12-"+std::to_string(frame)+".bmp";

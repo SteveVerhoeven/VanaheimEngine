@@ -33,7 +33,7 @@ class EditorHistory final {
         Values v{};
         // Compare lens extensions by value. Appending a fifth bool to Values
         // introduces tail padding and makes byte comparisons non-deterministic.
-        bool activeInGame=false;
+        bool activeInGame=false,favourite=false;
         float ortho=0.f;
         std::vector<Components::Snapshot> registered;
         std::string name,folder,albedo,mr,normal;
@@ -55,7 +55,7 @@ class EditorHistory final {
             id=o->ObjectId();
             registered=Components::CaptureAll(*o);
             parent=o->Parent()?o->Parent()->ObjectId():0;
-            name=o->GetComponent<NameComponent>()->GetName();folder=o->folder;
+            name=o->GetComponent<NameComponent>()->GetName();folder=o->folder;favourite=o->favourite;
             v.custom=o->customPivot?1:0;v.pivot=o->editorPivot;
             v.hidden=o->hidden;v.locked=o->locked;
             auto* t=o->GetComponent<TransformComponent>();
@@ -78,13 +78,13 @@ class EditorHistory final {
         bool Same(const Record& r) const {
             return parent==r.parent && id==r.id && activeInGame==r.activeInGame && ortho==r.ortho &&
                 !std::memcmp(&v,&r.v,sizeof(v)) &&
-                registered==r.registered && name==r.name && folder==r.folder && albedo==r.albedo && mr==r.mr && normal==r.normal;
+                registered==r.registered && name==r.name && folder==r.folder && favourite==r.favourite && albedo==r.albedo && mr==r.mr && normal==r.normal;
         }
         void Apply(GameObject* o) const {
             if(auto* mesh=Animated(o))mesh->SetPlayback({v.clip,v.speed,v.start,v.loop!=0,v.response,v.radius,v.fade,v.marker});
             o->GetComponent<NameComponent>()->SetName(name);
             o->customPivot=v.custom!=0;o->editorPivot=v.pivot;
-            o->folder=folder;o->hidden=v.hidden;o->locked=v.locked;
+            o->folder=folder;o->favourite=favourite;o->hidden=v.hidden;o->locked=v.locked;
             Components::RestoreAll(*o,registered);
             auto* t=o->GetComponent<TransformComponent>();
             t->Translate(v.position);t->Scale(v.scale);t->SetLocalRotation(v.rotation);
@@ -187,6 +187,14 @@ public:
         scene=next;contents=scene?scene->Contents():std::weak_ptr<int>{};
         steps.clear();parked.clear();cursor=0;pending=false;nextScan=0;
         hint.clear();message.clear();Commit();MarkSaved();
+    }
+    bool ToggleFavourite(Id id){
+        if(contents.expired())return false;
+        for(auto* obj:scene->GetObjects())if(obj->ObjectId()==id && !obj->GetToBeRemoved()){
+            Group(obj->favourite?"Remove favourite":"Add favourite",[&]{obj->favourite=!obj->favourite;});
+            return true;
+        }
+        return false;
     }
     bool Isolated() const {return !isolated.empty();}
     void ClearIsolation(){

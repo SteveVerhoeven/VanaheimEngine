@@ -13,6 +13,18 @@ foreach ($expected in 'Copy the selected branch disabled=1','Run a temporary cop
 foreach ($n in 2,3,10,11,12,13,14,15) {
     if ((Get-Item "$evidence/smoke-ui01-$n.bmp").Length -lt 1024) { throw "Missing control frame $n" }
 }
+foreach ($n in 76..79) {
+    if ((Get-Item "$evidence/smoke-qol03-$n.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing VE-QOL-03 frame $n" }
+}
+if (!(Select-String -Quiet -Path "$evidence/smoke-qol03.txt" -Pattern '^VE-QOL-03 .*passed$')) {
+    throw 'VE-QOL-03 verification incomplete'
+}
+foreach ($n in 80..83) {
+    if ((Get-Item "$evidence/smoke-qol15-$n.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing VE-QOL-15 frame $n" }
+}
+if (!(Select-String -Quiet -Path "$evidence/smoke-qol15.txt" -Pattern '^VE-QOL-15 .*passed$')) {
+    throw 'VE-QOL-15 verification incomplete'
+}
 foreach ($n in 24..26) {
     if ((Get-Item "$evidence/smoke-ui02-$n.bmp").Length -lt 1024) { throw "Missing grouped editor frame $n" }
 }

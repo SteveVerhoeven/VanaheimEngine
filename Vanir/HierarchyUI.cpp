@@ -97,7 +97,12 @@ void HierarchyUI::Draw()
         });
         ImGui::EndPopup();
     }
-    const bool searching=filter.IsActive() || kind!=0;
+    static bool favourites=false;
+    if(ControlHelp::Smoke() && ImGui::GetFrameCount()>=80)
+        favourites=ImGui::GetFrameCount()<=83;
+    ImGui::Checkbox("Favourites only",&favourites);
+    ControlHelp::Describe("Right-click an object to bookmark it in this scene");
+    const bool searching=filter.IsActive() || kind!=0 || favourites;
     static std::string status;
     if(ImGui::BeginPopup("Create")){
         if(ImGui::MenuItem("Empty object")) m_pScene->AddEmptyGameObject();
@@ -182,8 +187,10 @@ void HierarchyUI::Draw()
         auto* name=obj->GetComponent<NameComponent>();
         if(!name)return;
         auto title=name->GetName();
+        if(favourites && !obj->favourite)return;
         if(title.empty())title="Unnamed";
         if(!filter.PassFilter(title.c_str()))return;
+        if(obj->favourite)title="* "+title;
         if(kind==1 && !obj->HasComponent<ModelComponent>())return;
         if(kind==2 && !obj->HasComponent<CameraComponent>())return;
         if(kind==3 && !obj->HasComponent<TerrainGeneratorComponent>())return;
@@ -240,6 +247,8 @@ void HierarchyUI::Draw()
             }
             receive(obj);
             if(ImGui::BeginPopupContextItem()){
+                if(ImGui::MenuItem(obj->favourite?"Remove favourite":"Add favourite"))
+                    m_pInspectorUI->History().ToggleFavourite(obj->ObjectId());
                 if(ImGui::MenuItem(obj->locked?"Unlock branch":"Lock branch")){
                     const bool state=!obj->locked;
                     for(auto* item:objects)for(auto* p=item;p;p=p->Parent())if(p==obj){item->locked=state;break;}

@@ -38,6 +38,7 @@ class InspectorUI final : public UI, public Subject
         };
         MeshSelection SelectedMeshes() const;
         void SetMeshRendering(bool enabled);
+        void EditGroup(const DirectX::XMFLOAT3& offset,bool render);
         bool CanRestore(bool redo) const;
         EditorHistory& History() const { return *m_history; }
         void Restore(bool redo);

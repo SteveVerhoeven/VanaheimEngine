@@ -91,6 +91,17 @@ void InspectorUI::SetMeshRendering(bool enabled)
     History().Commit();
 }
 
+void InspectorUI::EditGroup(const DirectX::XMFLOAT3& offset,bool render)
+{
+    auto* active=GetHighlightedCameraGameobject();
+    if(!active || active->locked || Selection().size()<2)return;
+    const auto p=active->GetComponent<TransformComponent>()->GetPosition();
+    History().Group("Offset selection and set mesh rendering",[&]{
+        MoveGroup({p.x+offset.x,p.y+offset.y,p.z+offset.z});
+        SetMeshRendering(render);
+    });
+}
+
 bool InspectorUI::Selected(GameObject* obj) const
 {
     if(obj==GetHighlightedCameraGameobject()) return true;
@@ -191,6 +202,23 @@ void InspectorUI::DrawComponents()
         strncpy_s(buffer,sizeof(buffer),name->GetName().c_str(),_TRUNCATE);
         ImGui::SetNextItemWidth(-1);
         if(ImGui::InputText("##Name",buffer,sizeof(buffer))) name->SetName(std::string(buffer));
+    }
+    if(!m_others.empty()){
+        const auto meshes=SelectedMeshes();
+        ImGui::TextDisabled("%u selected / %u editable meshes",unsigned(Selection().size()),unsigned(meshes.editable.size()));
+        if(ControlHelp::Smoke() && ImGui::GetFrameCount()>=76 && ImGui::GetFrameCount()<=79)
+            ImGui::SetNextItemOpen(true);
+        if(!meshes.editable.empty() && ImGui::TreeNode("Batch edit")){
+            static float offset[3]{};
+            static bool render=true;
+            ImGui::DragFloat3("Offset",offset,.05f);
+            ImGui::Checkbox("Render meshes",&render);
+            if(ImGui::Button("Apply to selection")){
+                EditGroup({offset[0],offset[1],offset[2]},render);
+                offset[0]=offset[1]=offset[2]=0;
+            }
+            ImGui::TreePop();
+        }
     }
     AddComponent();
     if(auto* pComponent=m_pGameObject->GetComponent<TransformComponent>();

@@ -414,3 +414,9 @@ File > Example Scenes or Ctrl+P > Example Scenes opens the built-in library. Sel
 * Gravity lab teaches collision and rigid bodies. Play drops two movable bodies onto the step and floor. Stop before changing their starting heights.
 
 Check that cancelling a dirty-document prompt preserves the scene and filename. Save an edited copy, reopen the template, then open the saved copy and verify that only the copy contains your edits. Windows editor smoke frames 34–37 exercise these templates and verify an independent edited file. Dialog interaction still requires manual testing.
+
+### Session 11 / v0.9.9.6 — editor organisation
+
+- VE-QOL-03 (76–79). Ctrl-select two meshes and an empty object, with a mesh active. Inspector → Batch edit applies an offset in the active parent’s space and a shared renderer value. Undo once and redo. Existing MoveGroup handles selected ancestors and ignores locked targets.
+- VE-QOL-15 (80–83). Right-click a Hierarchy row to add/remove a favourite. Favourites only searches across folders. The optional Favourite field belongs to the scene object ID, survives rename and reload, and defaults off on new copies or legacy scenes. Deleting the object removes its bookmark. Undo restores both.
+- Windows smoke checks the commands on a disposable scene. Retain the numbered BMP files. Physical GPU, audible playback and manual editor/game checks remain separate.
