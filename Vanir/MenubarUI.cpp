@@ -148,26 +148,45 @@ bool MenubarUI::Toolbar()
     bool reset=ControlHelp::Small("Reset layout","Restore the default panel layout",Shortcuts::Key(Shortcuts::ResetLayout));
     ImGui::SameLine(0,16);
     const bool shortcut=Shortcuts::Hit(Shortcuts::Palette);
+    const int frame=ImGui::GetFrameCount();
+    const bool probe=ControlHelp::Smoke() && frame>=69 && frame<=74;
     const bool demo=GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0) && (ImGui::GetFrameCount()==4 || ImGui::GetFrameCount()==5);
-    if(ControlHelp::Small(Shortcuts::Label("Commands",Shortcuts::Palette).c_str(),"Find and run an editor command",Shortcuts::Key(Shortcuts::Palette)) || shortcut || (demo && ImGui::GetFrameCount()==4))ImGui::OpenPopup("Command palette");
+    if(ControlHelp::Small(Shortcuts::Label("Commands",Shortcuts::Palette).c_str(),"Find and run an editor command",Shortcuts::Key(Shortcuts::Palette)) || shortcut || (demo && frame==4) || (probe && frame==69))ImGui::OpenPopup("Command palette");
     const auto* screen=ImGui::GetMainViewport();
     ImGui::SetNextWindowPos({screen->Pos.x+screen->Size.x*.5f,screen->Pos.y+screen->Size.y*.19f},ImGuiCond_Appearing,{.5f,0});
     ImGui::SetNextWindowSize({ImGui::GetFontSize()*27,ImGui::GetFontSize()*20});
     if(ImGui::BeginPopup("Command palette")){
         static ImGuiTextFilter query;
-        if(ImGui::IsWindowAppearing()){query.Clear();ImGui::SetKeyboardFocusHere();}
-        if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0) && !demo)ImGui::CloseCurrentPopup();
+        if(ImGui::IsWindowAppearing()){query.Clear();if(!probe)ImGui::SetKeyboardFocusHere();}
+        if(probe){
+            const char* filter=frame==69?"":frame<=71?"DuPlicate":frame==72?"unmatched-999":"history";
+            strcpy_s(query.InputBuf,filter);
+            query.Build();
+        }
+        if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0) && !demo && !probe)ImGui::CloseCurrentPopup();
         ImGui::TextDisabled("COMMANDS     /     ENTER TO RUN     ESC TO CLOSE");
         ImGui::SetNextItemWidth(-1);
-        if(ImGui::InputTextWithHint("##find","Search commands...",query.InputBuf,sizeof(query.InputBuf)))query.Build();
+        if(ImGui::InputTextWithHint("##find","Search commands...",query.InputBuf,sizeof(query.InputBuf),probe?ImGuiInputTextFlags_ReadOnly:0))query.Build();
         ImGui::Separator();
-        bool first=true;
-        auto action=[&](const char* title,auto run){
+        bool matched=false,available=false,executed=false,explained=false;
+        const bool enter=ImGui::IsKeyPressed(ImGuiKey_Enter,false);
+        auto action=[&](const char* title,auto run,const char* reason=nullptr){
             if(!query.PassFilter(title))return;
-            if(ImGui::Selectable(title,first) || (first && ImGui::IsKeyPressed(ImGuiKey_Enter,false))){
-                ImGui::CloseCurrentPopup();run();
+            matched=true;
+            if(reason){
+                ImGui::BeginDisabled();
+                ImGui::Selectable(title,false);
+                ImGui::EndDisabled();
+                ImGui::TextColored({1.f,.77f,.44f,1.f},"  %s",reason);
+                explained=explained || ImGui::IsItemVisible();
+                return;
             }
-            first=false;
+            if((ImGui::Selectable(title,!available) || (!available && enter)) && !executed){
+                executed=true;
+                ImGui::CloseCurrentPopup();
+                run();
+            }
+            available=true;
         };
         action(Shortcuts::Label("Scene    /    Play",Shortcuts::Play).c_str(),[]{Locator::GetEditorService()->RequestPlay();});
         action("Edit    /    Keyboard shortcuts",[]{Shortcuts::open=true;});
@@ -177,19 +196,35 @@ bool MenubarUI::Toolbar()
         action("Scene    /    Example Scenes",[]{Examples::open=true;});
         action("Add    /    Empty object",[&]{scene->AddEmptyGameObject();});
         action("Add    /    Camera",[&]{scene->AddCamera();});
+        const char* selectReason=obj?nullptr:"Select an object first.";
         if(inspector->History().Isolated())action("Selection    /    Show all",[&]{inspector->History().ClearIsolation();});
-        else if(obj)action("Selection    /    Isolate",[&]{inspector->History().ToggleIsolation(inspector->Selection());});
+        else action("Selection    /    Isolate",[&]{inspector->History().ToggleIsolation(inspector->Selection());},selectReason);
+        action("Selection    /    Duplicate branch",[&]{
+            if(auto* copy=SceneSerializer{}.DuplicateBranch(*scene,obj))inspector->SetHighlightedGameObject(copy);
+        },selectReason);
+        const char* detachReason=selectReason;
         if(obj){
-            action("Selection    /    Duplicate branch",[&]{
-                if(auto* copy=SceneSerializer{}.DuplicateBranch(*scene,obj))inspector->SetHighlightedGameObject(copy);
-            });
-            if(obj->Parent())action("Selection    /    Detach from parent",[&]{inspector->Attach(nullptr);});
+            bool hasParent=false;
+            for(auto* item:inspector->Selection()){
+                if(item->locked){detachReason="Unlock the selected objects first.";break;}
+                if(item->Parent())hasParent=true;
+            }
+            if(!detachReason && !hasParent)detachReason="Select a child object first.";
         }
+        action("Selection    /    Detach from parent",[&]{inspector->Attach(nullptr);},detachReason);
         action("Window    /    Reset layout",[&]{reset=true;});
         action("View    /    Toggle game view",[]{auto* g=Locator::GetGraphicsService();g->gameView=!g->gameView;});
         action("View    /    Wireframe",[]{Locator::GetGraphicsService()->editorView=6;});
         action("View    /    Lit",[]{Locator::GetGraphicsService()->editorView=0;});
-        if(first)ImGui::TextDisabled("No matching commands");
+        if(!matched)ImGui::TextDisabled("No matching commands");
+        if(probe){
+            const bool ok=frame==69 || (frame<=71 ? matched && explained && !available && !executed && (frame!=71 || enter) :
+                frame==72 ? !matched && !executed : available && !explained &&
+                (frame==73 ? !executed : executed && enter && inspector->History().show));
+            std::ofstream(ok?"smoke-qol12.txt":"smoke-errors.txt",std::ios::app)
+                <<"VE-QOL-12 "<<frame<<" query="<<query.InputBuf<<" explained="<<explained
+                <<" executed="<<executed<<" ok="<<ok<<std::endl;
+        }
         ImGui::EndPopup();
     }
     return reset;

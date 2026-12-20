@@ -8,8 +8,14 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 4. Open Lighting and diagnostics. Change sun intensity, ambient color, exposure and fog; toggle directional shadows. Compare the concrete and textured steel; HDR exposure is applied during the full-screen composite. Compare the scene and confirm the shadow pass status.
 5. Check hierarchy, inspector, content browser, camera preview, scene save/open and normal editor exit. Report any freezes, visual artifacts, crashes or unexpected changes with screenshots, GPU/driver and BUILD-COMMIT.txt.
 
-CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 baseline frames and 53 editor interaction frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
+CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 baseline frames and 60 editor interaction frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## VE-QOL-12 | Command palette
+
+The existing Ctrl+P palette now keeps unavailable selection commands visible. Search for Duplicate with nothing selected and press Enter. The selection hint stays visible and nothing runs. Select a child and check Detach, then lock it and verify the unlock hint. Enter runs the first enabled match. Escape closes the palette.
+
+Frames 69–75 and `smoke-qol12.txt` cover mixed-case filtering, a disabled Enter attempt, no matches and opening History. The smoke test feeds filter text directly and queues Enter through ImGui. Check typing, mouse selection, shortcut remapping and focus manually.
 
 ## VE-QOL-10 | Autosave and recovery
 
@@ -301,7 +307,7 @@ The optional format 3 Components map stores a version per registered type. Unkno
 
 | Action | Controls |
 | --- | --- |
-| Find a command | Ctrl+P opens the palette. Type part of a name. Enter runs the first match. Escape closes it. |
+| Find a command | Ctrl+P opens the palette. Type part of a name. Enter runs the first enabled match. Escape closes it. |
 | Focus the workspace | F11 toggles a maximized viewport. I isolates the selected objects and their descendants. Press I again to show everything. Isolation does not change saved visibility. |
 | Move in local space | X toggles local and world move axes while the viewport is active. The pointer label identifies the object under the cursor. |
 | Reparent several objects | Ctrl-click rows to select them, then release Ctrl and drag one selected row onto the parent. Selected descendants move with their selected ancestors. Drop on Scene root to detach. |

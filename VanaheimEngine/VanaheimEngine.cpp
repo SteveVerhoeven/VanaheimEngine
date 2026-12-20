@@ -360,7 +360,13 @@ int VanaheimEngine::EngineLoop(Application& vEditor, unsigned runtimeSmokeFrames
         }
         // Keep frame 15 as the rendering baseline. Exercise the editor on
         // subsequent frames without changing the saved comparison image.
-        if(smoke && frames==68){
+        if(smoke && frames==75){
+            std::ifstream palette("smoke-qol12.txt");
+            std::string row;
+            for(int n=69;n<=74;++n){
+                if(!std::getline(palette,row) || row.find("VE-QOL-12 "+std::to_string(n)+" ")!=0 ||
+                   row.find(" ok=1")==std::string::npos)return 29;
+            }
             m_pInputManager->QuitGame();
             return 0;
 		}

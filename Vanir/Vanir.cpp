@@ -208,6 +208,8 @@ void Vanir::Prerender()
     if(ControlHelp::Smoke()){
         const int next=ImGui::GetFrameCount()+1;
         auto& io=ImGui::GetIO();
+        if(next==65)io.AddKeyEvent(ImGuiKey_F6,false);
+        if(next==71 || next==72 || next==74 || next==75)io.AddKeyEvent(ImGuiKey_Enter,next==71 || next==74);
         if(next==61 || next==62)io.AddKeyEvent(ImGuiKey_F5,next==61);
         if(next>=62 && next<=64)io.AddKeyEvent(ImGuiKey_F6,next!=63);
     }
@@ -221,6 +223,11 @@ void Vanir::Prerender()
     EditorSession::Get().Start(inspector);
     if(ControlHelp::Smoke()){
         const int n=ImGui::GetFrameCount();
+        if(n==69){
+            EditorSession::Get().settings=false;
+            inspector->SetHighlightedGameObject(nullptr);
+            history.show=false;
+        }
         if(n==65){
             history.show=false;
             Shortcuts::open=false;
@@ -913,6 +920,13 @@ void Vanir::Postrender()
         const auto file="smoke-qol04-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-04 capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && frame>=69 && frame<=75){
+        const auto file="smoke-qol12-"+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-12 capture failed "<<frame<<std::endl;
+        if(frame==75 && !GetUI<InspectorUI>()->History().show)
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-12 History did not open"<<std::endl;
     }
     if(ControlHelp::Smoke() && frame>=65 && frame<=68){
         const auto file="smoke-qol10-"+std::to_string(frame)+".bmp";
