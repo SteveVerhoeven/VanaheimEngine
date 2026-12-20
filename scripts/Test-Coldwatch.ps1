@@ -38,6 +38,12 @@ if (!(Select-String -Quiet -SimpleMatch -Path "$evidence/smoke-ui05.txt" -Patter
     !(Select-String -Quiet -SimpleMatch -Path "$evidence/smoke-ui06.txt" -Pattern '33 preview=1 game=1')) {
     throw 'Primitive or camera verification incomplete'
 }
+foreach ($n in 34..37) {
+    if ((Get-Item "$evidence/smoke-ui07-$n.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing example frame $n" }
+}
+if (!(Select-String -Quiet -SimpleMatch -Path "$evidence/smoke-ui07.txt" -Pattern 'edited copy and pristine reopen passed')) {
+    throw 'Example Scenes did not round-trip'
+}
 $exe = Get-Item 'bin/Release-*/Coldwatch/Coldwatch.exe'
 $bytes = [IO.File]::ReadAllBytes($exe.FullName)
 $offset = [BitConverter]::ToInt32($bytes,0x3c)

@@ -360,7 +360,7 @@ int VanaheimEngine::EngineLoop(Application& vEditor, unsigned runtimeSmokeFrames
         }
         // Keep frame 15 as the rendering baseline. Exercise the editor on
         // subsequent frames without changing the saved comparison image.
-        if(smoke && frames==33){
+        if(smoke && frames==37){
             m_pInputManager->QuitGame();
             return 0;
 		}

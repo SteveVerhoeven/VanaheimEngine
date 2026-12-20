@@ -8,7 +8,7 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 4. Open Lighting and diagnostics. Change sun intensity, ambient color, exposure and fog; toggle directional shadows. Compare the concrete and textured steel; HDR exposure is applied during the full-screen composite. Compare the scene and confirm the shadow pass status.
 5. Check hierarchy, inspector, content browser, camera preview, scene save/open and normal editor exit. Report any freezes, visual artifacts, crashes or unexpected changes with screenshots, GPU/driver and BUILD-COMMIT.txt.
 
-CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 baseline frames and 18 editor interaction frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
+CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 baseline frames and 22 editor interaction frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
 
 ## VE-UI-02 | Grouped editor
@@ -354,3 +354,13 @@ Open Window > Primitives or Hierarchy > + > Primitives. Click for placement six 
 Add Camera from Hierarchy. Click its viewport icon, adjust Transform and Camera, or use Align to editor view. A locked active camera must be unlocked before switching. Align can reject a sheared parent transform. Selected and active cameras display a frustum truncated at three metres beyond the near plane for readability. Window > Camera preview follows the selected preview-enabled lens. G over Viewport shows the active camera without editor overlays. Play starts there unless a player controller takes over. Clear the active camera to return to the navigation view.
 
 DX11 WARP captures smoke-ui05-27 through 29 and smoke-ui06-30 through 33 show the reloaded primitives, the changing lens and Game view. Run g++ -std=c++17 tests/PrimitiveGeometryTests.cpp -o primitives && ./primitives to check winding, normals, topology and snap rounding. Test pointer dragging and visual alignment manually on hardware.
+
+## VE-UI-07 | Example Scenes
+
+File > Example Scenes or Ctrl+P > Example Scenes opens the built-in library. Select an exercise and choose Open as copy. Save or discard any current changes, or cancel to keep editing. Every template opens untitled. Ctrl+S asks for a filename on first save. Save current scene as... lets you keep further variations. Reopening the template generates a fresh original.
+
+* Courtyard teaches spacing and snapping. Move Low cover, duplicate it and check the sightline through the gate.
+* Camera studio teaches framing and runtime behaviour. Compare the selected camera with G, change FOV, then use F5 to watch the sign rotate.
+* Gravity lab teaches collision and rigid bodies. Play drops two movable bodies onto the step and floor. Stop before changing their starting heights.
+
+Check that cancelling a dirty-document prompt preserves the scene and filename. Save an edited copy, reopen the template, then open the saved copy and verify that only the copy contains your edits. Windows editor smoke frames 34–37 exercise these templates and verify an independent edited file. Dialog interaction still requires manual testing.

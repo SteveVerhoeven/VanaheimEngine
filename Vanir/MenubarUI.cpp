@@ -1,5 +1,6 @@
 #include "VanirPCH.h"
 #include "Blockout.h"
+#include "ExampleScenes.h"
 #include "ControlHelp.h"
 #include "MenubarUI.h"
 #include "EditorHistory.h"
@@ -172,6 +173,7 @@ bool MenubarUI::Toolbar()
         action("Edit    /    History",[&]{inspector->History().show=true;});
         action("Editor    /    Recovery and preferences",[]{EditorSession::Get().settings=true;});
         action("Scene    /    Save as...",[]{EditorSession::Get().Save(true);});
+        action("Scene    /    Example Scenes",[]{Examples::open=true;});
         action("Add    /    Empty object",[&]{scene->AddEmptyGameObject();});
         action("Add    /    Camera",[&]{scene->AddCamera();});
         if(inspector->History().Isolated())action("Selection    /    Show all",[&]{inspector->History().ClearIsolation();});
@@ -214,6 +216,7 @@ void MenubarUI::FileMenu()
 
             ImGui::CloseCurrentPopup();
         }
+        if(ControlHelp::Menu("Example Scenes...","Browse editable copies of built-in scenes"))Examples::open=true;
         if(ControlHelp::Menu("Save As...","Save to a new scene file"))EditorSession::Get().Save(true);
         if (ControlHelp::Menu("Save","Write changes to disk", "Ctrl+S"))
         {

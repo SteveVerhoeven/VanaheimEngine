@@ -1,6 +1,7 @@
 #include "VanirPCH.h"
 #include "CameraTools.h"
 #include "Blockout.h"
+#include "ExampleScenes.h"
 #include "ControlHelp.h"
 #include "Vanir.h"
 #include "ProfilerUI.h"
@@ -221,6 +222,7 @@ void Vanir::Prerender()
     if(ControlHelp::Smoke()){
         const int n=ImGui::GetFrameCount();
         Blockout::Smoke(n,*activeScene(),*inspector);
+        Examples::Smoke(n);
         if(n==11)editorLayout.viewTools=false;
         if(n==12)editorLayout.viewTools=true;
         if(n==16)editorLayout.transform=editorLayout.advice=false;
@@ -265,6 +267,7 @@ void Vanir::Prerender()
     }
     history.Draw();
     Blockout::Palette();
+    Examples::Draw();
     EditorSession::Get().Draw();
     if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)){
         const auto frame=ImGui::GetFrameCount();
@@ -832,6 +835,11 @@ void Vanir::Postrender()
         const auto file="smoke-ui01-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"UI capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && frame>=34 && frame<=37){
+        const auto file="smoke-ui07-"+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"Example capture failed "<<frame<<std::endl;
     }
     if(ControlHelp::Smoke() && frame>=27 && frame<=33){
         const auto file=std::string(frame<30?"smoke-ui05-":"smoke-ui06-")+std::to_string(frame)+".bmp";
