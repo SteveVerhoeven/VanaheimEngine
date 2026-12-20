@@ -74,6 +74,13 @@ foreach ($n in 60..64) {
 if (!(Select-String -Quiet -Path "$evidence/smoke-qol11.txt" -Pattern '^VE-QOL-11 .*passed$')) {
     throw 'VE-QOL-11 verification incomplete'
 }
+foreach ($n in 65..68) {
+    if ((Get-Item "$evidence/smoke-qol10-$n.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing recovery frame $n" }
+}
+if (!(Select-String -Quiet -Path "$evidence/smoke-qol10.txt" -Pattern '^VE-QOL-10 .*passed$') -or
+    !(Select-String -Quiet -Path "$evidence/smoke-interruption.txt" -SimpleMatch -Pattern 'Writer exit 81')) {
+    throw 'VE-QOL-10 verification incomplete'
+}
 $exe = Get-Item 'bin/Release-*/Coldwatch/Coldwatch.exe'
 $bytes = [IO.File]::ReadAllBytes($exe.FullName)
 $offset = [BitConverter]::ToInt32($bytes,0x3c)

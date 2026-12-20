@@ -1,5 +1,6 @@
 #pragma once
 #include "EditorHistory.h"
+#include "RecoveryChain.h"
 #include "ComponentBrowser.h"
 #include "EditorLayout.h"
 #include "Shortcuts.h"
@@ -43,14 +44,34 @@ class EditorSession final {
         return out.good() && MoveFileExA(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
     }
     std::string Slot(int n)const{return dir+"/Auto-"+std::to_string(n)+".Vanaheim";}
-    int Pending() const {
-        int n=-1;
-        if(std::ifstream(dir+"/pending")>>n && n>=0 && n<12)return n;
-        return -1;
+    RecoveryChain chain;
+    RecoveryChain ReadChain() const {
+        std::ifstream input(dir+"/pending");
+        return RecoveryChain::Read(input);
+    }
+    int Pending() const {return ReadChain().Latest();}
+    bool RecoverPending(){
+        auto candidates=ReadChain();
+        const int newest=candidates.Latest();
+        if(!candidates.Restore([this](int slot){return Load(Slot(slot),true,true);})){
+            notice="No valid checkpoint for this document. The current scene is unchanged. Check backups below.";
+            settings=true;
+            return false;
+        }
+        chain=candidates;
+        ownsMarker=true;
+        const int restored=chain.Latest();
+        nextSlot=(restored+1)%slots;
+        notice="Recovered "+Slot(restored)+" as an unsaved copy. Use Save As to keep it.";
+        if(restored!=newest){
+            notice="Could not open "+Slot(newest)+". "+notice;
+            settings=true;
+        }
+        return true;
     }
     void Retire(){
         if(ownsMarker)DeleteFileA((dir+"/pending").c_str());
-        ownsMarker=false;checkpoint=0;
+        ownsMarker=false;checkpoint=0;chain={};
     }
     void Schedule(){due=GetTickCount64()+1000ULL*seconds;}
     void Configure(SceneSerializer& serializer){
@@ -69,17 +90,18 @@ public:
     std::string notice;
     ~EditorSession(){if(lock && lock!=INVALID_HANDLE_VALUE)CloseHandle(lock);}
     static EditorSession& Get(){static EditorSession state;return state;}
-    bool Load(const std::string& path,bool recovery=false){
+    bool Load(const std::string& path,bool recovery=false,bool quiet=false){
         SceneSerializer serializer;
         Configure(serializer);
         if(!serializer.Deserialize(path,Active(),panel)){
             notice="Could not open "+path+"\n"+serializer.error;
-            if(!Smoke())MessageBoxA(nullptr,notice.c_str(),"Vanir kept the current scene",MB_OK|MB_ICONERROR);
+            if(!quiet && !Smoke())MessageBoxA(nullptr,notice.c_str(),"Vanir kept the current scene",MB_OK|MB_ICONERROR);
             return false;
         }
         panel->SetHighlightedGameObject(nullptr);
         History().Bind(Active());
         if(!recovery)Retire();
+        else chain={};
         file=recovery?"":path;
         if(recovery || !serializer.replacements.empty())History().MarkRecovered();
         notice=recovery?"Recovered a snapshot. Save As to keep this version.":"Opened "+path;
@@ -114,11 +136,19 @@ public:
     bool Snapshot(){
         if(!lock || lock==INVALID_HANDLE_VALUE)return false;
         auto& h=History();h.Bind(Active());h.Commit();
-        const int n=nextSlot%slots;
-        if(!SceneSerializer{}.Serialize(Slot(n),Active()) || !Write(dir+"/pending",std::to_string(n))){
+        const int n=chain.Target(nextSlot,slots);
+        std::error_code ec;
+        if(!file.empty() && std::filesystem::equivalent(file,Slot(n),ec)){
+            notice="The next backup is the open scene. Save As outside Recovery first.";
+            settings=true;
+            return false;
+        }
+        auto updated=chain;
+        updated.Publish(n,slots);
+        if(!SceneSerializer{}.Serialize(Slot(n),Active()) || !Write(dir+"/pending",updated.Encode())){
             notice="Autosave failed. Check the recovery folder.";settings=true;return false;
         }
-        ownsMarker=true;nextSlot=(n+1)%slots;
+        chain=updated;ownsMarker=true;nextSlot=(n+1)%slots;
         Write(dir+"/next",std::to_string(nextSlot));
         checkpoint=h.RevisionId();externalCheckpoint=h.ExternalId();notice="Autosaved "+Slot(n);Schedule();return true;
     }
@@ -167,10 +197,11 @@ public:
         if(n>=0 && !Smoke()){
             const auto response=MessageBoxA(nullptr,"An unclosed autosave was found. Open it as an unsaved scene?\nBackups are also available under Recovery.",
                 "Vanir recovery",MB_YESNO|MB_ICONQUESTION);
-            if(response==IDYES){
-                ownsMarker=true;
-                if(!Load(Slot(n),true)){ownsMarker=false;settings=true;}
-            }else DeleteFileA((dir+"/pending").c_str());
+            if(response==IDYES)RecoverPending();
+            else DeleteFileA((dir+"/pending").c_str());
+        }else if(n<0 && !Smoke() && GetFileAttributesA((dir+"/pending").c_str())!=INVALID_FILE_ATTRIBUTES){
+            notice="Unreadable recovery marker. Choose a backup below to open an unsaved copy.";
+            settings=true;
         }
     }
     void Tick(){
@@ -226,7 +257,10 @@ public:
                 char label[96]{};
                 sprintf_s(label,"Backup %02d    %04u-%02u-%02u   %02u:%02u:%02u",i,
                     unsigned(time.wYear),unsigned(time.wMonth),unsigned(time.wDay),unsigned(time.wHour),unsigned(time.wMinute),unsigned(time.wSecond));
-                if(ImGui::Selectable(label) && Confirm() && Load(path,true))Snapshot();
+                if(ImGui::Selectable(label) && Confirm() && Load(path,true)){
+                    chain.Publish(i,slots);
+                    Snapshot();
+                }
             }
         }
         ImGui::End();
@@ -392,6 +426,22 @@ public:
         obj->RuntimeUpdate(.5f);
         return std::abs(transform->GetLocalRotationRadians().y+DirectX::XM_PIDIV4)<.0001f;
     }
+    // Exercise the real panel on the disposable editor scene after shortcut smoke.
+    bool SmokeRecoveryPanel(int frame){
+        if(!Smoke() || !CanWrite() || Active()->GetObjects().empty())return false;
+        settings=true;
+        if(frame==65 || frame==66){
+            Active()->GetObjects().front()->folder=frame==65?"Recovery A":"Recovery B";
+            return Snapshot();
+        }
+        if(frame==67){
+            const int newest=Pending();
+            if(newest<0 || !Write(Slot(newest),"Scene: [truncated") || !RecoverPending() ||
+               chain.Latest()==newest)return false;
+        }
+        return !Active()->GetObjects().empty() && Active()->GetObjects().front()->folder=="Recovery A" &&
+            file.empty() && History().Dirty();
+    }
     bool TestRecovery(){
         // Run only in the packaged WARP probe. Exercise the real writer and reader.
         // Isolate the small recovery fixture from the full GPU round trip later in this run.
@@ -419,6 +469,16 @@ public:
         auto* obj=Active()->GetObjectByName("Track");
         if(!Components::Add(*obj,Components::Kind::Point))return false;
         obj->GetComponent<LightComponent>()->data.power=31.f;
+        const auto originalPath=dir+"/original.Vanaheim";
+        auto readOriginal=[&](){
+            std::ifstream source(originalPath,std::ios::binary);
+            std::ostringstream bytes;bytes<<source.rdbuf();
+            return bytes.str();
+        };
+        if(!SceneSerializer{}.Serialize(originalPath,Active()))return false;
+        const auto originalBytes=readOriginal();
+        if(originalBytes.empty())return false;
+        file=originalPath;
         obj->folder="checkpoint-a";
         History().Bind(Active());
         History().MarkRecovered();
@@ -436,13 +496,19 @@ public:
         // Recreate the document controller with no retained checkpoint state.
         EditorSession reopened;
         reopened.dir=dir;reopened.panel=panel;reopened.probe=Active();
-        if(reopened.Pending()!=0 || !reopened.Load(reopened.Slot(0),true))return false;
+        reopened.file=originalPath;
+        if(reopened.Pending()!=0 || !reopened.RecoverPending() || !reopened.file.empty())return false;
         auto* restored=Active()->GetObjectByName("Track");
         bool valid=restored && restored->folder=="checkpoint-c" && History().Dirty()
             && restored->HasComponent<LightComponent>() && Active()->ResolveLighting().lights[0].intensity==31.f;
-        valid=valid && Load(Slot(1),true);
+        // An unreadable newest slot must fall back through the same startup path.
+        valid=valid && Write(Slot(0),"Scene: [truncated") && reopened.RecoverPending();
         restored=Active()->GetObjectByName("Track");
-        valid=valid && restored && restored->folder=="checkpoint-b";
+        valid=valid && restored && restored->folder=="checkpoint-b" && reopened.chain.Latest()==1 &&
+            reopened.file.empty() && History().Dirty();
+        // Keep both the in-memory scene and unrelated backups when the chain is exhausted.
+        valid=valid && Write(dir+"/pending","0") && !reopened.RecoverPending() &&
+            Active()->GetObjectByName("Track")==restored && Pending()==0;
         // A pre-hierarchy scene used GameObject markers and had no ObjectId or ParentId.
         std::ifstream input(Slot(1),std::ios::binary);
         std::ostringstream bytes;bytes<<input.rdbuf();
@@ -462,6 +528,8 @@ public:
         try{assets.ResolvePath(missing,false);}catch(const std::runtime_error&){rejected=true;}
         assets.resolveMissing=[this](const std::string&,bool){return Slot(1);};
         valid=valid && rejected && assets.ResolvePath(missing,false)==Slot(1);
-        Retire();History().Commit();History().MarkSaved();return valid && Pending()==-1;
+        valid=valid && originalBytes==readOriginal() && file.empty();
+        Retire();History().Commit();History().MarkSaved();
+        return valid && Pending()==-1;
     }
 };

@@ -221,6 +221,12 @@ void Vanir::Prerender()
     EditorSession::Get().Start(inspector);
     if(ControlHelp::Smoke()){
         const int n=ImGui::GetFrameCount();
+        if(n==65){
+            history.show=false;
+            Shortcuts::open=false;
+        }
+        if(n>=65 && n<=68 && !EditorSession::Get().SmokeRecoveryPanel(n))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-10 recovery panel failed "<<n<<std::endl;
         if(n==60){
             history.show=false;
             Shortcuts::open=true;
@@ -312,6 +318,12 @@ void Vanir::Prerender()
     }
     Blockout::Palette();
     Examples::Draw();
+    if(ControlHelp::Smoke() && ImGui::GetFrameCount()>=65 && ImGui::GetFrameCount()<=68){
+        const auto pos=ImGui::GetMainViewport()->Pos;
+        ImGui::SetNextWindowPos({pos.x+24,pos.y+90},ImGuiCond_Always);
+        ImGui::SetNextWindowSize({440,410},ImGuiCond_Always);
+        ImGui::SetNextWindowFocus();
+    }
     EditorSession::Get().Draw();
     if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)){
         const auto frame=ImGui::GetFrameCount();
@@ -597,6 +609,8 @@ void Vanir::Render()
         std::ofstream(preferences?"smoke-viewport.txt":"smoke-errors.txt",std::ios::app)
             <<"Viewport preferences round trip and legacy defaults: "<<preferences<<std::endl;
         const bool recovered=EditorSession::Get().TestRecovery();
+        if(recovered)std::ofstream("smoke-qol10.txt")
+            <<"VE-QOL-10 interruption, fallback, no valid candidate, original bytes and legacy scene passed\n";
         std::ofstream(recovered?"smoke-recovery.txt":"smoke-errors.txt",std::ios::app)<<"Autosave, blocked write, rotation, reopen, missing asset resolver, legacy and corrupt scene: "<<recovered<<std::endl;
         Landscape::Smoke(*Locator::GetSceneManagerService()->GetActiveGameScene());
         Shelf::Smoke(*Locator::GetSceneManagerService()->GetActiveGameScene());
@@ -899,6 +913,11 @@ void Vanir::Postrender()
         const auto file="smoke-qol04-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-04 capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && frame>=65 && frame<=68){
+        const auto file="smoke-qol10-"+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-10 capture failed "<<frame<<std::endl;
     }
     if(ControlHelp::Smoke() && frame>=60 && frame<=64){
         const auto file="smoke-qol11-"+std::to_string(frame)+".bmp";

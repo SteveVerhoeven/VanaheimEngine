@@ -8,8 +8,14 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 4. Open Lighting and diagnostics. Change sun intensity, ambient color, exposure and fog; toggle directional shadows. Compare the concrete and textured steel; HDR exposure is applied during the full-screen composite. Compare the scene and confirm the shadow pass status.
 5. Check hierarchy, inspector, content browser, camera preview, scene save/open and normal editor exit. Report any freezes, visual artifacts, crashes or unexpected changes with screenshots, GPU/driver and BUILD-COMMIT.txt.
 
-CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 baseline frames and 49 editor interaction frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
+CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 baseline frames and 53 editor interaction frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## VE-QOL-10 | Autosave and recovery
+
+The v0.7.6 baseline already supports rotating snapshots and atomic scene writes. Accepting startup recovery now tries committed backups of the interrupted document newest first. The marker stores their slot numbers in order. A legacy single-slot marker identifies only that slot. For a damaged marker, use Recovery to choose a copy manually. A recovered scene remains unsaved. Review it and use Save As outside Recovery.
+
+Run `g++ -std=c++17 tests/RecoveryChainTests.cpp -o recovery-test && ./recovery-test` to check the marker and rotation. In Windows diagnostics, check `smoke-interruption.txt` for the writer exiting between flush and replacement and `smoke-qol10.txt` for fallback, original byte equality and legacy loading. Frames 65–68 show two real snapshots and recovery after deliberately truncating the newest copy in the disposable editor. On a desktop, separately check timer behavior, declining the recovery prompt and Save As cancellation with a copy of a project.
 
 ## VE-QOL-11 | Keyboard shortcuts
 
