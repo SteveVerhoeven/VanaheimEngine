@@ -4,6 +4,14 @@
 // Drive production commands in the disposable editor after the palette test.
 namespace OrganisationSmoke {
 using HistorySmoke::Check;
+// A successful deserialize replaces the current resource pool. Use a private
+// pool for the entire lifetime of every secondary scene, including duplicates.
+struct ReloadScope {
+    ResourceManager* original=Locator::GetResourceManagerService();
+    ResourceManager temporary;
+    ReloadScope(){Locator::ProvideResourceService(&temporary);}
+    ~ReloadScope(){Locator::ProvideResourceService(original);}
+};
 inline void Run(int n,Scene& scene,InspectorUI& panel) try {
     if(n<76 || n>83)return;
     auto& h=panel.History();
@@ -48,10 +56,11 @@ inline void Run(int n,Scene& scene,InspectorUI& panel) try {
         panel.SetHighlightedGameObject(c);
         c->GetComponent<NameComponent>()->SetName("Survey anchor");
         h.Commit();
-        Scene restored;
         SceneSerializer io;
-        Check(io.Serialize("smoke-favourites.Vanaheim",&scene) &&
-              io.Deserialize("smoke-favourites.Vanaheim",&restored,nullptr),"save/reload favourites");
+        Check(io.Serialize("smoke-favourites.Vanaheim",&scene),"save favourites");
+        ReloadScope resources;
+        Scene restored;
+        Check(io.Deserialize("smoke-favourites.Vanaheim",&restored,nullptr),"save/reload favourites");
         auto* saved=restored.GetObjectByName("Survey anchor");
         Check(saved && saved->ObjectId()==bookmark && saved->favourite,"stable bookmark after rename");
         auto* copy=io.DuplicateBranch(restored,saved);
