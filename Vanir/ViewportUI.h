@@ -18,6 +18,7 @@ class ViewportUI final : public UI
 		void Update() override;
 		void FixedUpdate() override;
 		void ShowWindow() override;
+        void SmokeSnap(int frame,Scene& scene,InspectorUI& panel);
         void SmokeGizmos(int frame,Scene& scene,InspectorUI& panel);
         float PlacementStep() const {return m_snap || ImGui::GetIO().KeyCtrl?m_moveStep:0.f;}
         void ReadPreferences(std::istream& in);
@@ -34,7 +35,7 @@ class ViewportUI final : public UI
         ImVec2 m_unitsPerPixel{}, m_start{};
         GizmoPose m_press;
         unsigned long long m_beforeDrag=0;
-        int m_mode=0;
+        int m_mode=0,m_snapTarget=0;
         bool m_snap=false, m_frame=false, m_recorded=false;
         void DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool click, bool dragging, bool held);
         void Navigate(ImVec2 origin,ImVec2 size);

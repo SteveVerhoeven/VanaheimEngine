@@ -1,5 +1,6 @@
 #include "VanirPCH.h"
 #include "AssetShelf.h"
+#include "SnapTarget.h"
 #include <AssetLinks.h>
 #include "EditorHistory.h"
 #include <filesystem>
@@ -56,10 +57,8 @@ DirectX::XMFLOAT3 Placement(float u,float v)
     if(u>=0 && u<=1 && v>=0 && v<=1){
         using namespace DirectX;
         auto* camera=Locator::GetSceneCameraService();
-        const auto inverse=XMMatrixInverse(nullptr,XMLoadFloat4x4(&camera->GetViewProjection()));
-        const auto point=XMVector3TransformCoord(XMVectorSet(2*u-1,1-2*v,.5f,1),inverse);
-        const auto start=camera->OrthoHeight()>0?XMVector3TransformCoord(XMVectorSet(2*u-1,1-2*v,0,1),inverse):XMLoadFloat3(&a);
-        const auto ray=XMVector3Normalize(XMVectorSubtract(point,start));
+        XMVECTOR start,ray;
+        SnapTarget::Ray(*camera,a,u,v,start,ray);
         auto* hit=Locator::GetGraphicsService()->Pick(u,v);
         auto* model=hit?hit->GetComponent<ModelComponent>():nullptr;
         if(model && model->GetMesh() && model->GetMesh()->SurfaceHit(hit->GetComponent<TransformComponent>()->WorldNow(),

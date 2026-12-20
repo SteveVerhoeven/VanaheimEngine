@@ -8,8 +8,14 @@ The Windows CI artifact is built from the commit recorded in BUILD-COMMIT.txt. A
 4. Open Lighting and diagnostics. Change sun intensity, ambient color, exposure and fog; toggle directional shadows. Compare the concrete and textured steel; HDR exposure is applied during the full-screen composite. Compare the scene and confirm the shadow pass status.
 5. Check hierarchy, inspector, content browser, camera preview, scene save/open and normal editor exit. Report any freezes, visual artifacts, crashes or unexpected changes with screenshots, GPU/driver and BUILD-COMMIT.txt.
 
-CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 baseline frames and 33 editor interaction frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
+CI sets VANAHEIM_SMOKE=1 to request DX11 WARP, small window, 15 baseline frames and 37 editor interaction frames, nonzero indexed/shadow submissions, shadow status and a non-black scene-target BMP readback and independent opaque HDR geometry coverage. This is a startup/render/exit check, not a hardware performance or image fidelity test. The diagnostics window reports frame interval, delayed GPU render duration when available, indexed draws and shadow draws.
 Do not enable that environment variable for normal play.
+
+## VE-QOL-02 | Advanced snapping
+
+Enable Snap or hold Ctrl. Options > Move snap selects Grid, Surface or Vertex. Drag the Move centre handle to align the current pivot to the grid, a triangle hit or the closest corner of that triangle. For contact at the base, use a custom base pivot. Moving objects and descendants are excluded. Missing CPU triangle data gives no target. Axis and plane handles constrain grid snapping to the chosen world coordinates, or step along the local axes. Rotation snaps the drag angle. Move snap mode resets to Grid on launch.
+
+Check frames 49–52 and `smoke-qol02.txt` for alignment on a scaled primitive, undo and redo. Test pointer placement and occlusion by hand as well.
 
 ## VE-QOL-01 | Transform spaces
 

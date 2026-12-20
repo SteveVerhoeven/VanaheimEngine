@@ -1,6 +1,7 @@
 #include "VanirPCH.h"
 #include "CameraTools.h"
 #include "Blockout.h"
+#include "SnapTarget.h"
 #include "PanelTools.h"
 #include "ViewportUI.h"
 #include "EditorHistory.h"
@@ -114,6 +115,8 @@ void ViewportUI::ShowWindow()
         if(ImGui::Button("Options")) ImGui::OpenPopup("Gizmo");
         ControlHelp::Describe("Adjust snapping and transform axes");
         if(ImGui::BeginPopup("Gizmo")){
+            if(ImGui::Combo("Move snap",&m_snapTarget,"Grid\0Surface\0Vertex\0"))m_snap=true;
+            ImGui::TextDisabled("Drag the centre handle to a surface or vertex.");
             ImGui::Checkbox("Local transform axes   X",&m_local);
             ImGui::Checkbox("Handle at origin",&m_origin);
             ImGui::SliderFloat("Handle size",&m_size,.6f,2.f);
@@ -121,10 +124,10 @@ void ViewportUI::ShowWindow()
             ImGui::SliderFloat("Degrees",&m_angleStep,1.f,90.f);
             ImGui::SliderFloat("Scale step",&m_scaleStep,.01f,1.f);
             if(ImGui::Button("Reset snapping and axes")){
-                m_snap=false;m_local=false;
+                m_snap=false;m_local=false;m_snapTarget=SnapTarget::Grid;
                 m_moveStep=.5f;m_angleStep=15.f;m_scaleStep=.1f;
             }
-            ImGui::TextDisabled("Saved on normal editor exit");
+            ImGui::TextDisabled("Steps and axes saved on exit. Target resets to Grid.");
             ImGui::EndPopup();
         }
     }else{ImGui::SameLine();ImGui::TextDisabled("Transform");}
@@ -619,6 +622,13 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
         else draw->AddRectFilled({tip.x-5,tip.y-5},{tip.x+5,tip.y+5},color);
         draw->AddText({tip.x+13*x-4,tip.y+13*y-7},color,labels[i]);
     }
+    if(m_snap || io.KeyCtrl){
+        const char* target=m_mode==1?"Angle":m_mode==2?"Scale step":
+            m_snapTarget==SnapTarget::Surface?"Surface":m_snapTarget==SnapTarget::Vertex?"Vertex":"Grid";
+        const ImVec2 at{badge.x,badge.y+24};
+        draw->AddRectFilled(at,{at.x+114,at.y+22},IM_COL32(13,22,32,220),4.f);
+        draw->AddText({at.x+6,at.y+3},IM_COL32(255,211,108,255),target);
+    }
     draw->AddCircleFilled(center,6,active==3?IM_COL32(255,220,72,255):IM_COL32_WHITE);
     draw->PopClipRect();
     if(m_axis<0 || !dragging) return;
@@ -635,21 +645,40 @@ void ViewportUI::DrawHandles(ImVec2 origin, ImVec2 size, ImVec2 mouse, bool clic
     }
     const float precision=io.KeyShift?.1f:1.f;
     const float mx=(mouse.x-m_start.x)*precision,my=(mouse.y-m_start.y)*precision;
-    auto snap=[&](float v,float step){return m_snap || io.KeyCtrl?std::round(v/step)*step:v;};
+    const bool snapping=m_snap || io.KeyCtrl;
+    auto snap=[&](float v,float step){return snapping?Blockout::Snap(v,step):v;};
+    auto moveStep=[&](float v){return m_local && m_axis!=3?snap(v,m_moveStep):v;};
     const float delta=mx*m_unitsPerPixel.x+my*m_unitsPerPixel.y;
     bool applied=false;
     if(m_mode==0){
         XMVECTOR offset;
         if(m_axis==3){
-            offset=XMVectorAdd(XMVectorScale(XMLoadFloat3(&eye->GetRight()),snap(mx*m_unitsPerPixel.x,m_moveStep)),
-                XMVectorScale(XMLoadFloat3(&eye->GetUp()),snap(-my*m_unitsPerPixel.x,m_moveStep)));
+            offset=XMVectorAdd(XMVectorScale(XMLoadFloat3(&eye->GetRight()),moveStep(mx*m_unitsPerPixel.x)),
+                XMVectorScale(XMLoadFloat3(&eye->GetUp()),moveStep(-my*m_unitsPerPixel.x)));
         }else{
             int i=m_axis>=4?m_axis-4:m_axis;
-            offset=XMVectorScale(XMLoadFloat3(&m_dirs[i]),snap(delta,m_moveStep));
-            if(m_axis>=4)offset=XMVectorAdd(offset,XMVectorScale(XMLoadFloat3(&m_dirs[(i+1)%3]),snap(mx*m_second.x+my*m_second.y,m_moveStep)));
+            offset=XMVectorScale(XMLoadFloat3(&m_dirs[i]),moveStep(delta));
+            if(m_axis>=4)offset=XMVectorAdd(offset,XMVectorScale(XMLoadFloat3(&m_dirs[(i+1)%3]),moveStep(mx*m_second.x+my*m_second.y)));
         }
         XMFLOAT3 movement;
         XMStoreFloat3(&movement,offset);
+        if(snapping && m_axis==3 && m_snapTarget!=SnapTarget::Grid){
+            const float u=(mouse.x-origin.x)/size.x,v=(mouse.y-origin.y)/size.y;
+            if(u<0 || v<0 || u>=1 || v>=1)return;
+            XMVECTOR start,ray;
+            SnapTarget::Ray(*camera,eye->GetPosition(),u,v,start,ray);
+            XMFLOAT3 hit;
+            const auto* scene=Locator::GetSceneManagerService()->GetActiveGameScene();
+            if(!SnapTarget::Closest(*scene,*inspector,start,ray,m_snapTarget==SnapTarget::Vertex,hit)){
+                ImGui::SetTooltip("No visible mesh target under the pointer");
+                return;
+            }
+            XMStoreFloat3(&movement,XMVectorSubtract(XMLoadFloat3(&hit),XMLoadFloat3(&m_anchor)));
+            ImVec2 pixel;
+            if(project(hit,pixel))draw->AddCircle(pixel,7.f,IM_COL32(255,223,105,255),20,2.f);
+        }else if(snapping && (!m_local || m_axis==3)){
+            movement=SnapTarget::GridOffset(m_anchor,movement,m_moveStep,m_axis);
+        }
         applied=m_press.Move(*inspector,*selected,movement);
     }else if(m_mode==1){
         const auto start=std::atan2(m_start.y-m_pivot.y,m_start.x-m_pivot.x);
@@ -741,4 +770,59 @@ void ViewportUI::SmokeGizmos(int frame,Scene& scene,InspectorUI& panel) try {
     }
 }catch(const std::exception& ex){
     std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-01 frame "<<frame<<" "<<ex.what()<<std::endl;
+}
+
+void ViewportUI::SmokeSnap(int frame,Scene& scene,InspectorUI& panel) try {
+    using namespace DirectX;
+    if(frame<49 || frame>52)return;
+    auto require=[](bool pass,const char* why){if(!pass)throw std::runtime_error(why);};
+    auto* obj=scene.GetObjectByName("Low cover");
+    require(obj && scene.GetObjectByName("East screen"),"missing snap objects");
+    panel.SetHighlightedGameObject(obj);
+    auto* t=obj->GetComponent<TransformComponent>();
+    m_local=false;m_snap=true;m_grid=true;
+    m_mode=frame==50?1:0;
+    m_snapTarget=frame<51?SnapTarget::Grid:frame==51?SnapTarget::Surface:SnapTarget::Vertex;
+    m_angleStep=15.f;m_moveStep=.5f;
+    t->Translate(-1.13f,.61f,-1.43f);t->Scale(1,1,1);t->Rotate(0,0,0);
+    if(frame>=51)t->Translate(2.95f,1.9f,-3); // The dragged object occludes the target.
+    auto& h=panel.History();
+    h.Commit();
+    const auto revision=h.RevisionId();
+    GizmoPose press;
+    press.Read(*t);
+    XMFLOAT3 expected{};
+    if(frame==50){
+        const float turn=Blockout::Snap(38.f,m_angleStep);
+        require(press.Apply(*obj,true,1,false,XMConvertToRadians(turn)) &&
+            std::abs(t->GetRotation(false).y-45.f)<.001f,"angle");
+    }else{
+        XMFLOAT3 delta;
+        if(frame==49){
+            delta=SnapTarget::GridOffset(press.position,{.82f,.47f,-.2f},m_moveStep,3);
+            expected={-.5f,1.f,-1.5f};
+            const auto one=SnapTarget::GridOffset(press.position,{.82f,.47f,-.2f},m_moveStep,0);
+            require(one.y==0 && one.z==0,"grid moved a constrained axis");
+        }else{
+            // Front of the scaled East screen. The front top right corner
+            // lies at (3.025, 2.2, -1), distinct from the face intersection.
+            const auto start=XMVectorSet(2.95f,1.9f,-8,1);
+            const auto ray=XMVectorSet(0,0,1,0);
+            XMFLOAT3 hit;
+            require(SnapTarget::Closest(scene,panel,start,ray,frame==52,hit),"missing triangle");
+            expected=frame==51?XMFLOAT3{2.95f,1.9f,-1}:XMFLOAT3{3.025f,2.2f,-1};
+            XMStoreFloat3(&delta,XMVectorSubtract(XMLoadFloat3(&hit),XMLoadFloat3(&press.position)));
+        }
+        require(press.Move(panel,*obj,delta) &&
+            XMVector3NearEqual(XMLoadFloat3(&t->GetPosition()),XMLoadFloat3(&expected),XMVectorReplicate(.001f)),"alignment");
+    }
+    const auto after=t->WorldNow();
+    h.Commit();h.Restore(false);
+    require(h.RevisionId()==revision && t->GetPosition().x==press.position.x,"undo");
+    h.Restore(true);
+    for(int i=0;i<4;i++)require(XMVector4NearEqual(t->WorldNow().r[i],after.r[i],XMVectorReplicate(.001f)),"redo");
+    obj->FixedUpdate(0.f);
+    if(frame==52)std::ofstream("smoke-qol02.txt")<<"VE-QOL-02 grid, angle, triangle surface, nearest vertex and history passed\n";
+}catch(const std::exception& ex){
+    std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-02 frame "<<frame<<" "<<ex.what()<<std::endl;
 }
