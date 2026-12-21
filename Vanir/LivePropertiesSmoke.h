@@ -35,7 +35,7 @@ inline bool Matches(Scene& scene,bool applied){
         b->GetComponent<RenderComponent>()->GetCanRenderComponent();
 }
 inline void Editor(int frame,Vanir& editor,InspectorUI& panel) try {
-    if(frame<157 || frame>171 || !GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0))return;
+    if(frame<157 || frame>174 || !GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0))return;
     auto& h=panel.History();
     if(frame==157)Check(EditorSession::Get().OpenTab(),"open test document");
     auto& scene=*Locator::GetSceneManagerService()->GetActiveGameScene();
@@ -62,17 +62,17 @@ inline void Editor(int frame,Vanir& editor,InspectorUI& panel) try {
         Check(!Locator::GetSceneManagerService()->Playing() && Matches(scene,false) &&
               !h.Dirty() && h.RevisionId()==baseline,"Stop must discard all temporary edits");
         editor.RequestPlay();
-    }else if(frame==168){
+    }else if(frame==169){
         Check(Matches(scene,true) && h.Dirty() && h.RevisionId()!=baseline &&
             panel.GetHighlightedCameraGameobject()==scene.GetObjectByName("Rotor"),"Stop after Apply");
         afterApply=h.RevisionId();
-    }else if(frame==169){
+    }else if(frame==170){
         h.Restore(false);
         Check(Matches(scene,false) && h.RevisionId()==baseline && !h.Dirty(),"one undo restores source");
-    }else if(frame==170){
+    }else if(frame==172){
         h.Restore(true);
         Check(Matches(scene,true) && h.RevisionId()==afterApply && h.Dirty(),"redo applied fields");
-    }else if(frame==171){
+    }else if(frame==174){
         panel.SetHighlightedGameObject(nullptr);
         SceneSerializer io;
         const std::string path="smoke-live.Vanaheim";
@@ -80,12 +80,21 @@ inline void Editor(int frame,Vanir& editor,InspectorUI& panel) try {
               Matches(scene,true),"save and reopen applied fields only");
         h.Bind(&scene);
         std::ofstream("smoke-qol07.txt")<<"Stop discard, locked object, invalid input, selected edits only, "
-            "Apply button, simulation isolation, grouped undo/redo and reload passed"<<std::endl;
+            "Apply button, simulation isolation, render matrix, grouped undo/redo and reload passed"<<std::endl;
+    }
+    // Check the first rendered frame after Stop. Allow the usual editor
+    // fixed step after each scripted history command before its capture.
+    if(frame==169 || frame==171 || frame==173){
+        auto* rotor=scene.GetObjectByName("Rotor");
+        Check(rotor!=nullptr,"lost render target");
+        auto* t=rotor->GetComponent<TransformComponent>();
+        Check(t->GetWorld()._41==t->GetPosition().x && t->GetWorld()._42==t->GetPosition().y &&
+              t->GetWorld()._43==t->GetPosition().z,"render matrix does not match inspector");
     }
 }catch(const std::exception& e){Log(frame,e.what());}
 
 inline void Runtime(int frame,PlaySession& play,LiveProperties& edits) try {
-    if(frame<158 || frame>167 || !GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0))return;
+    if(frame<158 || frame>168 || !GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0))return;
     auto& scene=play.World();
     auto& source=*Locator::GetSceneManagerService()->GetActiveGameScene();
     auto* a=scene.GetObjectByName("Rotor");
@@ -115,6 +124,7 @@ inline void Runtime(int frame,PlaySession& play,LiveProperties& edits) try {
     }else if(frame==166){
         Check(edits.Applied(play.selected) && !edits.Pending(play.selected) && edits.Pending(b->ObjectId()) &&
               Matches(source,true),"Apply must copy only authored fields of the selection");
+    }else if(frame==167){
         Check(edits.Spin(play,*a,false,300.f) && edits.Position(play,*a,{-2,1,0}),"preview after Apply");
     }
 }catch(const std::exception& e){Log(frame,e.what());}

@@ -696,11 +696,11 @@ void Vanir::Render()
 {
     if(m_play){
         const int frame=ImGui::GetFrameCount();
-        const bool liveTest=ControlHelp::Smoke() && frame>=158 && frame<=167;
+        const bool liveTest=ControlHelp::Smoke() && frame>=158 && frame<=168;
         if(liveTest)LiveSmoke::Runtime(frame,*m_play,*m_live);
         m_stopPlay=DrawPlayControls(*m_play,*m_live,m_mission,liveTest?&LiveSmoke::applyPoint:nullptr);
         if(liveTest){
-            if(frame==160 || frame==167)m_stopPlay=true;
+            if(frame==160 || frame==168)m_stopPlay=true;
             return;
         }
         if(m_mission){
@@ -1010,7 +1010,7 @@ void Vanir::Postrender()
             std::ofstream("smoke-errors.txt",std::ios::app)<<"UI capture failed "<<frame<<std::endl;
     }
     if(ControlHelp::Smoke() && (frame==158 || frame==160 || frame==161 || frame==164 ||
-                                frame==165 || frame==167 || frame==168 || frame==169 || frame==170)){
+                                frame==166 || frame==168 || frame==169 || frame==171 || frame==173)){
         const auto file="smoke-qol07-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"Live inspector capture failed "<<frame<<std::endl;

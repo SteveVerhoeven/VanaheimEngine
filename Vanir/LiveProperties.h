@@ -107,6 +107,18 @@ public:
             if(patch.speed)spin->degreesPerSecond=*patch.speed;
             if(patch.visible)render->SetCanRenderComponent(*patch.visible);
         });
+        // The source scene is paused until Stop, which can run after the
+        // engine's fixed step. Refresh only transform caches, never scripts.
+        if(patch.x || patch.y || patch.z){
+            for(auto* obj:source.GetObjects()){
+                for(auto* node=obj;node;node=node->Parent()){
+                    if(node!=target)continue;
+                    Component* transform=obj->GetComponent<TransformComponent>();
+                    transform->FixedUpdate(0.f);
+                    break;
+                }
+            }
+        }
         revision=history.RevisionId();
         pending.erase(it);
         applied=id;
