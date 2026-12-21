@@ -3,6 +3,7 @@
 #include "SnapTarget.h"
 #include <AssetLinks.h>
 #include "EditorHistory.h"
+#include "EditorSession.h"
 #include <filesystem>
 #include "StaticAsset.h"
 #include "MeshPreview.h"
@@ -96,7 +97,25 @@ bool References(const fs::path& path){
         if(AssetLinks::Key(entry.path)==key)return true;
         for(const auto& item:entry.files)if(AssetLinks::Key(item)==key)return true;
     }
-    return false;
+    bool found=false;
+    EditorSession::Get().VisitInactive([&](Scene& document,EditorHistory&){
+        for(auto* obj:document.GetObjects()){
+            auto* model=obj->GetComponent<ModelComponent>();
+            if(!model)continue;
+            auto match=[&](const std::string& value){
+                return !value.empty() && AssetLinks::Key(AssetLinks::Resolve(value))==key;
+            };
+            if(match(model->GetFilePath())){found=true;break;}
+            auto* surface=dynamic_cast<Material_Basic*>(model->GetMaterial());
+            if(!surface)continue;
+            const auto& maps=surface->GetSurface();
+            if(match(maps.baseColor) || match(maps.metallicRoughness) || match(maps.normal)){
+                found=true;
+                break;
+            }
+        }
+    });
+    return found;
 }
 
 bool MoveAsset(AssetCatalog& catalog,const fs::path& path,const fs::path& destination)
@@ -110,21 +129,25 @@ bool MoveAsset(AssetCatalog& catalog,const fs::path& path,const fs::path& destin
             update(entry.files[i]);entry.times[i]=Stamp(entry.files[i]);
         }
     }
-    auto* scene=Locator::GetSceneManagerService()->GetActiveGameScene();
-    for(auto* obj:scene->GetObjects()){
-        auto* model=obj->GetComponent<ModelComponent>();
-        if(model && !model->GetFilePath().empty() && AssetLinks::Key(model->GetFilePath())==old)
-            model->RelinkSource(destination.generic_string());
-        auto* surface=model?dynamic_cast<Material_Basic*>(model->GetMaterial()):nullptr;
-        if(!surface)continue;
-        auto s=surface->GetSurface();
-        bool changed=false;
-        for(auto* slot:{&s.baseColor,&s.metallicRoughness,&s.normal})if(!slot->empty() && AssetLinks::Key(*slot)==old){
-            *slot=destination.generic_string();changed=true;
+    auto relink=[&](Scene& document,EditorHistory& edits){
+        for(auto* obj:document.GetObjects()){
+            auto* model=obj->GetComponent<ModelComponent>();
+            if(model && !model->GetFilePath().empty() && AssetLinks::Key(model->GetFilePath())==old)
+                model->RelinkSource(destination.generic_string());
+            auto* surface=model?dynamic_cast<Material_Basic*>(model->GetMaterial()):nullptr;
+            if(!surface)continue;
+            auto s=surface->GetSurface();
+            bool changed=false;
+            for(auto* slot:{&s.baseColor,&s.metallicRoughness,&s.normal})if(!slot->empty() && AssetLinks::Key(*slot)==old){
+                *slot=destination.generic_string();changed=true;
+            }
+            if(changed)surface->LoadPBRTextures(s.baseColor,s.metallicRoughness,s.normal);
         }
-        if(changed)surface->LoadPBRTextures(s.baseColor,s.metallicRoughness,s.normal);
-    }
-    Locator::GetEditorService()->GetUI<InspectorUI>()->History().Relink(path,destination);
+        edits.Relink(path,destination);
+    };
+    relink(*Locator::GetSceneManagerService()->GetActiveGameScene(),
+           Locator::GetEditorService()->GetUI<InspectorUI>()->History());
+    EditorSession::Get().VisitInactive(relink);
     return true;
 }
 

@@ -4,7 +4,7 @@
 #include "SceneTabs.h"
 #include "ResourceManager.h"
 #include <memory>
-#include <iomanip>
+#include <cstdio>
 #include "ComponentBrowser.h"
 #include "EditorLayout.h"
 #include "LayoutPreset.h"
@@ -96,6 +96,8 @@ class EditorSession final {
         ResourceManager assets;
         Scene document;
         Subject observers;
+        InspectorUI::Ref selection{},pin{};
+        std::vector<InspectorUI::Ref> others;
         EditorHistory edits;
         RecoveryChain backups;
         int cursor=0;
@@ -164,6 +166,11 @@ class EditorSession final {
         for(auto* obj:world.m_pGameObjects)obj->SetParentScene(&world);
         for(auto* obj:other.m_pGameObjects)obj->SetParentScene(&other);
         panel->SwapObservers(slot.observers);
+        swap(panel->m_pGameObject,slot.selection.object);
+        swap(panel->m_life,slot.selection.life);
+        swap(panel->m_others,slot.others);
+        swap(panel->m_pin,slot.pin);
+        panel->m_reveal=true;
         swap(History(),slot.edits);
         swap(file,slot.path);
         swap(chain,slot.backups);
@@ -183,8 +190,10 @@ class EditorSession final {
         const int capacity=edits.limit;
         const bool visible=edits.show;
         auto clipboard=std::move(edits.clipboard);
-        panel->SetHighlightedGameObject(nullptr);
-        panel->m_pin={};
+        // A background document receives no Tick. Checkpoint pending edits
+        // before leaving it, including rapid switches inside the timer window.
+        if(enabled && !Smoke() && CanWrite() && edits.Dirty() &&
+           (edits.RevisionId()!=checkpoint || edits.ExternalId()!=externalCheckpoint))Snapshot();
         auto* eye=Active()->GetSceneCamera();
         auto* transform=eye->GetComponent<TransformComponent>();
         auto* lens=eye->GetComponent<CameraComponent>();
@@ -263,7 +272,9 @@ class EditorSession final {
     }
 public:
     void SmokeTabs(int frame){
-        if(!Smoke() || frame<110 || frame>115)return;
+        if(!Smoke() || frame<110 || frame>120 || frame%2!=0)return;
+        // Allow one full ImGui layout pass for each new tab before capture.
+        frame=110+(frame-110)/2;
         auto& h=History();
         const auto example=dir+"/original.Vanaheim";
         auto check=[frame](bool ok,const char* name){
@@ -275,6 +286,7 @@ public:
             h.MarkSaved();
             Active()->AddGameObject(new GameObject("Tab A"));
             h.Commit();
+            panel->SetHighlightedGameObject(Active()->GetObjectByName("Tab A"));
             check(h.Dirty() && Snapshot(),"first edits and checkpoint");
         }
         if(frame==111){
@@ -292,7 +304,9 @@ public:
         if(frame==113){
             SwitchTab(0);
             check(h.Dirty() && Pending()>=0 && Active()->GetObjectByName("Tab A") &&
-                  !Active()->GetObjectByName("Tab B"),"restore first scene");
+                  !Active()->GetObjectByName("Tab B") &&
+                  panel->GetHighlightedCameraGameobject()==Active()->GetObjectByName("Tab A"),
+                  "restore first scene and selection");
             h.Restore(false);
             check(!h.Dirty() && !Active()->GetObjectByName("Tab A"),"independent undo");
         }
@@ -305,11 +319,21 @@ public:
                   "second document retained");
         }
         if(frame==115){
+            check(Save() && !h.Dirty() && Pending()==-1,"save active document only");
+            Active()->AddGameObject(new GameObject("Discard this"));
+            h.Commit();
             smokeAnswer=IDNO;
             check(CloseTab(current) && tabs.size()==1 && current==0 && !h.Dirty() &&
                   !Active()->GetObjectByName("Tab B"),"discard only selected scene");
             smokeAnswer=IDCANCEL;
+            check(OpenTab(example) && Active()->GetObjectByName("Tab B") &&
+                  !Active()->GetObjectByName("Discard this") && !h.Dirty(),"saved scene reload");
+            if(tabs.size()==2)CloseTab(current);
         }
+    }
+    template<class Visit> void VisitInactive(Visit visit){
+        for(size_t i=0;i<tabs.size();++i)if(i!=current)
+            visit(tabs[i]->document,tabs[i]->edits);
     }
     void ReleaseTabs(){tabs.clear();}
     bool OpenTab(const std::string& path={}){
@@ -365,6 +389,7 @@ public:
     bool Save(bool as=false){
         auto& h=History();h.Bind(Active());h.Commit();
         auto path=file;
+        if(Smoke() && (path.empty() || as))return false;
         if(path.empty() || as)path=WindowsUtils::FileDialogs::SaveFile("Vanaheim Scene (*.Vanaheim)\0*.Vanaheim\0");
         if(path.empty())return false;
         for(size_t i=0;i<tabs.size();++i)if(i!=current && SamePath(PathAt(i),path)){
@@ -373,7 +398,7 @@ public:
             return false;
         }
         if(!SceneSerializer{}.Serialize(path,Active())){
-            MessageBoxA(nullptr,"Save failed. Check free space, write access and scene data.","Vanir",MB_OK|MB_ICONERROR);
+            if(!Smoke())MessageBoxA(nullptr,"Save failed. Check free space, write access and scene data.","Vanir",MB_OK|MB_ICONERROR);
             return false;
         }
         file=path;h.MarkSaved();Retire();notice="Saved "+path;Schedule();return true;
@@ -406,8 +431,8 @@ public:
         if(!lock || lock==INVALID_HANDLE_VALUE)return false;
         auto& h=History();h.Bind(Active());h.Commit();
         const int n=chain.Target(nextSlot,slots);
-        std::error_code ec;
-        if(!file.empty() && std::filesystem::equivalent(file,Slot(n),ec)){
+        if(SamePath(file,Slot(n)) || std::any_of(tabs.begin(),tabs.end(),
+            [&](const auto& tab){return SamePath(tab->path,Slot(n));})){
             notice="The next backup is the open scene. Save As outside Recovery first.";
             settings=true;
             return false;

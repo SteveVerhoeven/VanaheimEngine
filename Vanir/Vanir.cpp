@@ -991,7 +991,7 @@ void Vanir::Postrender()
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-19 capture failed "<<frame<<std::endl;
     }
-    if(ControlHelp::Smoke() && frame>=105 && frame<=115){
+    if(ControlHelp::Smoke() && frame>=105 && frame<=121 && (frame<110 || frame%2==1)){
         const auto file=std::string(frame<110?"smoke-qol13-":"smoke-qol20-")+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"Workspace capture failed "<<frame<<std::endl;

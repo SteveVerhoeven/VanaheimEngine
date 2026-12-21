@@ -1,5 +1,6 @@
 #pragma once
 #include "imgui.h"
+#include "imgui_internal.h"
 #include <string>
 #include <vector>
 
@@ -20,6 +21,14 @@ namespace SceneTabs {
         Action action;
         if(!ImGui::BeginTabBar("##documents",ImGuiTabBarFlags_FittingPolicyScroll |
                 ImGuiTabBarFlags_TabListPopupButton))return action;
+        // Queue focus before ImGui lays out the first item, so restoring a
+        // background tab after Cancel never highlights the discarded target.
+        if(focus && current>=0 && current<static_cast<int>(labels.size())){
+            const auto key="###document-"+std::to_string(labels[current].id);
+            auto* bar=GImGui->CurrentTabBar;
+            const auto id=ImGui::GetID(key.c_str());
+            if(ImGui::TabBarFindTabByID(bar,id))bar->NextSelectedTabId=id;
+        }
         for(int i=0;i<static_cast<int>(labels.size());++i){
             const auto& item=labels[i];
             auto caption=item.name;
