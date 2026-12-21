@@ -118,8 +118,11 @@ jobs:
             if ($collider.Count -ne 3 -or @($collider | Where-Object { $_ -notmatch 'bodies=7 lines=[1-9][0-9]* invalid=0 matched=7 ok=1' }).Count -ne 0) { throw 'Collider overlay verification failed' }
             $collider
             $lights = @(Get-Content "$dir/smoke-s14-lights.txt" -ErrorAction Stop)
-            if ($lights.Count -ne 2 -or @($lights | Where-Object { $_ -notmatch 'point=[1-9][0-9]* spot=[1-9][0-9]* sun=1 lines=[1-9][0-9]* ok=1' }).Count -ne 0) { throw 'Light overlay verification failed' }
+            if ($lights.Count -ne 2 -or $lights[0] -notmatch '10 point=[1-9][0-9]* spot=[1-9][0-9]* sun=1 lines=[1-9][0-9]* ok=1' -or $lights[1] -notmatch '11 point=0 spot=1 sun=0 lines=[1-9][0-9]* ok=1') { throw 'Light overlay verification failed' }
             $lights
+            $health = Get-Content "$dir/smoke-s14-health.txt" -ErrorAction Stop
+            if ($health -ne 'missing_asset=1 invalid_component=1 broken_reference=1 unchanged=1') { throw 'Scene health scan verification failed' }
+            $health
             Get-Content "$dir/smoke-light-objects.txt" -ErrorAction Stop
             $menus = @(Get-Content "$dir/smoke-add-object-menus.txt" -ErrorAction Stop)
             foreach ($surface in @("toolbar","hierarchy-plus","hierarchy-context","command-palette")) {

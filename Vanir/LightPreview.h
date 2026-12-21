@@ -6,6 +6,7 @@
 
 namespace LightPreview {
 inline bool enabled=false;
+inline int slot=-1; // -1 all resolved slots; Capacity selects the sun
 
 // Read exactly the lights passed to the renderer, including legacy scene slots.
 // Directional shader vectors point towards the sun; arrows indicate emitted rays.
@@ -14,6 +15,7 @@ inline void Draw(Scene& scene,const DirectX::XMMATRIX& vp,ImVec2 origin,ImVec2 s
     const bool probe=ControlHelp::Smoke() && (ImGui::GetFrameCount()==10 || ImGui::GetFrameCount()==11);
     if(!enabled && !probe)return;
     const auto lights=scene.ResolveLighting();
+    const int filter=probe?(ImGui::GetFrameCount()==11?0:-1):slot;
     auto* painter=ImGui::GetWindowDrawList();
     unsigned lines=0,spots=0,points=0,suns=0;
     auto project=[&](FXMVECTOR world,ImVec2& pixel){
@@ -53,7 +55,10 @@ inline void Draw(Scene& scene,const DirectX::XMMATRIX& vp,ImVec2 origin,ImVec2 s
         line(tip,tip-axis*length*.15f-side*length*.075f,color,2.f);
     };
     painter->PushClipRect(origin,{origin.x+size.x,origin.y+size.y},true);
-    for(const auto& lamp:lights.lights){
+    std::string detail;
+    for(int index=0;index<LightingSettings::Capacity;++index){
+        if(filter>=0 && filter!=index)continue;
+        const auto& lamp=lights.lights[index];
         if(!(lamp.intensity>0 && lamp.radius>0) || !std::isfinite(lamp.radius))continue;
         const auto center=XMVectorSet(lamp.position[0],lamp.position[1],lamp.position[2],1);
         const float range=lamp.radius;
@@ -63,7 +68,8 @@ inline void Draw(Scene& scene,const DirectX::XMMATRIX& vp,ImVec2 origin,ImVec2 s
             const auto x=XMVectorSet(1,0,0,0),y=XMVectorSet(0,1,0,0),z=XMVectorSet(0,0,1,0);
             circle(center,x,y,range,blue);circle(center,x,z,range,blue);circle(center,y,z,range,blue);
             std::snprintf(text,sizeof(text),"Point %.1f m",range);
-            label(center,text,blue);
+            detail="Slot "+std::to_string(index+1)+" | "+text;
+            if(filter>=0)label(center,text,blue);
         }else{
             const auto direction=XMVectorSet(lamp.direction[0],lamp.direction[1],lamp.direction[2],0);
             if(!(XMVectorGetX(XMVector3LengthSq(direction))>1.e-10f) || !(lamp.coneCosine<=1.f))continue;
@@ -87,11 +93,12 @@ inline void Draw(Scene& scene,const DirectX::XMMATRIX& vp,ImVec2 origin,ImVec2 s
             }
             arrow(center,axis,u,range,warm);
             std::snprintf(text,sizeof(text),"Spot %.1f m / %.0f deg",range,2*XMConvertToDegrees(std::acos(lamp.coneCosine)));
-            label(center,text,warm);
+            detail="Slot "+std::to_string(index+1)+" | "+text;
+            if(filter>=0)label(center,text,warm);
         }
     }
     const auto sun=XMVectorSet(-lights.direction[0],-lights.direction[1],-lights.direction[2],0);
-    if(lights.intensity>0 && XMVectorGetX(XMVector3LengthSq(sun))>1.e-10f){
+    if((filter<0 || filter==LightingSettings::Capacity) && lights.intensity>0 && XMVectorGetX(XMVector3LengthSq(sun))>1.e-10f){
         const auto axis=XMVector3Normalize(sun);
         const auto side=XMVector3Normalize(XMVector3Cross(axis,
             std::abs(XMVectorGetY(axis))>.95f?XMVectorSet(1,0,0,0):XMVectorSet(0,1,0,0)));
@@ -104,17 +111,18 @@ inline void Draw(Scene& scene,const DirectX::XMMATRIX& vp,ImVec2 origin,ImVec2 s
             if(XMVectorGetX(XMVector3LengthSq(world.r[2]))<1.e-10f)continue;
             anchor=world.r[3];break;
         }
-        arrow(anchor,axis,side,4.f,warm);label(anchor,"Sun direction",warm);++suns;
+        arrow(anchor,axis,side,4.f,warm);if(filter>=0)label(anchor,"Sun direction",warm);
+        detail="Directional sun | emission direction";++suns;
     }
-    const auto summary="Resolved lights: "+std::to_string(points)+" point / "+std::to_string(spots)+" spot / "+
-        std::to_string(suns)+" sun";
-    const ImVec2 note{origin.x+6,origin.y+6};
+    const auto summary=filter<0?"Resolved lights: "+std::to_string(points)+" point / "+std::to_string(spots)+" spot / "+
+        std::to_string(suns)+" sun":detail.empty()?"Selected light slot is inactive":detail;
     const auto textSize=ImGui::CalcTextSize(summary.c_str());
+    const ImVec2 note{origin.x+(std::max)(6.f,(size.x-textSize.x-12)*.5f),origin.y+6};
     painter->AddRectFilled(note,{note.x+textSize.x+12,note.y+textSize.y+8},IM_COL32(12,21,30,235),4.f);
     painter->AddText({note.x+6,note.y+4},warm,summary.c_str());
     painter->PopClipRect();
     if(probe){
-        const bool ok=points>0 && spots>0 && suns==1 && lines>0;
+        const bool ok=lines>0 && (filter<0?(points>0 && spots>0 && suns==1):(points==0 && spots==1 && suns==0));
         std::ofstream(ok?"smoke-s14-lights.txt":"smoke-errors.txt",std::ios::app)
             <<ImGui::GetFrameCount()<<" point="<<points<<" spot="<<spots<<" sun="<<suns<<" lines="<<lines<<" ok="<<ok<<std::endl;
     }

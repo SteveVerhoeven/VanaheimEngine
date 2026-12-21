@@ -9,6 +9,7 @@
 #include "EditorSession.h"
 #include "ColliderPreview.h"
 #include "LightPreview.h"
+#include "SceneDiagnostics.h"
 
 #include "SceneSerializer.h"
 #include "Graphics.h"
@@ -240,6 +241,7 @@ bool MenubarUI::Toolbar()
         }
         ImGui::EndPopup();
     }
+    SceneDiagnostics::Draw(scene,inspector);
     return reset;
 }
 void MenubarUI::MenuButtons()
@@ -316,7 +318,23 @@ void MenubarUI::WindowMenu()
         ImGui::MenuItem("Prefabs",nullptr,&PrefabPanel::open);
         ImGui::MenuItem("Primitives",nullptr,&Blockout::open);
         ImGui::MenuItem("All scene colliders",nullptr,&ColliderPreview::all);
-        ImGui::MenuItem("Resolved light gizmos",nullptr,&LightPreview::enabled);
+        if(ImGui::BeginMenu("Light visualization")){
+            ImGui::MenuItem("Show gizmos",nullptr,&LightPreview::enabled);
+            if(ImGui::MenuItem("All resolved lights",nullptr,LightPreview::slot<0)){
+                LightPreview::slot=-1;LightPreview::enabled=true;
+            }
+            for(int i=0;i<LightingSettings::Capacity;++i){
+                auto name="Local slot "+std::to_string(i+1);
+                if(ImGui::MenuItem(name.c_str(),nullptr,LightPreview::slot==i)){
+                    LightPreview::slot=i;LightPreview::enabled=true;
+                }
+            }
+            if(ImGui::MenuItem("Directional sun",nullptr,LightPreview::slot==LightingSettings::Capacity)){
+                LightPreview::slot=LightingSettings::Capacity;LightPreview::enabled=true;
+            }
+            ImGui::EndMenu();
+        }
+        ImGui::MenuItem("Scene health checker",nullptr,&SceneDiagnostics::open);
         ImGui::MenuItem("Viewport", nullptr, editor->GetUI<ViewportUI>()->CanRenderUI());
         ControlHelp::Describe("Show or hide the viewport panel");
         ImGui::MenuItem("Inspector", nullptr, editor->GetUI<InspectorUI>()->CanRenderUI());
