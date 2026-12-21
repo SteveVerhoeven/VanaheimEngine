@@ -23,5 +23,9 @@ int main(){
         else {assert(close(extent.x,s.radius) && close(extent.z,s.radius) &&
                     close(extent.y,s.radius+(shape==Shape::Capsule?s.height*.5f:0)));}
     }
+    const auto ring=DiagnosticGeometry::SpotBoundary(10,.6f);
+    assert(std::abs(ring.axial-6)<.0001f && std::abs(ring.radius-8)<.0001f);
+    assert(std::abs(std::hypot(ring.axial,ring.radius)-10)<.0001f);
+    assert(DiagnosticGeometry::SpotBoundary(-1,.6f).radius==0);
     std::cout<<"Collider geometry matches box, sphere and capsule dimensions\n";
 }

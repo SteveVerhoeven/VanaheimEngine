@@ -102,9 +102,21 @@ inline void DrawSelectedCollider(GameObject* obj,CameraComponent* camera,ImVec2 
     if(all){
         const auto label="Colliders: "+std::to_string((std::min)(bodies,256u))+"/"+std::to_string(bodies)+
             "  |  invalid: "+std::to_string(invalid);
-        draw->AddText({origin.x+10,origin.y+10},IM_COL32_WHITE,label.c_str());
-        draw->AddText({origin.x+10,origin.y+28},IM_COL32(133,205,255,255),
-                      "Blue static / green dynamic / amber trigger / white selected");
+        const char* legend="Static / Dynamic / Trigger / Selected";
+        const float h=ImGui::GetFontSize();
+        const float w=(std::min)(size.x-8,(std::max)(ImGui::CalcTextSize(label.c_str()).x,ImGui::CalcTextSize(legend).x)+12);
+        const ImVec2 at{origin.x+4,origin.y+size.y-2*h-12};
+        if(w>12 && size.y>2*h+16){
+            draw->AddRectFilled(at,{at.x+w,at.y+2*h+8},IM_COL32(12,21,30,235),4.f);
+            draw->AddText({at.x+6,at.y+3},IM_COL32_WHITE,label.c_str());
+            const char* words[]={"Static","Dynamic","Trigger","Selected"};
+            const ImU32 colors[]={IM_COL32(95,188,255,255),IM_COL32(58,241,185,255),IM_COL32(255,180,60,255),IM_COL32_WHITE};
+            float x=at.x+6;
+            for(int i=0;i<4;i++){
+                draw->AddText({x,at.y+h+3},colors[i],words[i]);
+                x+=ImGui::CalcTextSize(words[i]).x+10;
+            }
+        }
     }
     draw->PopClipRect();
     if(probe){

@@ -117,6 +117,9 @@ jobs:
             $collider = @(Get-Content "$dir/smoke-s14-collider.txt" -ErrorAction Stop)
             if ($collider.Count -ne 3 -or @($collider | Where-Object { $_ -notmatch 'bodies=7 lines=[1-9][0-9]* invalid=0 matched=7 ok=1' }).Count -ne 0) { throw 'Collider overlay verification failed' }
             $collider
+            $lights = @(Get-Content "$dir/smoke-s14-lights.txt" -ErrorAction Stop)
+            if ($lights.Count -ne 2 -or @($lights | Where-Object { $_ -notmatch 'point=[1-9][0-9]* spot=[1-9][0-9]* sun=1 lines=[1-9][0-9]* ok=1' }).Count -ne 0) { throw 'Light overlay verification failed' }
+            $lights
             Get-Content "$dir/smoke-light-objects.txt" -ErrorAction Stop
             $menus = @(Get-Content "$dir/smoke-add-object-menus.txt" -ErrorAction Stop)
             foreach ($surface in @("toolbar","hierarchy-plus","hierarchy-context","command-palette")) {

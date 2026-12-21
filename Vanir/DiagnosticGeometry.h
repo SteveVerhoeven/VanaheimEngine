@@ -1,8 +1,15 @@
 #pragma once
 #include "PhysicsWorld.h"
 #include <cmath>
+#include <algorithm>
 
 namespace DiagnosticGeometry {
+struct SpotSection {float axial=0, radius=0;};
+inline SpotSection SpotBoundary(float range,float cosine){
+    if(!(range>0) || !std::isfinite(range) || !(cosine>=0 && cosine<=1))return {};
+    return {range*cosine,range*std::sqrt((std::max)(0.f,1.f-cosine*cosine))};
+}
+
 // Emit wire geometry in collider-local metres. Caller supplies the same
 // scaled settings and pose used to create the solver's shape.
 template<class Line>
