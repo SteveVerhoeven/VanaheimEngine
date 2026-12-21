@@ -1,5 +1,6 @@
 #include "VanirPCH.h"
 #include "CameraTools.h"
+#include "LightPreview.h"
 #include "ControlHelp.h"
 #include <cmath>
 
@@ -32,6 +33,7 @@ bool Draw(Scene& scene,InspectorUI& panel,ImVec2 origin,ImVec2 size,bool click){
     const auto mouse=ImGui::GetMousePos();
     draw->PushClipRect(origin,{origin.x+size.x,origin.y+size.y},true);
     const auto vp=XMLoadFloat4x4(&Locator::GetSceneCameraService()->GetViewProjection());
+    LightPreview::Draw(scene,vp,origin,size);
     auto project=[&](FXMVECTOR world,ImVec2& pixel){
         XMFLOAT4 q;
         XMStoreFloat4(&q,XMVector4Transform(world,vp));

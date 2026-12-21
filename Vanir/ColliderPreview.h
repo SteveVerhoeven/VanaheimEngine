@@ -1,8 +1,16 @@
 #pragma once
 #include "ScenePhysics.h"
 #include "PhysicsBodyComponent.h"
+#include "PlayerControllerComponent.h"
+#include "DiagnosticGeometry.h"
+#include "ControlHelp.h"
+#include "Scene.h"
+#include "Locator.h"
+#include "SceneManager.h"
 
-inline void DrawCollider(ImDrawList* draw,const DirectX::XMMATRIX& vp,ImVec2 origin,float width,float height,
+namespace ColliderPreview { inline bool all=false; }
+
+inline unsigned DrawCollider(ImDrawList* draw,const DirectX::XMMATRIX& vp,ImVec2 origin,float width,float height,
                          const Physics::Settings* s,const Physics::Pose& pose,bool selected,bool surfaceMarks){
     using namespace DirectX;
     const auto matrix=XMMatrixTranslation(s->offsetX,s->offsetY,s->offsetZ)*
@@ -17,16 +25,15 @@ inline void DrawCollider(ImDrawList* draw,const DirectX::XMMATRIX& vp,ImVec2 ori
         pixel={origin.x+.5f*width*(1+clip.x/clip.w),origin.y+.5f*height*(1-clip.y/clip.w)};
         return true;
     };
+    unsigned lines=0;
     auto line=[&](XMFLOAT3 a,XMFLOAT3 b){
         ImVec2 p,q;
-        if(project(a,p) && project(b,q))draw->AddLine(p,q,color,1.5f);
+        if(project(a,p) && project(b,q)){draw->AddLine(p,q,color,1.5f);++lines;}
     };
+    DiagnosticGeometry::Collider(*s,[&](Physics::Vec3 a,Physics::Vec3 b){
+        line({a.x,a.y,a.z},{b.x,b.y,b.z});
+    });
     if(s->shape==Physics::Shape::Box){
-        for(float i:{-1.f,1.f})for(float j:{-1.f,1.f}){
-            line({-s->halfX,i*s->halfY,j*s->halfZ},{s->halfX,i*s->halfY,j*s->halfZ});
-            line({i*s->halfX,-s->halfY,j*s->halfZ},{i*s->halfX,s->halfY,j*s->halfZ});
-            line({i*s->halfX,j*s->halfY,-s->halfZ},{i*s->halfX,j*s->halfY,s->halfZ});
-        }
         // Surface marks keep a close wall or a floor underfoot visible in first person.
         if(surfaceMarks && !s->trigger && !s->movable){
             const auto tint=IM_COL32(95,188,255,110);
@@ -47,32 +54,75 @@ inline void DrawCollider(ImDrawList* draw,const DirectX::XMMATRIX& vp,ImVec2 ori
                 }
             }
         }
-        return;
     }
-    const float h=s->shape==Physics::Shape::Capsule?s->height*.5f:0.f;
-    const float r=s->radius;
-    for(int i=0;i<24;++i){
-        const float a=XM_2PI*float(i)/24.f,b=XM_2PI*float(i+1)/24.f;
-        const float x=r*std::cos(a),z=r*std::sin(a),u=r*std::cos(b),v=r*std::sin(b);
-        const float offset=i<12?h:-h;
-        line({x,h,z},{u,h,v});
-        if(h>0)line({x,-h,z},{u,-h,v});
-        line({x,z+offset,0},{u,v+offset,0});
-        line({0,z+offset,x},{0,v+offset,u});
-        if(h>0 && i%6==0)line({x,-h,z},{x,h,z});
-    }
+    return lines;
 }
 
 inline void DrawSelectedCollider(GameObject* obj,CameraComponent* camera,ImVec2 origin,ImVec2 size){
-    if(!obj || !camera || obj->GetToBeRemoved())return;
-    const auto* body=obj->GetComponent<PhysicsBodyComponent>();
-    if(!body || !body->settings.enabled)return;
-    auto settings=body->settings;
-    Physics::Pose pose;
-    if(!ScenePhysics::Describe(*obj,settings,pose))return;
+    if(!camera)return;
+    const bool probe=ControlHelp::Smoke() && ImGui::GetFrameCount()>=27 && ImGui::GetFrameCount()<=29;
+    const bool all=ColliderPreview::all || probe;
+    auto* scene=Locator::GetSceneManagerService()->GetActiveGameScene();
+    if(!scene)return;
     auto* draw=ImGui::GetWindowDrawList();
+    const auto vp=DirectX::XMLoadFloat4x4(&camera->GetViewProjection());
+    unsigned bodies=0,lines=0,invalid=0,matched=0;
     draw->PushClipRect(origin,{origin.x+size.x,origin.y+size.y},true);
-    DrawCollider(draw,DirectX::XMLoadFloat4x4(&camera->GetViewProjection()),origin,size.x,size.y,
-                 &settings,pose,false,true);
+    for(auto* candidate:scene->GetObjects()){
+        if(!candidate || candidate->GetToBeRemoved() || (!all && candidate!=obj))continue;
+        const auto* body=candidate->GetComponent<PhysicsBodyComponent>();
+        const auto* player=candidate->GetComponent<PlayerControllerComponent>();
+        const bool controlled=player && player->enabled;
+        if(!controlled && (!body || !body->settings.enabled))continue;
+        auto settings=controlled?Physics::CharacterMotor::Capsule():body->settings;
+        Physics::Pose pose;
+        if(!ScenePhysics::Describe(*candidate,settings,pose)){++invalid;continue;}
+        if(++bodies>256)continue;
+        if(probe){
+            // Isolate each body so the ray cannot hit a neighbour. The
+            // drawn topmost point must agree with the solver's surface.
+            using namespace DirectX;
+            Physics::World solver;
+            const auto rotation=XMMatrixRotationQuaternion(XMVectorSet(pose.qx,pose.qy,pose.qz,pose.qw));
+            const float top=settings.shape==Physics::Shape::Box?settings.halfY:
+                settings.radius+(settings.shape==Physics::Shape::Capsule?settings.height*.5f:0.f);
+            const auto worldPoint=[&](float y){
+                XMFLOAT3 point;
+                XMStoreFloat3(&point,XMVector3TransformNormal(XMVectorSet(settings.offsetX,settings.offsetY+y,settings.offsetZ,0),rotation));
+                return Physics::Vec3{point.x+pose.position.x,point.y+pose.position.y,point.z+pose.position.z};
+            };
+            if(solver.Add(1,settings,pose)){
+                auto hit=solver.Raycast(worldPoint(top+1),worldPoint(0),65535,0,true);
+                if(hit && std::abs(hit->fraction*(top+1)-1.f)<.015f)++matched;
+            }
+        }
+        lines+=DrawCollider(draw,vp,origin,size.x,size.y,&settings,pose,candidate==obj,
+                            !all || candidate==obj);
+    }
+    if(all){
+        const auto label="Colliders: "+std::to_string((std::min)(bodies,256u))+"/"+std::to_string(bodies)+
+            "  |  invalid: "+std::to_string(invalid);
+        const char* legend="Static / Dynamic / Trigger / Selected";
+        const float h=ImGui::GetFontSize();
+        const float w=(std::min)(size.x-8,(std::max)(ImGui::CalcTextSize(label.c_str()).x,ImGui::CalcTextSize(legend).x)+12);
+        const ImVec2 at{origin.x+4,origin.y+size.y-2*h-12};
+        if(w>12 && size.y>2*h+16){
+            draw->AddRectFilled(at,{at.x+w,at.y+2*h+8},IM_COL32(12,21,30,235),4.f);
+            draw->AddText({at.x+6,at.y+3},IM_COL32_WHITE,label.c_str());
+            const char* words[]={"Static","Dynamic","Trigger","Selected"};
+            const ImU32 colors[]={IM_COL32(95,188,255,255),IM_COL32(58,241,185,255),IM_COL32(255,180,60,255),IM_COL32_WHITE};
+            float x=at.x+6;
+            for(int i=0;i<4;i++){
+                draw->AddText({x,at.y+h+3},colors[i],words[i]);
+                x+=ImGui::CalcTextSize(words[i]).x+10;
+            }
+        }
+    }
     draw->PopClipRect();
+    if(probe){
+        // The blockout smoke fixture has seven persisted collider shapes.
+        const bool passed=bodies==7 && matched==bodies && invalid==0 && lines>0;
+        std::ofstream(passed?"smoke-s14-collider.txt":"smoke-errors.txt",std::ios::app)
+            <<ImGui::GetFrameCount()<<" bodies="<<bodies<<" lines="<<lines<<" invalid="<<invalid<<" matched="<<matched<<" ok="<<passed<<std::endl;
+    }
 }
