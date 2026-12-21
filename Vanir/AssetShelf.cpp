@@ -102,7 +102,7 @@ void BrushPanel(){
     ImGui::SetNextWindowSize({310,318},ImGuiCond_FirstUseEver);
     if(ControlHelp::Smoke()){
         const auto pos=ImGui::GetMainViewport()->Pos;
-        ImGui::SetNextWindowPos({pos.x+10,pos.y+80});
+        ImGui::SetNextWindowPos({pos.x+ImGui::GetMainViewport()->Size.x-320,pos.y+80});
     }
     if(ImGui::Begin("Object painting",&brushOpen,ImGuiWindowFlags_NoSavedSettings)){
         ImGui::TextWrapped("%s",brushAsset.filename().string().c_str());
@@ -232,11 +232,15 @@ void BrushSmoke(int frame) try {
         panel->Restore(true);
         require(count()==initial+7,"Redo did not restore stamp");
     }
-    if(frame==155){
+    if(frame==155 && count()==initial+7){
         SceneSerializer serializer;
-        Scene reopened;
+        // Deserialize adopts the new scene resources. Reload into the active
+        // disposable document so no live object points at the previous meshes.
+        Scene& reopened=*scene;
         const std::string path="smoke-paint.Vanaheim";
-        require(serializer.Serialize(path,scene) && serializer.Deserialize(path,&reopened,nullptr),"Paint scene reload");
+        panel->SetHighlightedGameObject(nullptr);
+        require(serializer.Serialize(path,scene) && serializer.Deserialize(path,scene,panel),"Paint scene reload");
+        history.Bind(scene);
         require(reopened.GetObjects().size()==initial+7,"Reloaded count");
         const auto pattern=ObjectBrush::Pattern(brush);
         for(size_t i=0;i<pattern.size();++i){
@@ -249,6 +253,7 @@ void BrushSmoke(int frame) try {
                 std::abs(t->GetLocalRotationRadians().y-DirectX::XMConvertToRadians(s.yaw))<.001f &&
                 std::abs(t->GetScale().x-s.scale)<.001f,"Stored seeded transform");
         }
+        PickBrush("../Game/Assets/Workshop/Wedge.obj");
         brushMessage="Verified 6 copies after scene reload.";
         std::ofstream("smoke-qol06.txt")<<"Seed, density, yaw, scale, undo, redo and reload passed\n";
     }

@@ -194,7 +194,7 @@ void ViewportUI::ShowWindow()
     m_MouseInWindow=ImGui::IsItemHovered();
     const auto imageOrigin = ImGui::GetItemRectMin();
     if(ControlHelp::Smoke() && ImGui::GetFrameCount()>=140)
-        Shelf::smokeTarget={imageOrigin.x+.62f*imageSize.x,imageOrigin.y+.55f*imageSize.y};
+        Shelf::smokeTarget={imageOrigin.x+.42f*imageSize.x,imageOrigin.y+.55f*imageSize.y};
 
 	// Drag Drop
 	if(!graphics->gameView && ImGui::BeginDragDropTarget())

@@ -170,7 +170,7 @@ void ContentBrowserUI::ShowWindow()
 	if(ControlHelp::Smoke() && ImGui::GetFrameCount()>=140 && ImGui::GetFrameCount()<=148){
         auto pos=ImGui::GetMainViewport()->Pos;
         ImGui::SetNextWindowDockID(0);
-        ImGui::SetNextWindowPos({pos.x+8,pos.y+72});
+        ImGui::SetNextWindowPos({pos.x+ImGui::GetMainViewport()->Size.x-478,pos.y+72});
         ImGui::SetNextWindowSize({470,330});
         if(ImGui::GetFrameCount()==140)ImGui::SetNextWindowFocus();
     }
