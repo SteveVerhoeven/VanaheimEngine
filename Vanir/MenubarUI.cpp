@@ -5,6 +5,7 @@
 #include "ControlHelp.h"
 #include "MenubarUI.h"
 #include "EditorHistory.h"
+#include "ObjectCreation.h"
 #include "EditorSession.h"
 
 #include "SceneSerializer.h"
@@ -114,16 +115,15 @@ bool MenubarUI::Toolbar()
     if(ControlHelp::Small(Shortcuts::Label("Play",Shortcuts::Play).c_str(),"Run a temporary copy of the scene",Shortcuts::Key(Shortcuts::Play)) ||
        Shortcuts::Hit(Shortcuts::Play))Locator::GetEditorService()->RequestPlay();
     ImGui::SameLine(0,16);
-    if(ControlHelp::Small("+ Add","Place a new object or camera"))ImGui::OpenPopup("Place");
+    if(ControlHelp::Small("+ Add","Create an object, primitive, camera or light"))ImGui::OpenPopup("Place");
     if(ControlHelp::Smoke() && ImGui::GetFrameCount()==13)ImGui::OpenPopup("Place");
     if(ControlHelp::Smoke() && ImGui::IsPopupOpen("Place")){
         ImGui::SetNextWindowPos({235,94});
-        ImGui::SetNextWindowSize({185,70});
+        ImGui::SetNextWindowSize({220,0});
     }
     if(ImGui::BeginPopup("Place")){
         if(ControlHelp::Smoke() && ImGui::GetFrameCount()==16)ImGui::CloseCurrentPopup();
-        if(ControlHelp::Menu("Empty object","Add a transform without a mesh"))scene->AddEmptyGameObject();
-        if(ControlHelp::Menu("Camera","Create a scene camera"))scene->AddCamera();
+        if(scene)ObjectCreation::Draw(*scene,*inspector,ControlHelp::Smoke() && ImGui::GetFrameCount()==14?"toolbar":nullptr);
         ImGui::EndPopup();
     }
     ImGui::SameLine();
@@ -151,23 +151,26 @@ bool MenubarUI::Toolbar()
     const bool shortcut=Shortcuts::Hit(Shortcuts::Palette);
     const int frame=ImGui::GetFrameCount();
     const bool probe=ControlHelp::Smoke() && frame>=69 && frame<=74;
+    const bool addProbe=ControlHelp::Smoke() && frame>=137 && frame<=139;
     const bool demo=GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0) && (ImGui::GetFrameCount()==4 || ImGui::GetFrameCount()==5);
-    if(ControlHelp::Small(Shortcuts::Label("Commands",Shortcuts::Palette).c_str(),"Find and run an editor command",Shortcuts::Key(Shortcuts::Palette)) || shortcut || (demo && frame==4) || (probe && frame==69))ImGui::OpenPopup("Command palette");
+    if(ControlHelp::Small(Shortcuts::Label("Commands",Shortcuts::Palette).c_str(),"Find and run an editor command",Shortcuts::Key(Shortcuts::Palette)) || shortcut || (demo && frame==4) || (probe && frame==69) || (addProbe && frame==137))ImGui::OpenPopup("Command palette");
     const auto* screen=ImGui::GetMainViewport();
     ImGui::SetNextWindowPos({screen->Pos.x+screen->Size.x*.5f,screen->Pos.y+screen->Size.y*.19f},ImGuiCond_Appearing,{.5f,0});
     ImGui::SetNextWindowSize({ImGui::GetFontSize()*27,ImGui::GetFontSize()*20});
     if(ImGui::BeginPopup("Command palette")){
         static ImGuiTextFilter query;
-        if(ImGui::IsWindowAppearing()){query.Clear();if(!probe)ImGui::SetKeyboardFocusHere();}
+        if(ImGui::IsWindowAppearing()){query.Clear();if(!probe && !addProbe)ImGui::SetKeyboardFocusHere();}
         if(probe){
             const char* filter=frame==69?"":frame<=71?"DuPlicate":frame==72?"unmatched-999":"history";
             strcpy_s(query.InputBuf,filter);
             query.Build();
         }
-        if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0) && !demo && !probe)ImGui::CloseCurrentPopup();
+        if(addProbe){strcpy_s(query.InputBuf,"Add    /");query.Build();}
+        if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0) && !demo && !probe && !addProbe)ImGui::CloseCurrentPopup();
+        if(addProbe && frame==139)ImGui::CloseCurrentPopup();
         ImGui::TextDisabled("COMMANDS     /     ENTER TO RUN     ESC TO CLOSE");
         ImGui::SetNextItemWidth(-1);
-        if(ImGui::InputTextWithHint("##find","Search commands...",query.InputBuf,sizeof(query.InputBuf),probe?ImGuiInputTextFlags_ReadOnly:0))query.Build();
+        if(ImGui::InputTextWithHint("##find","Search commands...",query.InputBuf,sizeof(query.InputBuf),(probe || addProbe)?ImGuiInputTextFlags_ReadOnly:0))query.Build();
         ImGui::Separator();
         bool matched=false,available=false,executed=false,explained=false;
         const bool enter=ImGui::IsKeyPressed(ImGuiKey_Enter,false);
@@ -195,8 +198,14 @@ bool MenubarUI::Toolbar()
         action("Editor    /    Recovery and preferences",[]{EditorSession::Get().settings=true;});
         action("Scene    /    Save as...",[]{EditorSession::Get().Save(true);});
         action("Scene    /    Example Scenes",[]{Examples::open=true;});
-        action("Add    /    Empty object",[&]{scene->AddEmptyGameObject();});
-        action("Add    /    Camera",[&]{scene->AddCamera();});
+        int addVisible=0;
+        for(const auto& entry:ObjectCreation::entries){
+            const auto title=std::string("Add    /    ")+entry.label;
+            const bool matches=query.PassFilter(title.c_str());
+            action(title.c_str(),[&]{ObjectCreation::Execute(*scene,*inspector,entry);},scene?nullptr:"Open a scene first.");
+            if(matches && ObjectCreation::Visible())++addVisible;
+        }
+        if(addProbe && frame==138)ObjectCreation::Report("command-palette",addVisible);
         const char* selectReason=obj?nullptr:"Select an object first.";
         if(inspector->History().Isolated())action("Selection    /    Show all",[&]{inspector->History().ClearIsolation();});
         else action("Selection    /    Isolate",[&]{inspector->History().ToggleIsolation(inspector->Selection());},selectReason);

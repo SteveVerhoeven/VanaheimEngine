@@ -10,6 +10,7 @@
 #include "EditorSession.h"
 #include "DockWorkspace.h"
 #include "HistorySmoke.h"
+#include "ObjectCreation.h"
 #include "OrganisationSmoke.h"
 #include "AssetShelf.h"
 #include "Landscape.h"
@@ -279,6 +280,11 @@ void Vanir::Prerender()
     };
     if(ControlHelp::Smoke()){
         if(ImGui::GetFrameCount()==105)EditorSession::Get().layoutWindow=false;
+        if(ImGui::GetFrameCount()==131){
+            PrefabPanel::open=false;Blockout::open=false;history.show=false;
+            *GetUI<HierarchyUI>()->CanRenderUI()=true;
+            ImGui::SetWindowFocus("Hierarchy");
+        }
         EditorSession::Get().SmokeTabs(ImGui::GetFrameCount());
         PrefabPanel::Smoke(ImGui::GetFrameCount());
     }
@@ -528,7 +534,9 @@ namespace
         history.Restore(true);
         valid=valid && sample.GetObjects().size()==2;
         // Exercise the same object factory and grouped history used by Add Object > Lights.
-        const Components::Kind kinds[]={Components::Kind::Point,Components::Kind::Spot,Components::Kind::Sun};
+        const auto initialPalette=Blockout::open;
+        valid=valid && ObjectCreation::Execute(sample,inspector,ObjectCreation::entries[2]) && Blockout::open;
+        Blockout::open=initialPalette;
         const int types[]={LightProperties::Point,LightProperties::Spot,LightProperties::Directional};
         const char* names[]={"Point light","Spot light","Directional light"};
         const auto initialCount=sample.GetObjects().size();
@@ -536,14 +544,14 @@ namespace
         for(int i=0;i<3;++i){
             GameObject* created=nullptr;
             const auto prior=history.RevisionId();
-            history.Group("Create light",[&]{created=sample.AddLight(kinds[i],{2.f,3.f,4.f});});
+            if(!ObjectCreation::Execute(sample,inspector,ObjectCreation::entries[i+3]))return false;
+            created=inspector.GetHighlightedCameraGameobject();
             if(!created)return false;
             auto* component=created->GetComponent<LightComponent>();
             valid=valid && component && component->data.type==types[i] &&
                 component->data.power==(i==2?2.5f:12.f) &&
                 sample.GetObjectByName(names[i])==created && !created->Parent() &&
-                created->GetComponent<TransformComponent>()->GetPosition().z==4.f;
-            inspector.SetHighlightedGameObject(created);
+                created->GetComponent<TransformComponent>()->GetPosition().z==0.f;
             valid=valid && inspector.GetHighlightedCameraGameobject()==created;
             history.Restore(false);
             valid=valid && history.RevisionId()==prior && !sample.GetObjectByName(names[i]) && inspector.Selection().empty();
@@ -554,6 +562,18 @@ namespace
         auto* second=sample.AddLight(Components::Kind::Point);
         valid=valid && second && sample.GetObjectByName("Point light 2")==second && sample.GetObjects().size()==initialCount+4;
         history.Commit();
+        for(int i=0;i<2;++i){
+            const auto prior=history.RevisionId();
+            const auto count=sample.GetObjects().size();
+            if(!ObjectCreation::Execute(sample,inspector,ObjectCreation::entries[i]))return false;
+            auto* made=inspector.GetHighlightedCameraGameobject();
+            valid=valid && made && sample.GetObjects().size()==count+1 &&
+                made->HasComponent<CameraComponent>()==(i==1);
+            history.Restore(false);
+            valid=valid && history.RevisionId()==prior && sample.GetObjects().size()==count && inspector.Selection().empty();
+            history.Restore(true);
+            valid=valid && sample.GetObjects().size()==count+1;
+        }
         inspector.SetHighlightedGameObject(nullptr);
         std::ofstream(valid?"smoke-light-objects.txt":"smoke-errors.txt",std::ios::app)
             <<"Add Object light factory: three types, unique names, selection, grouped undo/redo: "<<valid<<std::endl;
@@ -972,6 +992,11 @@ void Vanir::Postrender()
         const auto file="smoke-ui01-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"UI capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && (frame==14 || frame==132 || frame==135 || frame==138)){
+        const auto file="smoke-add-object-"+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"Add Object capture failed "<<frame<<std::endl;
     }
     if(ControlHelp::Smoke() && frame>=38 && frame<=42){
         const auto file="smoke-qol09-"+std::to_string(frame)+".bmp";

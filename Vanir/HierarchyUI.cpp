@@ -4,6 +4,7 @@
 #include "PanelTools.h"
 #include "HierarchyUI.h"
 #include "EditorHistory.h"
+#include "ObjectCreation.h"
 #include "ComponentRegistry.h"
 #include "PhysicsFixture.h"
 #include "RecoveryCourse.h"
@@ -82,7 +83,9 @@ void HierarchyUI::Draw()
             ImGui::SameLine();
         }
     }
-    if(ControlHelp::Small("+","Add an object to the hierarchy")) ImGui::OpenPopup("Create");
+    const int frame=ImGui::GetFrameCount();
+    const bool addProbe=ControlHelp::Smoke() && frame>=131 && frame<=136;
+    if(ControlHelp::Small("+","Add an object to the hierarchy") || (addProbe && frame==131)) ImGui::OpenPopup("Create");
     ImGui::SameLine();
     if(ImGui::SmallButton(kind?"Type *":"Type"))ImGui::OpenPopup("Component filter");
     ControlHelp::Describe("Filter objects by component type");
@@ -101,38 +104,15 @@ void HierarchyUI::Draw()
     static bool favourites=false;
     if(ControlHelp::Smoke() && ImGui::GetFrameCount()>=80)
         favourites=ImGui::GetFrameCount()<=83;
+    if(ObjectCreation::revealCreated){filter.Clear();kind=0;favourites=false;ObjectCreation::revealCreated=false;}
     ImGui::Checkbox("Favourites only",&favourites);
     ControlHelp::Describe("Right-click an object to bookmark it in this scene");
     const bool searching=filter.IsActive() || kind!=0 || favourites;
     static std::string status;
     if(ImGui::BeginPopup("Create")){
-        if(ImGui::MenuItem("Empty object")) m_pScene->AddEmptyGameObject();
-        if(ImGui::MenuItem("Camera")) m_pScene->AddCamera();
-        if(ImGui::BeginMenu("Lights")){
-            for(const auto& item:Components::registry){
-                if(item.kind==Components::Kind::Camera || !ImGui::MenuItem(item.name))continue;
-                DirectX::XMFLOAT3 position{};
-                if(auto* camera=m_pScene->GetSceneCamera()){
-                    if(auto* eye=camera->GetComponent<TransformComponent>()){
-                        const auto origin=eye->GetPosition(),forward=eye->GetForward();
-                        position={origin.x+5.f*forward.x,origin.y+5.f*forward.y,origin.z+5.f*forward.z};
-                    }
-                }
-                auto& history=m_pInspectorUI->History();
-                GameObject* light=nullptr;
-                const auto label=std::string("Create ")+item.name;
-                try{
-                    history.Group(label.c_str(),[&]{light=m_pScene->AddLight(item.kind,position);});
-                    if(light){
-                        filter.Clear();kind=0;favourites=false;
-                        m_pInspectorUI->SetHighlightedGameObject(light);
-                        status.clear();
-                    }else status="Could not create light.";
-                }catch(const std::exception& ex){status=ex.what();}
-            }
-            ImGui::EndMenu();
-        }
-        if(ImGui::MenuItem("Primitives..."))Blockout::open=true;
+        if(addProbe && frame==133)ImGui::CloseCurrentPopup();
+        ObjectCreation::Draw(*m_pScene,*m_pInspectorUI,addProbe && frame==132?"hierarchy-plus":nullptr);
+        ImGui::Separator();
         const bool hasPlayer=std::any_of(objects.begin(),objects.end(),[](const auto* obj){
             const auto* part=Components::controller.Find(*obj);
             return part && part->enabled && !obj->GetToBeRemoved();
@@ -384,20 +364,12 @@ void HierarchyUI::Draw()
 	}
 
 	// Right click on empty space in hierarchy
-	if (ImGui::BeginPopupContextWindow(0, 1, false))
-	{
-		if (ImGui::MenuItem("Create empty Game Object"))
-		{
-			m_pScene->AddEmptyGameObject();
-			ImGui::CloseCurrentPopup();
-		}
-		if (ImGui::MenuItem("Create camera"))
-		{
-			m_pScene->AddCamera();
-			ImGui::CloseCurrentPopup();
-		}
-
-		ImGui::EndPopup();
-	}
+    if(addProbe && frame==134)ImGui::OpenPopup("Hierarchy context");
+    if(addProbe && (frame==134 || frame==135))ImGui::SetNextWindowPos({235,94});
+    if(ImGui::BeginPopupContextWindow("Hierarchy context",1,false)){
+        if(addProbe && frame==136)ImGui::CloseCurrentPopup();
+        ObjectCreation::Draw(*m_pScene,*m_pInspectorUI,addProbe && frame==135?"hierarchy-context":nullptr);
+        ImGui::EndPopup();
+    }
     ImGui::EndChild();
 }

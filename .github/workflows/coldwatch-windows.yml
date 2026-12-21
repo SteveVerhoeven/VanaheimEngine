@@ -115,6 +115,14 @@ jobs:
             Get-Content "$dir/smoke-architecture.txt"
             Get-Content "$dir/smoke-result.txt"
             Get-Content "$dir/smoke-light-objects.txt" -ErrorAction Stop
+            $menus = @(Get-Content "$dir/smoke-add-object-menus.txt" -ErrorAction Stop)
+            foreach ($surface in @("toolbar","hierarchy-plus","hierarchy-context","command-palette")) {
+              if ($menus -notcontains "Add Object $surface visible=6/6 ok=1") { throw "Missing or clipped Add Object menu: $surface" }
+            }
+            foreach ($frame in @(14,132,135,138)) {
+              if ((Get-Item "$dir/smoke-add-object-$frame.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing Add Object capture $frame" }
+            }
+            $menus
             if (!(Select-String -Quiet -SimpleMatch -Pattern 'grouped undo/redo: 1' -Path "$dir/smoke-light-objects.txt")) {
               throw 'Light object creation regression failed'
             }
