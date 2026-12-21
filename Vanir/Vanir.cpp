@@ -15,6 +15,7 @@
 #include "AssetShelf.h"
 #include "Landscape.h"
 #include "PlayControls.h"
+#include "LivePropertiesSmoke.h"
 #include "PhysicsSmoke.h"
 #include "InteractionSmoke.h"
 #include "HealthSmoke.h"
@@ -137,6 +138,7 @@ void Vanir::StopPlay()
 {
     m_startPlay=m_stopPlay=m_mission=m_replay=false;
     if(!m_play)return;
+    m_live.reset();
     m_play.reset();
     m_focusViewport=true;
 }
@@ -165,6 +167,7 @@ void Vanir::Update()
             const auto snapshot=SceneSerializer{}.Snapshot(*source);
             auto* active=CameraTools::Active(*source);
             m_play=PlaySession::Start(snapshot,active?*active:*source->GetSceneCamera());
+            m_live=std::make_unique<LiveProperties>(*source,*m_play,inspector->History());
             if(auto* obj=inspector->GetHighlightedCameraGameobject())m_play->selected=obj->ObjectId();
             return;
         }catch(const std::exception& ex){
@@ -215,6 +218,7 @@ void Vanir::Prerender()
         const int next=ImGui::GetFrameCount()+1;
         auto& io=ImGui::GetIO();
         Shelf::BrushInput(next);
+        LiveSmoke::Input(next);
         if(next==65)io.AddKeyEvent(ImGuiKey_F6,false);
         if(next==71 || next==72 || next==74 || next==75)io.AddKeyEvent(ImGuiKey_Enter,next==71 || next==74);
         if(next==61 || next==62)io.AddKeyEvent(ImGuiKey_F5,next==61);
@@ -290,6 +294,7 @@ void Vanir::Prerender()
         PrefabPanel::Smoke(ImGui::GetFrameCount());
         GetUI<ContentBrowserUI>()->SmokeBrowser(ImGui::GetFrameCount());
         Shelf::BrushSmoke(ImGui::GetFrameCount());
+        LiveSmoke::Editor(ImGui::GetFrameCount(),*this,*inspector);
     }
     OpenDockSpace();
     history.Bind(activeScene());
@@ -690,7 +695,14 @@ catch(const std::exception& ex){
 void Vanir::Render()
 {
     if(m_play){
-        m_stopPlay=DrawPlayControls(*m_play,m_mission);
+        const int frame=ImGui::GetFrameCount();
+        const bool liveTest=ControlHelp::Smoke() && frame>=158 && frame<=167;
+        if(liveTest)LiveSmoke::Runtime(frame,*m_play,*m_live);
+        m_stopPlay=DrawPlayControls(*m_play,*m_live,m_mission,liveTest?&LiveSmoke::applyPoint:nullptr);
+        if(liveTest){
+            if(frame==160 || frame==167)m_stopPlay=true;
+            return;
+        }
         if(m_mission){
             m_replay=m_play->Complete() && ImGui::IsKeyPressed(ImGuiKey_Enter,false);
             return;
@@ -996,6 +1008,12 @@ void Vanir::Postrender()
         const auto file="smoke-ui01-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"UI capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && (frame==158 || frame==160 || frame==161 || frame==164 ||
+                                frame==165 || frame==167 || frame==168 || frame==169 || frame==170)){
+        const auto file="smoke-qol07-"+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"Live inspector capture failed "<<frame<<std::endl;
     }
     if(ControlHelp::Smoke() && (frame==140 || frame==141 || frame==143 || frame==146 || frame==148 ||
                               frame==150 || frame==152 || frame==153 || frame==154 || frame==155)){

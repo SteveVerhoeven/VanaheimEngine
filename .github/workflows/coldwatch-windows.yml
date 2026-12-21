@@ -152,6 +152,10 @@ jobs:
             foreach ($frame in 122..130) {
               if ((Get-Item "$dir/smoke-qol05-$frame.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing prefab frame $frame" }
             }
+            Get-Content "$dir/smoke-qol07.txt","$dir/smoke-play.txt" -ErrorAction Stop
+            foreach ($frame in 158,160,161,164,165,167,168,169,170) {
+              if ((Get-Item "$dir/smoke-qol07-$frame.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing VE-QOL-07 frame $frame" }
+            }
             foreach ($id in '08','06') {
               Get-Content "$dir/smoke-qol$id.txt" -ErrorAction Stop
               if (@(Get-ChildItem "$dir/smoke-qol$id-*.bmp").Count -ne 5) { throw "Missing VE-QOL-$id captures" }
