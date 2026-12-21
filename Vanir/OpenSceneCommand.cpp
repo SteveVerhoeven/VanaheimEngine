@@ -21,5 +21,5 @@ void OpenSceneCommand::OpenScene()
     const std::string filePath = requested.empty() ?
         WindowsUtils::FileDialogs::OpenFile("Vanaheim Scene (*.Vanaheim)\0*.Vanaheim\0") : requested.string();
 
-    if(!filePath.empty() && EditorSession::Get().Confirm())EditorSession::Get().Load(filePath);
+    if(!filePath.empty())EditorSession::Get().OpenTab(filePath);
 }

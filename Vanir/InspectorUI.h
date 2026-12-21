@@ -48,6 +48,7 @@ class InspectorUI final : public UI, public Subject
 	protected:
 	
 	private:
+        friend class EditorSession;
 		GameObject* m_pGameObject;
         std::weak_ptr<int> m_life;
         std::shared_ptr<Texture> m_previews[3];

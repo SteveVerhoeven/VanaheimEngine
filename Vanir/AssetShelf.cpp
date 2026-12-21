@@ -175,7 +175,7 @@ void Tick(Scene& scene)
     if(std::chrono::steady_clock::now()<next) return;
     next=std::chrono::steady_clock::now()+std::chrono::seconds(1);
     instances.erase(std::remove_if(instances.begin(),instances.end(),[](auto& i){return !i.Valid();}),instances.end());
-    if(watch) for(auto& entry:instances)
+    if(watch) for(auto& entry:instances)if(entry.scene.lock()==scene.Contents().lock())
         for(size_t i=0;i<entry.files.size();++i)
         {
             auto time=Stamp(entry.files[i]);
@@ -220,6 +220,7 @@ void Draw()
     int id=0;
     for(auto& entry:instances)
     {
+        if(entry.scene.lock()!=Locator::GetSceneManagerService()->GetActiveGameScene()->Contents().lock())continue;
         ImGui::PushID(++id);
         if(ImGui::SmallButton("Reload")) Start(entry);
         ImGui::SameLine();

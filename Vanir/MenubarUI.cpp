@@ -320,9 +320,9 @@ void MenubarUI::ToolMenu()
 {
     if (ImGui::BeginMenu("Tool"))
     {
-        if (ControlHelp::Menu("Close scene","Replace this scene with a blank one"))
+        if (ControlHelp::Menu("Close scene","Close the active tab"))
         {
-            m_pCreateNewSceneCommand->Execute();
+            EditorSession::Get().CloseCurrentTab();
 
             ImGui::CloseCurrentPopup();
         }

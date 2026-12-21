@@ -7,6 +7,7 @@
 #include "ProfilerUI.h"
 #include "EditorHistory.h"
 #include "EditorSession.h"
+#include "DockWorkspace.h"
 #include "HistorySmoke.h"
 #include "OrganisationSmoke.h"
 #include "AssetShelf.h"
@@ -58,6 +59,7 @@ Vanir::~Vanir()
 {
     if(m_pWindow)m_pWindow->confirmClose={};
     StopPlay();
+    EditorSession::Get().ReleaseTabs();
     ShutdownImGui();
     DELETE_POINTERS(m_pUIs, m_pUIs.size());
 }
@@ -274,6 +276,10 @@ void Vanir::Prerender()
     if(!m_pWindow->confirmClose)m_pWindow->confirmClose=[this](){
         return CloseDocument([](){return EditorSession::Get().Confirm(true);});
     };
+    if(ControlHelp::Smoke()){
+        if(ImGui::GetFrameCount()==105)EditorSession::Get().layoutWindow=false;
+        EditorSession::Get().SmokeTabs(ImGui::GetFrameCount());
+    }
     OpenDockSpace();
     history.Bind(activeScene());
     if(!ImGui::GetIO().WantTextInput && !ImGui::IsMouseDown(0)){
@@ -336,7 +342,7 @@ void Vanir::Prerender()
     }
     EditorSession::Get().Draw();
     auto& session=EditorSession::Get();
-    if(ControlHelp::Smoke() && ImGui::GetFrameCount()>=100){
+    if(ControlHelp::Smoke() && ImGui::GetFrameCount()>=100 && ImGui::GetFrameCount()<=104){
         const auto n=ImGui::GetFrameCount();
         session.layoutWindow=true;
         const auto pos=ImGui::GetMainViewport()->Pos;
@@ -985,6 +991,11 @@ void Vanir::Postrender()
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-19 capture failed "<<frame<<std::endl;
     }
+    if(ControlHelp::Smoke() && frame>=105 && frame<=115){
+        const auto file=std::string(frame<110?"smoke-qol13-":"smoke-qol20-")+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"Workspace capture failed "<<frame<<std::endl;
+    }
     if(ControlHelp::Smoke() && frame>=100 && frame<=104){
         const auto file="smoke-qol14-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
@@ -1139,6 +1150,7 @@ void Vanir::InitDockSpace(const bool drawCustomTitleBar)
     }
     
     const bool resetLayout=m_pMenubarUI->Toolbar();
+    EditorSession::Get().DrawTabs();
     // Submit the DockSpace
     ImGuiStyle& style = ImGui::GetStyle();
     const float minWinSizeX{ style.WindowMinSize.x };
@@ -1175,7 +1187,43 @@ void Vanir::InitDockSpace(const bool drawCustomTitleBar)
             ImGui::DockBuilderFinish(dockspace_id);
             m_focusViewport = true;
         }
-        ImGui::DockSpace(dockspace_id, ImVec2(0.0f, 0.0f));
+        if(ControlHelp::Smoke()){
+            const int n=ImGui::GetFrameCount();
+            auto& session=EditorSession::Get();
+            auto* root=ImGui::DockBuilderGetNode(dockspace_id);
+            auto check=[n](bool ok,const char* label){
+                std::ofstream(ok?"smoke-qol13.txt":"smoke-errors.txt",std::ios::app)
+                    <<"VE-QOL-13 "<<n<<" "<<label<<" "<<ok<<std::endl;
+            };
+            if(n==105 && root && root->IsSplitNode()){
+                auto* side=root->ChildNodes[1];
+                auto* target=side->IsSplitNode()?side->ChildNodes[0]:side;
+                ImGui::DockBuilderDockWindow("Console",target->ID);
+                ImGui::DockBuilderFinish(dockspace_id);
+                ImGui::SetWindowFocus("Console");
+            }
+            if(n==106){
+                auto* console=ImGui::FindWindowByName("Console");
+                auto* tree=ImGui::FindWindowByName("Hierarchy");
+                check(console && tree && console->DockId && console->DockId==tree->DockId &&
+                      session.SaveLayout(3,"Inspector review"),"dock and save");
+            }
+            if(n==107)session.pendingLayout=3;
+            if(n==109){
+                auto* console=ImGui::FindWindowByName("Console");
+                auto* tree=ImGui::FindWindowByName("Hierarchy");
+                check(console && tree && console->DockId && console->DockId==tree->DockId &&
+                      session.layoutStatus=="Loaded Inspector review","restore dock assignment");
+            }
+        }
+        auto room=ImGui::GetContentRegionAvail();
+        if(ControlHelp::Smoke() && (ImGui::GetFrameCount()==107 || ImGui::GetFrameCount()==108)){
+            room.x=ImFloor(room.x*.74f);
+            room.y=ImFloor(room.y*.8f);
+        }
+        DockWorkspace::Fit(dockspace_id,room);
+        ImGui::DockSpace(dockspace_id,room);
+
     }
     style.WindowMinSize.x = minWinSizeX;
 }

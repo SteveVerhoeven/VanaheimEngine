@@ -1,6 +1,10 @@
 #pragma once
 #include "EditorHistory.h"
 #include "RecoveryChain.h"
+#include "SceneTabs.h"
+#include "ResourceManager.h"
+#include <memory>
+#include <iomanip>
 #include "ComponentBrowser.h"
 #include "EditorLayout.h"
 #include "LayoutPreset.h"
@@ -44,10 +48,10 @@ class EditorSession final {
         out<<text;out.close();
         return out.good() && MoveFileExA(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH);
     }
-    std::string Slot(int n)const{return dir+"/Auto-"+std::to_string(n)+".Vanaheim";}
+    std::string Slot(int n)const{return BackupRoot()+"Auto-"+std::to_string(n)+".Vanaheim";}
     RecoveryChain chain;
     RecoveryChain ReadChain() const {
-        std::ifstream input(dir+"/pending");
+        std::ifstream input(BackupRoot()+"pending");
         return RecoveryChain::Read(input);
     }
     int Pending() const {return ReadChain().Latest();}
@@ -71,7 +75,7 @@ class EditorSession final {
         return true;
     }
     void Retire(){
-        if(ownsMarker)DeleteFileA((dir+"/pending").c_str());
+        if(ownsMarker)DeleteFileA((BackupRoot()+"pending").c_str());
         ownsMarker=false;checkpoint=0;chain={};
     }
     void Schedule(){due=GetTickCount64()+1000ULL*seconds;}
@@ -84,7 +88,257 @@ class EditorSession final {
                 "Texture\0*.png;*.dds;*.bmp;*.jpg;*.tga\0":"Wavefront mesh\0*.obj\0");
         };
     }
+    // The engine keeps a stable active Scene and camera. Each inactive slot
+    // owns the document data it displaced, including GPU resources and undo.
+    struct Tab {
+        unsigned id=0;
+        std::string path;
+        ResourceManager assets;
+        Scene document;
+        Subject observers;
+        EditorHistory edits;
+        RecoveryChain backups;
+        int cursor=0;
+        bool marker=false;
+        unsigned long long revision=0,external=0;
+        DirectX::XMFLOAT3 position{};
+        DirectX::XMFLOAT4 rotation{};
+        float fov=0,ortho=0;
+    };
+    std::vector<std::unique_ptr<Tab>> tabs;
+    size_t current=0;
+    bool focusTab=true;
+    std::string Prefix(unsigned id)const{
+        return dir+(id?"/tab-"+std::to_string(id)+"-":"/");
+    }
+    std::string BackupRoot()const{return Prefix(tabs.empty()?0:tabs[current]->id);}
+    unsigned FreeId()const{
+        unsigned id=0;
+        while(std::any_of(tabs.begin(),tabs.end(),[id](const auto& t){return t->id==id;}) ||
+              GetFileAttributesA((Prefix(id)+"pending").c_str())!=INVALID_FILE_ATTRIBUTES)++id;
+        return id;
+    }
+    static bool SamePath(const std::string& a,const std::string& b){
+        if(a.empty() || b.empty())return false;
+        std::error_code ec;
+        if(std::filesystem::equivalent(a,b,ec))return true;
+        auto left=std::filesystem::absolute(a,ec).lexically_normal();
+        if(ec)return false;
+        auto right=std::filesystem::absolute(b,ec).lexically_normal();
+        return !ec && _wcsicmp(left.c_str(),right.c_str())==0;
+    }
+    const std::string& PathAt(size_t index)const{return index==current?file:tabs[index]->path;}
+    std::string Title(size_t index)const{
+        const auto& path=PathAt(index);
+        return path.empty()?"Untitled "+std::to_string(tabs[index]->id+1):
+            std::filesystem::path(path).filename().string();
+    }
+    void Exchange(Tab& slot){
+        using std::swap;
+        auto& world=*Active();
+        auto& live=*Locator::GetResourceManagerService();
+        auto& parked=slot.assets;
+        // Icons and editor thumbnails live across documents. Keep them with
+        // the global manager and move only scene textures into tab storage.
+        std::vector<TextureData*> keep;
+        keep.reserve(live.m_pTextures.size()+parked.m_pTextures.size());
+        for(auto* tex:live.m_pTextures)if(tex->pTexture->GetIsEditorResource())keep.push_back(tex);
+        keep.insert(keep.end(),parked.m_pTextures.begin(),parked.m_pTextures.end());
+        live.m_pTextures.erase(std::remove_if(live.m_pTextures.begin(),live.m_pTextures.end(),
+            [](auto* tex){return tex->pTexture->GetIsEditorResource();}),live.m_pTextures.end());
+        parked.m_pTextures.swap(live.m_pTextures);
+        live.m_pTextures.swap(keep);
+        live.m_TextureFreeId=0;
+        for(auto* tex:live.m_pTextures)tex->ID=live.m_TextureFreeId++;
+        swap(live.m_p3DMeshes,parked.m_p3DMeshes);
+        swap(live.m_p3DMaterials,parked.m_p3DMaterials);
+        swap(live.m_MaterialFreeId,parked.m_MaterialFreeId);
+        swap(live.m_MeshFreeId,parked.m_MeshFreeId);
+        auto& other=slot.document;
+        swap(world.m_Name,other.m_Name);
+        swap(world.m_contents,other.m_contents);
+        swap(world.m_Cleanup,other.m_Cleanup);
+        swap(world.m_lighting,other.m_lighting);
+        swap(world.m_shadowsEnabled,other.m_shadowsEnabled);
+        swap(world.m_pGameObjects,other.m_pGameObjects);
+        for(auto* obj:world.m_pGameObjects)obj->SetParentScene(&world);
+        for(auto* obj:other.m_pGameObjects)obj->SetParentScene(&other);
+        panel->SwapObservers(slot.observers);
+        swap(History(),slot.edits);
+        swap(file,slot.path);
+        swap(chain,slot.backups);
+        swap(nextSlot,slot.cursor);
+        swap(ownsMarker,slot.marker);
+        swap(checkpoint,slot.revision);
+        swap(externalCheckpoint,slot.external);
+    }
+    void SwitchTab(size_t index){
+        focusTab=true;
+        if(index==current || index>=tabs.size())return;
+        auto& from=*tabs[current];
+        auto& to=*tabs[index];
+        auto& edits=History();
+        edits.Bind(Active());
+        edits.Commit();
+        const int capacity=edits.limit;
+        const bool visible=edits.show;
+        auto clipboard=std::move(edits.clipboard);
+        panel->SetHighlightedGameObject(nullptr);
+        panel->m_pin={};
+        auto* eye=Active()->GetSceneCamera();
+        auto* transform=eye->GetComponent<TransformComponent>();
+        auto* lens=eye->GetComponent<CameraComponent>();
+        from.position=transform->GetPosition();
+        from.rotation=transform->GetLocalRotationRadians();
+        from.fov=lens->GetFOV_Radians();
+        from.ortho=lens->OrthoHeight();
+        Exchange(from);
+        Exchange(to);
+        current=index;
+        if(to.fov>0){
+            transform->Translate(to.position);
+            transform->SetLocalRotation(to.rotation);
+            lens->SetFOV(to.fov);
+            lens->SetOrthoHeight(to.ortho);
+            eye->FixedUpdate(0.f);
+        }
+        edits.limit=capacity;
+        edits.show=visible;
+        edits.clipboard=std::move(clipboard);
+        edits.Bind(Active());
+        edits.UpdateIsolation();
+        Schedule();
+    }
+    void RemoveTab(size_t index){
+        if(index==current)SwitchTab(index?index-1:1);
+        auto& closed=*tabs[index];
+        if(closed.marker)DeleteFileA((Prefix(closed.id)+"pending").c_str());
+        tabs.erase(tabs.begin()+index);
+        if(index<current)--current;
+        focusTab=true;
+    }
+    int AskSave(){
+        if(Smoke())return smokeAnswer;
+        const auto question="Save changes to "+Title(current)+"?\nChoose Cancel to stay in the editor.";
+        return MessageBoxA(Locator::GetWindowService()->GetWindowHandle(),question.c_str(),
+            "Unsaved scene",MB_YESNOCANCEL|MB_ICONWARNING|MB_DEFBUTTON1);
+    }
+    int smokeAnswer=IDCANCEL;
+    bool CloseTab(size_t index){
+        const auto original=current;
+        SwitchTab(index);
+        const bool allowed=Confirm();
+        if(index!=original)SwitchTab(original);
+        if(!allowed)return false;
+        if(tabs.size()==1)OpenTab();
+        RemoveTab(index);
+        return true;
+    }
+    void ResumeTabs(){
+        // Recover each additional tab independently. Slot zero keeps the
+        // original recovery filenames for compatibility with prior versions.
+        WIN32_FIND_DATAA match{};
+        HANDLE scan=FindFirstFileA((dir+"/tab-*-pending").c_str(),&match);
+        if(scan==INVALID_HANDLE_VALUE)return;
+        do{
+            unsigned id=0;
+            if(sscanf_s(match.cFileName,"tab-%u-pending",&id)!=1 || !id ||
+               "tab-"+std::to_string(id)+"-pending"!=match.cFileName)continue;
+            const auto marker=Prefix(id)+"pending";
+            if(MessageBoxA(nullptr,"Recover another unclosed scene as an unsaved tab?",
+                "Vanir recovery",MB_YESNO|MB_ICONQUESTION)!=IDYES){
+                DeleteFileA(marker.c_str());
+                continue;
+            }
+            const auto original=current;
+            OpenTab();
+            tabs[current]->id=id;
+            if(!RecoverPending()){
+                SwitchTab(original);
+                RemoveTab(tabs.size()-1);
+                settings=true;
+            }
+        }while(FindNextFileA(scan,&match));
+        FindClose(scan);
+    }
 public:
+    void SmokeTabs(int frame){
+        if(!Smoke() || frame<110 || frame>115)return;
+        auto& h=History();
+        const auto example=dir+"/original.Vanaheim";
+        auto check=[frame](bool ok,const char* name){
+            std::ofstream(ok?"smoke-qol20.txt":"smoke-errors.txt",std::ios::app)
+                <<"VE-QOL-20 "<<frame<<" "<<name<<" "<<ok<<std::endl;
+        };
+        if(frame==110){
+            h.Commit();
+            h.MarkSaved();
+            Active()->AddGameObject(new GameObject("Tab A"));
+            h.Commit();
+            check(h.Dirty() && Snapshot(),"first edits and checkpoint");
+        }
+        if(frame==111){
+            check(OpenTab(example) && tabs.size()==2 && !h.Dirty() &&
+                  Active()->GetObjectByName("Track") && !Active()->GetObjectByName("Tab A") &&
+                  tabs.front()->edits.Dirty() && Pending()==-1,"separate document and recovery");
+        }
+        if(frame==112){
+            Active()->AddGameObject(new GameObject("Tab B"));
+            h.Commit();
+            check(h.Dirty() && Snapshot() && OpenTab(example) && tabs.size()==2 &&
+                  Active()->GetObjectByName("Tab B"),"duplicate open keeps unsaved changes");
+            check(!CloseTab(0) && current==1 && tabs.size()==2,"cancel background close");
+        }
+        if(frame==113){
+            SwitchTab(0);
+            check(h.Dirty() && Pending()>=0 && Active()->GetObjectByName("Tab A") &&
+                  !Active()->GetObjectByName("Tab B"),"restore first scene");
+            h.Restore(false);
+            check(!h.Dirty() && !Active()->GetObjectByName("Tab A"),"independent undo");
+        }
+        if(frame==114){
+            check(!OpenTab(dir+"/broken.Vanaheim") && current==0 && tabs.size()==2 &&
+                  !h.Dirty(),"failed open preserves active scene");
+            check(!Confirm(true) && current==0 && tabs.size()==2,"cancel exit");
+            SwitchTab(1);
+            check(h.Dirty() && Active()->GetObjectByName("Tab B") && Pending()>=0,
+                  "second document retained");
+        }
+        if(frame==115){
+            smokeAnswer=IDNO;
+            check(CloseTab(current) && tabs.size()==1 && current==0 && !h.Dirty() &&
+                  !Active()->GetObjectByName("Tab B"),"discard only selected scene");
+            smokeAnswer=IDCANCEL;
+        }
+    }
+    void ReleaseTabs(){tabs.clear();}
+    bool OpenTab(const std::string& path={}){
+        if(!path.empty())for(size_t i=0;i<tabs.size();++i)
+            if(SamePath(PathAt(i),path)){SwitchTab(i);return true;}
+        auto added=std::make_unique<Tab>();
+        added->id=FreeId();
+        auto original=current;
+        tabs.push_back(std::move(added));
+        SwitchTab(tabs.size()-1);
+        if(!path.empty() && !Load(path,false,Smoke())){
+            SwitchTab(original);
+            tabs.pop_back();
+            return false;
+        }
+        if(path.empty())NewDocument();
+        return true;
+    }
+    void CloseCurrentTab(){CloseTab(current);}
+    void DrawTabs(){
+        std::vector<SceneTabs::Label> labels;
+        for(size_t i=0;i<tabs.size();++i)
+            labels.push_back({tabs[i]->id,Title(i),PathAt(i),i==current?History().Dirty():tabs[i]->edits.Dirty()});
+        const auto action=SceneTabs::Draw(labels,static_cast<int>(current),focusTab);
+        focusTab=false;
+        if(action.close>=0)CloseTab(static_cast<size_t>(action.close));
+        else if(action.create)OpenTab();
+        else if(action.select>=0)SwitchTab(static_cast<size_t>(action.select));
+    }
     bool CanWrite() const {return lock && lock!=INVALID_HANDLE_VALUE;}
     bool Ready() const {return started;}
     bool settings=false;
@@ -113,6 +367,11 @@ public:
         auto path=file;
         if(path.empty() || as)path=WindowsUtils::FileDialogs::SaveFile("Vanaheim Scene (*.Vanaheim)\0*.Vanaheim\0");
         if(path.empty())return false;
+        for(size_t i=0;i<tabs.size();++i)if(i!=current && SamePath(PathAt(i),path)){
+            notice="This file is open in another tab. Choose a different name.";
+            if(!Smoke())MessageBoxA(nullptr,notice.c_str(),"Save As",MB_OK|MB_ICONWARNING);
+            return false;
+        }
         if(!SceneSerializer{}.Serialize(path,Active())){
             MessageBoxA(nullptr,"Save failed. Check free space, write access and scene data.","Vanir",MB_OK|MB_ICONERROR);
             return false;
@@ -121,15 +380,24 @@ public:
     }
     bool Confirm(bool closing=false){
         auto& h=History();h.Bind(Active());h.Commit();
-        if(h.Dirty()){
-            int answer=MessageBoxA(Locator::GetWindowService()->GetWindowHandle(),
-                "Save changes to the current scene?\nChoose Cancel to stay in the editor.",
-                "Unsaved scene",MB_YESNOCANCEL|MB_ICONWARNING|MB_DEFBUTTON1);
-            if(answer!=IDYES && answer!=IDNO)return false;
-            if(answer==IDYES && !Save())return false;
+        if(closing){
+            const auto original=current;
+            for(size_t i=0;i<tabs.size();++i){
+                if(!(i==current?h.Dirty():tabs[i]->edits.Dirty()))continue;
+                SwitchTab(i);
+                if(!Confirm()){SwitchTab(original);return false;}
+            }
+            SwitchTab(original);
+            if(CanWrite() && !Smoke())Write(dir+"/active-scene",file);
+            for(const auto& item:tabs)if(item->marker)
+                DeleteFileA((Prefix(item->id)+"pending").c_str());
+            Preferences();
+            Retire();
+            return true;
         }
-        if(closing){Preferences();Retire();}
-        return true;
+        if(!h.Dirty())return true;
+        const int answer=AskSave();
+        return answer==IDNO || (answer==IDYES && Save());
     }
     void NewDocument(){
         Retire();file.clear();notice.clear();History().Bind(Active());Schedule();
@@ -146,11 +414,11 @@ public:
         }
         auto updated=chain;
         updated.Publish(n,slots);
-        if(!SceneSerializer{}.Serialize(Slot(n),Active()) || !Write(dir+"/pending",updated.Encode())){
+        if(!SceneSerializer{}.Serialize(Slot(n),Active()) || !Write(BackupRoot()+"pending",updated.Encode())){
             notice="Autosave failed. Check the recovery folder.";settings=true;return false;
         }
         chain=updated;ownsMarker=true;nextSlot=(n+1)%slots;
-        Write(dir+"/next",std::to_string(nextSlot));
+        Write(BackupRoot()+"next",std::to_string(nextSlot));
         checkpoint=h.RevisionId();externalCheckpoint=h.ExternalId();notice="Autosaved "+Slot(n);Schedule();return true;
     }
     bool layoutWindow=false;
@@ -245,6 +513,7 @@ public:
         panel=ui;
         if(!initialize || started || !Active())return;
         started=true;
+        tabs.push_back(std::make_unique<Tab>());
         History().Bind(Active());
         if(Smoke())dir="SmokeRecovery-"+std::to_string(GetCurrentProcessId())+"-"+std::to_string(GetTickCount64());
         CreateDirectoryA(dir.c_str(),nullptr);
@@ -270,18 +539,25 @@ public:
         }
         ApplyAccent();
         int n=0;
-        if(std::ifstream(dir+"/next")>>n && n>=0 && n<slots)nextSlot=n;
+        if(std::ifstream(BackupRoot()+"next")>>n && n>=0 && n<slots)nextSlot=n;
         Schedule();
         n=Pending();
+        if(!Smoke() && n<0){
+            std::ifstream previous(dir+"/active-scene",std::ios::binary);
+            std::string last;
+            if(std::getline(previous,last) && !last.empty() && last.size()<32768 &&
+               !Load(last,false,true))settings=true;
+        }
         if(n>=0 && !Smoke()){
             const auto response=MessageBoxA(nullptr,"An unclosed autosave was found. Open it as an unsaved scene?\nBackups are also available under Recovery.",
                 "Vanir recovery",MB_YESNO|MB_ICONQUESTION);
             if(response==IDYES)RecoverPending();
-            else DeleteFileA((dir+"/pending").c_str());
-        }else if(n<0 && !Smoke() && GetFileAttributesA((dir+"/pending").c_str())!=INVALID_FILE_ATTRIBUTES){
+            else DeleteFileA((BackupRoot()+"pending").c_str());
+        }else if(n<0 && !Smoke() && GetFileAttributesA((BackupRoot()+"pending").c_str())!=INVALID_FILE_ATTRIBUTES){
             notice="Unreadable recovery marker. Choose a backup below to open an unsaved copy.";
             settings=true;
         }
+        if(!Smoke())ResumeTabs();
     }
     void Tick(){
         if(Smoke() && !probe)return;
@@ -371,7 +647,7 @@ public:
             std::istringstream input(text);
             viewport->ReadPreferences(input);
         };
-        auto current=[this](){
+        auto currentPreferences=[this](){
             std::ostringstream output;
             viewport->WritePreferences(output);
             return output.str();
@@ -394,12 +670,12 @@ public:
         editorLayout=initialLayout;
         std::ofstream(layoutOK?"smoke-ui02.txt":"smoke-errors.txt",std::ios::app)
             <<"Layout preferences round trip: "<<layoutOK<<std::endl;
-        valid=valid && current()==example;
+        valid=valid && currentPreferences()==example;
         apply("");
         apply("viewport1 0 0 1");
-        valid=valid && current()==example;
+        valid=valid && currentPreferences()==example;
         apply(original.str());
-        return valid && current()==original.str();
+        return valid && currentPreferences()==original.str();
     }
     bool TestBrowser(){
         const auto& catalog=ComponentBrowser::Catalog();
@@ -586,7 +862,7 @@ public:
         valid=valid && restored && restored->folder=="checkpoint-b" && reopened.chain.Latest()==1 &&
             reopened.file.empty() && History().Dirty();
         // Keep both the in-memory scene and unrelated backups when the chain is exhausted.
-        valid=valid && Write(dir+"/pending","0") && !reopened.RecoverPending() &&
+        valid=valid && Write(BackupRoot()+"pending","0") && !reopened.RecoverPending() &&
             Active()->GetObjectByName("Track")==restored && Pending()==0;
         // A pre-hierarchy scene used GameObject markers and had no ObjectId or ParentId.
         std::ifstream input(Slot(1),std::ios::binary);

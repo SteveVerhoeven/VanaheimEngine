@@ -65,6 +65,7 @@ class Scene
 		void Create3DObject(const std::string& name, const DirectX::XMFLOAT3& possition, Mesh* pMesh, Material* pMaterial);
 
 	private:
+        friend class EditorSession;
 		friend class SceneSerializer;
         friend class EditorHistory;
         std::shared_ptr<int> m_contents = std::make_shared<int>(0);

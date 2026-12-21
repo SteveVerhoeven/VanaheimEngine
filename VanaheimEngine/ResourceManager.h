@@ -47,6 +47,7 @@ class ResourceManager final
 		void RemoveMaterial(Material* pMaterial);
 
 	private:
+        friend class EditorSession;
 		std::vector<MeshData*> m_p3DMeshes;
 		std::vector<MaterialData*> m_p3DMaterials;
 		std::vector<TextureData*> m_pTextures;

@@ -13,14 +13,5 @@ void CreateNewSceneCommand::Execute()
 }
 void CreateNewSceneCommand::CreateNewScene()
 {
-    if(!EditorSession::Get().Confirm())return;
-    m_pInspectorUI->SetHighlightedGameObject(nullptr);
-	Scene* pScene = Locator::GetSceneManagerService()->ReplaceCurrentGameSceneByNewOne();
-
-	// Set the new scene so that the hierarchy can draw the objects
-	m_pHierarchyUI->SetActiveScene(pScene);
-
-	// Remove them from the observer list
-	m_pInspectorUI->RemoveObservers();
-    EditorSession::Get().NewDocument();
+    EditorSession::Get().OpenTab();
 }
