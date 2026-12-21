@@ -1,14 +1,16 @@
 #pragma once
 #include "PlaySession.h"
+#include "LiveProperties.h"
 #include "PhysicsOverlay.h"
 #include "StationMap.h"
 #include "ComponentRegistry.h"
 #include <cstdio>
+#include "AudioPreview.h"
 
 #include "Runtime/MissionHUD.h"
 
 // The play surface is separate from edit tools, history and file commands.
-inline bool DrawPlayControls(PlaySession& play,bool mission=false){
+inline bool DrawPlayControls(PlaySession& play,LiveProperties& edits,bool mission,ImVec2* applyPoint=nullptr){
     auto* viewport=ImGui::GetMainViewport();
     ImGui::SetNextWindowViewport(viewport->ID);
     ImGui::SetNextWindowPos(viewport->WorkPos);
@@ -98,12 +100,13 @@ inline bool DrawPlayControls(PlaySession& play,bool mission=false){
     ImGui::SameLine();
     ImGui::BeginChild("Runtime inspector",{0,0});
     ImGui::TextUnformatted("Runtime inspector");
+    AudioPreview::Draw(play.audio);
     if(actions.HasObjective())ImGui::TextWrapped("%s",ObjectiveHint(play).c_str());
     if(health.Enabled()){
         ImGui::Text("Health  %d / %d    Deaths  %u",health.Current(),health.Maximum(),health.Deaths());
         ImGui::Text("Respawn  %s",health.Checkpoint()?"Checkpoint":"Start");
     }
-    ImGui::TextWrapped("Changes here are discarded on Stop.");
+    ImGui::TextWrapped("Stop discards unapplied edits.");
     if(player){
         const auto v=play.Bodies().Simulation().Velocity(player->Body());
         ImGui::Text("Player   %s   %.1f m/s",player->Grounded()?"Grounded":"Airborne",std::hypot(v.x,v.z));
@@ -129,41 +132,74 @@ inline bool DrawPlayControls(PlaySession& play,bool mission=false){
         if(play.drawColliders)ImGui::TextWrapped("Blue static / Green dynamic / Amber trigger / White selected");
         if(play.drawColliders && play.Bodies().Count()>64)ImGui::TextDisabled("Showing first 64 bodies");
     }
-    ImGui::BeginChild("Play objects",{0,(std::max)(55.f,room.y*.32f)},true);
+    ImGui::BeginChild("Play objects",{0,(std::max)(55.f,room.y*.23f)},true);
     GameObject* selected=nullptr;
     for(auto* obj:play.World().GetObjects()){
         ImGui::PushID(obj);
-        if(ImGui::Selectable(obj->GetComponent<NameComponent>()->GetName().c_str(),play.selected==obj->ObjectId()))
+        auto label=obj->GetComponent<NameComponent>()->GetName();
+        if(edits.Pending(obj->ObjectId()))label+="  *";
+        if(ImGui::Selectable(label.c_str(),play.selected==obj->ObjectId()))
             play.Inspect(obj);
         ImGui::PopID();
         if(play.selected==obj->ObjectId())selected=obj;
     }
     ImGui::EndChild();
     if(selected && !finished){
+        ImGui::PushID(selected);
+        ImGui::Separator();
+        ImGui::TextWrapped("%s",selected->GetComponent<NameComponent>()->GetName().c_str());
+        if(selected->locked){ImGui::SameLine();ImGui::TextDisabled("Locked");}
+        ImGui::BeginDisabled(selected->locked);
         auto* t=selected->GetComponent<TransformComponent>();
         auto p=t->GetPosition();
-        ImGui::TextDisabled("Position");
+        ImGui::TextDisabled("Local position");
         ImGui::SetNextItemWidth(-1);
-        if(ImGui::DragFloat3("##position",&p.x,.05f,-100000.f,100000.f,"%.2f",ImGuiSliderFlags_AlwaysClamp)){
-            t->Translate(p);
-            play.Bodies().SyncEdits(selected);
-            play.navigation.Rebuild(play.World(),play.Bodies());
-            play.FollowPlayer();
-            play.World().FixedUpdate(0.f);
-        }
-        ImGui::Text("Yaw  %.1f deg",DirectX::XMConvertToDegrees(t->GetLocalRotationRadians().y));
+        if(ImGui::DragFloat3("##position",&p.x,.05f,-100000.f,100000.f,"%.2f",ImGuiSliderFlags_AlwaysClamp))
+            edits.Position(play,*selected,p);
         auto& simulation=play.Bodies().Simulation();
         auto* body=simulation.GetSettings(play.selected);
+        if(selected->HasComponent<ModelComponent>()){
+            bool visible=selected->GetComponent<RenderComponent>()->GetCanRenderComponent();
+            if(ImGui::Checkbox("Render mesh",&visible))edits.Visible(*selected,visible);
+        }
+        if(auto* spin=selected->GetComponent<SpinComponent>();spin && (!body || !body->movable)){
+            bool enabled=spin->enabled;
+            auto speed=spin->degreesPerSecond;
+            bool changed=ImGui::Checkbox("Spin",&enabled);
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(-1);
+            changed|=ImGui::DragFloat("##speed",&speed,1.f,-720.f,720.f,"%.1f deg/s",ImGuiSliderFlags_AlwaysClamp);
+            if(changed)edits.Spin(play,*selected,enabled,speed);
+        }
+        bool pending=edits.Pending(play.selected);
+        ImGui::BeginDisabled(!pending);
+        if(ImGui::Button("Apply to scene")){
+            auto& source=*Locator::GetSceneManagerService()->GetActiveGameScene();
+            if(!edits.Apply(source,play))ImGui::OpenPopup("Apply unavailable");
+        }
+        if(applyPoint){
+            auto a=ImGui::GetItemRectMin();
+            *applyPoint={a.x+12,a.y+8};
+        }
+        if(ImGui::IsItemHovered())ImGui::SetTooltip("Keep only your edits to this object. Undo in the editor after Stop.");
+        ImGui::EndDisabled();
+        ImGui::EndDisabled();
+        if(ImGui::BeginPopup("Apply unavailable")){
+            ImGui::TextUnformatted("The source changed or is locked.");
+            ImGui::EndPopup();
+        }
+        if(edits.Applied(play.selected)){
+            ImGui::SameLine();ImGui::TextColored({.36f,.91f,.74f,1},"Applied");
+        }else if(edits.Pending(play.selected)){
+            ImGui::SameLine();ImGui::TextDisabled("Preview");
+        }
+        ImGui::Text("Yaw  %.1f deg",DirectX::XMConvertToDegrees(t->GetLocalRotationRadians().y));
         if(body){
             const auto v=simulation.Velocity(play.selected);
             ImGui::Text("Body %llu   %s",play.selected,body->movable?"Dynamic":"Static");
             ImGui::Text("Velocity  %.2f  %.2f  %.2f",v.x,v.y,v.z);
         }
-        if(auto* spin=selected->GetComponent<SpinComponent>();spin && (!body || !body->movable)){
-            ImGui::Checkbox("Spin",&spin->enabled);
-            ImGui::SetNextItemWidth(-1);
-            ImGui::DragFloat("##speed",&spin->degreesPerSecond,1.f,-720.f,720.f,"%.1f deg/s",ImGuiSliderFlags_AlwaysClamp);
-        }
+        ImGui::PopID();
     }else if(!finished)ImGui::TextDisabled("Choose an object to inspect.");
     ImGui::Separator();
     ImGui::TextUnformatted("Session log");

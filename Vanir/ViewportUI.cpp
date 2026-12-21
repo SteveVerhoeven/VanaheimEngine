@@ -19,6 +19,7 @@
 #include "OpenSceneCommand.h"
 #include "Vanir.h"
 #include "AssetShelf.h"
+#include "ControlHelp.h"
 #include <algorithm>
 #include <iomanip>
 #include <cmath>
@@ -192,6 +193,8 @@ void ViewportUI::ShowWindow()
 	ImGui::Image(pSRV, imageSize);
     m_MouseInWindow=ImGui::IsItemHovered();
     const auto imageOrigin = ImGui::GetItemRectMin();
+    if(ControlHelp::Smoke() && ImGui::GetFrameCount()>=140)
+        Shelf::smokeTarget={imageOrigin.x+.42f*imageSize.x,imageOrigin.y+.55f*imageSize.y};
 
 	// Drag Drop
 	if(!graphics->gameView && ImGui::BeginDragDropTarget())
@@ -241,8 +244,10 @@ void ViewportUI::ShowWindow()
     if(!ImGui::IsMouseDown(0))m_axis=-1;
     const bool overCube=!graphics->gameView && Orientation(imageOrigin,imageSize);
     if(!overCube)Navigate(imageOrigin,imageSize);
+    const bool painting=!graphics->gameView && !CameraTools::gameFrame &&
+        Shelf::BrushViewport(imageOrigin,imageSize,m_MouseInWindow && !overCube && !m_box);
     bool cameraPicked=false;
-    if(!graphics->gameView && !CameraTools::gameFrame){
+    if(!painting && !graphics->gameView && !CameraTools::gameFrame){
         auto* selectionPanel=Locator::GetEditorService()->GetUI<InspectorUI>();
         cameraPicked=CameraTools::Draw(*Locator::GetSceneManagerService()->GetActiveGameScene(),
             *selectionPanel,imageOrigin,imageSize,m_MouseInWindow && !overCube && !ImGui::GetIO().KeyShift &&
@@ -250,7 +255,7 @@ void ViewportUI::ShowWindow()
         DrawSelectedCollider(selectionPanel->GetHighlightedCameraGameobject(),
             Locator::GetSceneCameraService(),imageOrigin,imageSize);
     }
-    if(m_MouseInWindow && !overCube && !graphics->gameView && !ImGui::IsMouseDown(0) && !ImGui::IsMouseDown(1)
+    if(!painting && m_MouseInWindow && !overCube && !graphics->gameView && !ImGui::IsMouseDown(0) && !ImGui::IsMouseDown(1)
         && !GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)){
         static double next=0;
         static std::weak_ptr<int> life;
@@ -269,7 +274,7 @@ void ViewportUI::ShowWindow()
             painter->AddText({pos.x+8,pos.y+4},ImGui::GetColorU32(ImGuiCol_CheckMark),title.c_str());
         }
     }
-    if(m_MouseInWindow && ImGui::GetIO().KeyShift && ImGui::IsMouseClicked(0) && !graphics->gameView){
+    if(!painting && m_MouseInWindow && ImGui::GetIO().KeyShift && ImGui::IsMouseClicked(0) && !graphics->gameView){
         m_box=true;m_corner=ImGui::GetMousePos();
     }
     if(m_box){
@@ -288,7 +293,7 @@ void ViewportUI::ShowWindow()
             if(!ImGui::GetIO().KeyCtrl)panel->SetHighlightedGameObject(nullptr);
             for(auto* obj:hits)if(!panel->Selected(obj))panel->Select(obj,true);
         }
-    }else if(!graphics->gameView && !CameraTools::gameFrame && !cameraPicked && !overCube) DrawHandles(imageOrigin,imageSize,ImGui::GetMousePos(),
+    }else if(!painting && !graphics->gameView && !CameraTools::gameFrame && !cameraPicked && !overCube) DrawHandles(imageOrigin,imageSize,ImGui::GetMousePos(),
         m_MouseInWindow && ImGui::IsMouseClicked(0) && !ImGui::IsMouseDown(1),
         ImGui::IsMouseDragging(0,1.f),ImGui::IsMouseDown(0));
     if(ImGui::GetFrameCount()==11 && GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0))

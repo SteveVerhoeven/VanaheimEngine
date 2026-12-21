@@ -3,6 +3,7 @@
 #include <memory>
 #include <functional>
 class PlaySession;
+class LiveProperties;
 
 // Editor for VanaheimEngine
 class Vanir final : public Application
@@ -40,6 +41,7 @@ class Vanir final : public Application
 
 	private:
 		std::unique_ptr<PlaySession> m_play;
+        std::unique_ptr<LiveProperties> m_live;
         bool m_startPlay=false,m_stopPlay=false,m_mission=false,m_replay=false;
         void StopPlay();
         bool CloseDocument(const std::function<bool()>& confirm);

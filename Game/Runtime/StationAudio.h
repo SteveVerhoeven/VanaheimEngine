@@ -19,6 +19,8 @@ class StationAudio final {
         unsigned triggers=0;
     };
     Voice voices[StationSounds::Count];
+    SpatialAudio::Listener lastListener{};
+    bool hasListener=false;
     IXAudio2* engine=nullptr;
     IXAudio2MasteringVoice* master=nullptr;
     IXAudio2SubmixVoice* stereo=nullptr;
@@ -91,6 +93,9 @@ public:
     StationAudio(const StationAudio&)=delete;
     StationAudio& operator=(const StationAudio&)=delete;
     ~StationAudio(){Close();}
+    bool HasListener() const {return hasListener;}
+    SpatialAudio::Listener LastListener() const {return lastListener;}
+    const SpatialAudio::Source& SourceFor(Cue cue) const {return voices[cue].source;}
     bool Enabled() const {return station;}
     bool Available() const {return engine!=nullptr;}
     bool Suspended() const {return suspended;}
@@ -129,6 +134,8 @@ public:
                 const Gameplay::Interactions& actions){
         using namespace StationSounds;
         if(!station)return;
+        lastListener=ear;
+        hasListener=true;
         for(int i=0;i<Count;++i){
             const auto cue=static_cast<Cue>(i);
             auto& v=voices[i];
