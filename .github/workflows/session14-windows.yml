@@ -134,6 +134,17 @@ jobs:
             }
             $samples = @(Import-Csv "$dir/smoke-profile.txt")
             if ($samples.Count -ne 15 -or $samples[7].mode -ne 'play') { throw 'Invalid editor profile' }
+            $monitor = @(Import-Csv "$dir/smoke-s14-performance.txt" -ErrorAction Stop)
+            if ($monitor.Count -ne 4) { throw 'Expected four monitor samples' }
+            foreach ($row in $monitor) {
+              $sample = @($samples | Where-Object { $_.frame -eq $row.frame })
+              if ($sample.Count -ne 1 -or $row.draws -ne $sample[0].draws -or $row.indices -ne $sample[0].indices -or
+                  [math]::Abs([double]$row.cpu_ms - [double]$sample[0].cpu_ms) -gt .001 -or
+                  $row.available -ne '1' -or [long]$row.resident_bytes -le 0 -or [long]$row.private_bytes -le 0) {
+                throw 'Monitor does not match completed frame instrumentation or process memory counters'
+              }
+            }
+            $monitor
             foreach ($n in 12..15) {
               if ((Get-Item "$dir/smoke-v096-profile-$n.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing profiler frame $n" }
             }
