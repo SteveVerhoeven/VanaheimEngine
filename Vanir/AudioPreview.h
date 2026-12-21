@@ -76,11 +76,11 @@ inline void Draw(const StationAudio& audio){
         audio.muted?" / muted":audio.Suspended()?" / paused":"");
     if(test){
         const auto expected=SpatialAudio::Mix(SpatialAudio::Pan(ear,src),audio.effects,audio.muted);
-        const auto near=[](float a,float b){return std::abs(a-b)<.00001f;};
-        const bool ok=src.radius>0 && near(Attenuation(src,0),1) &&
-            near(Attenuation(src,src.radius*.5f),.25f) && near(Attenuation(src,src.radius),0) &&
-            near(Attenuation(src,src.radius+1),0) && near(expected.left,mixed.left) &&
-            near(expected.right,mixed.right) && near(gain*src.level*audio.effects,std::hypot(mixed.left,mixed.right));
+        const auto gainsMatch=[](float a,float b){return std::abs(a-b)<.00001f;};
+        const bool ok=src.radius>0 && gainsMatch(Attenuation(src,0),1) &&
+            gainsMatch(Attenuation(src,src.radius*.5f),.25f) && gainsMatch(Attenuation(src,src.radius),0) &&
+            gainsMatch(Attenuation(src,src.radius+1),0) && gainsMatch(expected.left,mixed.left) &&
+            gainsMatch(expected.right,mixed.right) && gainsMatch(gain*src.level*audio.effects,std::hypot(mixed.left,mixed.right));
         std::ofstream(ok?"smoke-qol23.txt":"smoke-errors.txt",std::ios::app)
             <<"VE-QOL-23 source="<<index<<" radius="<<src.radius<<" distance="<<d
             <<" factor="<<gain<<" L="<<mixed.left<<" R="<<mixed.right<<" ok="<<ok<<std::endl;
