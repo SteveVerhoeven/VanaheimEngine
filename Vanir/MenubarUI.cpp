@@ -7,6 +7,7 @@
 #include "EditorHistory.h"
 #include "ObjectCreation.h"
 #include "EditorSession.h"
+#include "ColliderPreview.h"
 
 #include "SceneSerializer.h"
 #include "Graphics.h"
@@ -313,6 +314,7 @@ void MenubarUI::WindowMenu()
         ImGui::MenuItem("Saved layouts...",nullptr,&EditorSession::Get().layoutWindow);
         ImGui::MenuItem("Prefabs",nullptr,&PrefabPanel::open);
         ImGui::MenuItem("Primitives",nullptr,&Blockout::open);
+        ImGui::MenuItem("All scene colliders",nullptr,&ColliderPreview::all);
         ImGui::MenuItem("Viewport", nullptr, editor->GetUI<ViewportUI>()->CanRenderUI());
         ControlHelp::Describe("Show or hide the viewport panel");
         ImGui::MenuItem("Inspector", nullptr, editor->GetUI<InspectorUI>()->CanRenderUI());

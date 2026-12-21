@@ -19,6 +19,8 @@ int main(){
     assert(nav.Find({1,1},{NAN,1}).empty());
     assert(nav.Build(floor,{{4,0,6,6},{4,3,5,7}},.35f));
     assert(!nav.Walkable({3.7f,5}) && nav.Find({1,1},{5,5}).empty());
+    assert(nav.Blocked().size()==2 && std::abs(nav.Blocked()[0].x0-3.65f)<.0001f);
+    assert(!nav.Walkable(nav.Blocked()[0].Center()) && nav.Bounds().x0==.35f);
     const auto detour=nav.Find({1,1},{9,1});
     Check(nav,detour,{1,1},{9,1});
     assert(detour.size()>2 && Length(detour)>8.f);

@@ -107,6 +107,9 @@ public:
         return true;
     }
     size_t Count() const {return cells.size();}
+    // Read-only diagnostic view of the exact clearance-expanded obstacles used by Clear().
+    const std::vector<Rect>& Blocked() const {return walls;}
+    const Rect& Bounds() const {return bounds;}
     const Rect& Area(size_t i) const {return cells.at(i).area;}
     bool Walkable(Point p) const {
         if(cells.empty() || !bounds.Contains(p))return false;
