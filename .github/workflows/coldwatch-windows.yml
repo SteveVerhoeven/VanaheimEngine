@@ -1,7 +1,7 @@
 name: Coldwatch Windows baseline
 on:
   push:
-    branches: ['coldwatch/development', 'coldwatch/test', 'parallel/s12-921e38ba19de/account-1']
+    branches: ['coldwatch/development', 'coldwatch/test', 'parallel/s12-921e38ba19de/account-1', 'parallel/s13-36109d79e9f0/account-1']
   workflow_dispatch:
 permissions:
   contents: read
@@ -152,6 +152,11 @@ jobs:
             foreach ($frame in 122..130) {
               if ((Get-Item "$dir/smoke-qol05-$frame.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing prefab frame $frame" }
             }
+            foreach ($id in '08','06') {
+              Get-Content "$dir/smoke-qol$id.txt" -ErrorAction Stop
+              if (@(Get-ChildItem "$dir/smoke-qol$id-*.bmp").Count -ne 5) { throw "Missing VE-QOL-$id captures" }
+            }
+            Get-Content "$dir/smoke-asset-identity.txt","$dir/smoke-asset-move.txt" -ErrorAction Stop
             foreach ($id in 13,20) {
               Get-Content "$dir/smoke-qol$id.txt" -ErrorAction Stop
               $frames = @(Get-ChildItem "$dir/smoke-qol$id-*.bmp")

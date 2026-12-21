@@ -214,6 +214,7 @@ void Vanir::Prerender()
     if(ControlHelp::Smoke()){
         const int next=ImGui::GetFrameCount()+1;
         auto& io=ImGui::GetIO();
+        Shelf::BrushInput(next);
         if(next==65)io.AddKeyEvent(ImGuiKey_F6,false);
         if(next==71 || next==72 || next==74 || next==75)io.AddKeyEvent(ImGuiKey_Enter,next==71 || next==74);
         if(next==61 || next==62)io.AddKeyEvent(ImGuiKey_F5,next==61);
@@ -287,6 +288,8 @@ void Vanir::Prerender()
         }
         EditorSession::Get().SmokeTabs(ImGui::GetFrameCount());
         PrefabPanel::Smoke(ImGui::GetFrameCount());
+        GetUI<ContentBrowserUI>()->SmokeBrowser(ImGui::GetFrameCount());
+        Shelf::BrushSmoke(ImGui::GetFrameCount());
     }
     OpenDockSpace();
     history.Bind(activeScene());
@@ -340,6 +343,7 @@ void Vanir::Prerender()
             else std::ofstream("smoke-qol11.txt")<<"VE-QOL-11 conflict rejection, F6 reassignment, disk reload and History dispatch passed\n";
         }
     }
+    Shelf::BrushPanel();
     Blockout::Palette();
     Examples::Draw();
     if(ControlHelp::Smoke() && ImGui::GetFrameCount()>=65 && ImGui::GetFrameCount()<=68){
@@ -992,6 +996,12 @@ void Vanir::Postrender()
         const auto file="smoke-ui01-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"UI capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && (frame==140 || frame==141 || frame==143 || frame==146 || frame==148 ||
+                              frame==150 || frame==152 || frame==153 || frame==154 || frame==155)){
+        const auto file=std::string(frame<150?"smoke-qol08-":"smoke-qol06-")+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"Browser/brush capture failed "<<frame<<std::endl;
     }
     if(ControlHelp::Smoke() && (frame==14 || frame==132 || frame==135 || frame==138)){
         const auto file="smoke-add-object-"+std::to_string(frame)+".bmp";

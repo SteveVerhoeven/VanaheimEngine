@@ -109,6 +109,7 @@ public:
 	void Update() override;
 	void FixedUpdate() override;
 	void ShowWindow() override;
+    void SmokeBrowser(int frame);
 
 private:
 	bool m_UIChanged;

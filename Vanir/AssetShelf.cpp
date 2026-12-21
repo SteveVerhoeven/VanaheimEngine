@@ -1,6 +1,8 @@
 #include "VanirPCH.h"
 #include "PrefabPanel.h"
 #include "AssetShelf.h"
+#include "ObjectBrush.h"
+#include "ControlHelp.h"
 #include "PrefabAsset.h"
 #include "SnapTarget.h"
 #include <AssetLinks.h>
@@ -76,6 +78,184 @@ DirectX::XMFLOAT3 Placement(float u,float v)
     return origin;
 }
 
+static fs::path brushAsset;
+static ObjectBrush::Settings brush;
+static bool brushOpen=false;
+static std::string brushMessage;
+static std::weak_ptr<int> brushScene;
+
+void PickBrush(const fs::path& path){
+    brushAsset=path;
+    brushScene=Locator::GetSceneManagerService()->GetActiveGameScene()->Contents();
+    brushOpen=true;
+    brushMessage.clear();
+}
+
+void BrushPanel(){
+    if(!brushOpen)return;
+    if(brushScene.expired() || brushScene.lock()!=Locator::GetSceneManagerService()->GetActiveGameScene()->Contents().lock()){
+        brushOpen=false;return;
+    }
+    if(!ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape,false)){
+        brushOpen=false;return;
+    }
+    ImGui::SetNextWindowSize({310,318},ImGuiCond_FirstUseEver);
+    if(ControlHelp::Smoke()){
+        const auto pos=ImGui::GetMainViewport()->Pos;
+        ImGui::SetNextWindowPos({pos.x+10,pos.y+80});
+    }
+    if(ImGui::Begin("Object painting",&brushOpen,ImGuiWindowFlags_NoSavedSettings)){
+        ImGui::TextWrapped("%s",brushAsset.filename().string().c_str());
+        ImGui::Separator();
+        ImGui::InputInt("Seed",&brush.seed);
+        ImGui::SliderInt("Density",&brush.density,1,32,"%d / click",ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat("Radius",&brush.radius,.05f,25.f,"%.2f m",ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat("Yaw range",&brush.yaw,0.f,180.f,"+/- %.0f deg",ImGuiSliderFlags_AlwaysClamp);
+        ImGui::SliderFloat("Min scale",&brush.low,.05f,5.f,"%.2fx",ImGuiSliderFlags_AlwaysClamp);
+        brush.high=(std::max)(brush.low,brush.high);
+        ImGui::SliderFloat("Max scale",&brush.high,brush.low,5.f,"%.2fx",ImGuiSliderFlags_AlwaysClamp);
+        ImGui::TextWrapped("Click the scene to stamp at the hit height. Ctrl+Z undoes one stamp. Esc exits.");
+        if(!brushMessage.empty())ImGui::TextWrapped("%s",brushMessage.c_str());
+        if(ImGui::Button("Finish painting"))brushOpen=false;
+    }
+    ImGui::End();
+}
+
+static void Stamp(Scene& scene,EditorHistory& edits,DirectX::XMFLOAT3 center){
+    const auto pattern=ObjectBrush::Pattern(brush);
+    const auto package=Assets::Decode(brushAsset);
+    // Each painted part owns an editable mesh and is embedded in the scene.
+    // Bound a single upload even for large or multi-part imports.
+    size_t bytes=0;
+    for(const auto& part:package.parts){
+        const auto cost=part.vertices.size()*sizeof(Vertex_Input)+part.indices.size()*sizeof(uint32_t);
+        if(cost>32*1024*1024/pattern.size()-bytes)
+            throw std::runtime_error("Reduce density or use a smaller asset (32 MiB per stamp).");
+        bytes+=cost;
+    }
+    if(package.parts.empty() || package.parts.size()>128/pattern.size())
+        throw std::runtime_error("Choose a mesh with fewer parts or reduce density.");
+    std::vector<GameObject*> added;
+    added.reserve(pattern.size()*package.parts.size());
+    edits.Bind(&scene);
+    edits.Group("Paint objects",[&]{
+        try{
+            for(auto sample:pattern)for(const auto& part:package.parts){
+                auto* obj=Assets::Place(scene,part,{center.x+sample.x,center.y,center.z+sample.z});
+                if(!obj)throw std::runtime_error("Paint cancelled. Mesh upload failed.");
+                added.push_back(obj);
+                auto* transform=obj->GetComponent<TransformComponent>();
+                transform->Rotate(0,sample.yaw,0);
+                transform->Scale(sample.scale,sample.scale,sample.scale);
+            }
+        }catch(...){
+            for(auto* obj:added)scene.RemoveGameObject(obj);
+            throw;
+        }
+    });
+    edits.ClearIsolation();
+    brushMessage="Painted "+std::to_string(pattern.size())+" copies.";
+}
+
+bool BrushViewport(ImVec2 origin,ImVec2 size,bool hovered){
+    if(!brushOpen || brushScene.expired())return false;
+    auto* scene=Locator::GetSceneManagerService()->GetActiveGameScene();
+    if(brushScene.lock()!=scene->Contents().lock())return false;
+    if(!hovered || ImGui::GetIO().KeyAlt || ImGui::IsMouseDown(1) || ImGui::GetDragDropPayload())return true;
+    const auto mouse=ImGui::GetMousePos();
+    const auto center=Placement((mouse.x-origin.x)/size.x,(mouse.y-origin.y)/size.y);
+    using namespace DirectX;
+    const auto vp=XMLoadFloat4x4(&Locator::GetSceneCameraService()->GetViewProjection());
+    auto* draw=ImGui::GetWindowDrawList();
+    draw->PushClipRect(origin,{origin.x+size.x,origin.y+size.y},true);
+    for(auto sample:ObjectBrush::Pattern(brush)){
+        XMFLOAT4 q;
+        XMStoreFloat4(&q,XMVector4Transform(XMVectorSet(center.x+sample.x,center.y,center.z+sample.z,1),vp));
+        if(q.w<=.01f || q.z<0 || q.z>q.w)continue;
+        ImVec2 p{origin.x+size.x*.5f*(1+q.x/q.w),origin.y+size.y*.5f*(1-q.y/q.w)};
+        draw->AddCircleFilled(p,5.f,IM_COL32(15,27,42,220));
+        draw->AddCircleFilled(p,3.f,IM_COL32(89,239,191,255));
+    }
+    draw->PopClipRect();
+    if(ImGui::IsMouseClicked(0)){
+        try{Stamp(*scene,Locator::GetEditorService()->GetUI<InspectorUI>()->History(),center);}
+        catch(const std::exception& e){brushMessage=e.what();}
+    }
+    return true;
+}
+
+ImVec2 smokeSource{},smokeTarget{};
+void BrushInput(int next){
+    if(next<143 || next>153 || !GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0))return;
+    auto& io=ImGui::GetIO();
+    auto p=next<=145?smokeSource:smokeTarget;
+    if(next==145)p.x+=22;
+    io.AddMousePosEvent(p.x,p.y);
+    if(next==144 || next==147 || next==151 || next==152)
+        io.AddMouseButtonEvent(0,next==144 || next==151);
+}
+
+void BrushSmoke(int frame) try {
+    if(frame<140 || frame>156 || !GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0))return;
+    auto* scene=Locator::GetSceneManagerService()->GetActiveGameScene();
+    auto* panel=Locator::GetEditorService()->GetUI<InspectorUI>();
+    auto& history=panel->History();
+    static size_t initial=0;
+    static DirectX::XMFLOAT3 center{};
+    auto count=[&]{return scene->GetObjects().size();};
+    auto require=[](bool pass,const char* why){if(!pass)throw std::runtime_error(why);};
+    if(frame==140){
+        Locator::GetGraphicsService()->gameView=false;
+        panel->SetHighlightedGameObject(nullptr);
+        initial=count();
+        ImGui::SetWindowFocus("Viewport");
+    }
+    if(frame==150){
+        require(count()==initial+1 && !instances.empty() && instances.back().path.filename()=="Wedge.obj",
+            "Wedge drag/drop did not reach scene");
+        std::ofstream("smoke-qol08.txt",std::ios::app)<<"Viewport drag/drop passed\n";
+        PickBrush("../Game/Assets/Workshop/Wedge.obj");
+        brush={73,6,1.8f,135.f,.45f,.85f};
+        history.Commit();
+    }
+    if(frame==152){
+        require(count()==initial+7,"Expected six painted meshes");
+        const auto pattern=ObjectBrush::Pattern(brush);
+        const auto pos=scene->GetObjects().at(initial+1)->GetComponent<TransformComponent>()->GetPosition();
+        center={pos.x-pattern[0].x,pos.y,pos.z-pattern[0].z};
+    }
+    if(frame==153){
+        panel->Restore(false);
+        require(count()==initial+1,"One undo must remove exactly the brush stamp");
+    }
+    if(frame==154){
+        panel->Restore(true);
+        require(count()==initial+7,"Redo did not restore stamp");
+    }
+    if(frame==155){
+        SceneSerializer serializer;
+        Scene reopened;
+        const std::string path="smoke-paint.Vanaheim";
+        require(serializer.Serialize(path,scene) && serializer.Deserialize(path,&reopened,nullptr),"Paint scene reload");
+        require(reopened.GetObjects().size()==initial+7,"Reloaded count");
+        const auto pattern=ObjectBrush::Pattern(brush);
+        for(size_t i=0;i<pattern.size();++i){
+            auto* obj=reopened.GetObjects().at(initial+1+i);
+            auto* t=obj->GetComponent<TransformComponent>();
+            auto p=t->GetPosition();
+            auto s=pattern[i];
+            require(obj->GetComponent<ModelComponent>() && std::abs(p.x-center.x-s.x)<.001f &&
+                std::abs(p.z-center.z-s.z)<.001f && std::abs(p.y-center.y)<.001f &&
+                std::abs(t->GetLocalRotationRadians().y-DirectX::XMConvertToRadians(s.yaw))<.001f &&
+                std::abs(t->GetScale().x-s.scale)<.001f,"Stored seeded transform");
+        }
+        brushMessage="Verified 6 copies after scene reload.";
+        std::ofstream("smoke-qol06.txt")<<"Seed, density, yaw, scale, undo, redo and reload passed\n";
+    }
+}catch(const std::exception& e){
+    std::ofstream("smoke-errors.txt",std::ios::app)<<"Brush "<<frame<<" "<<e.what()<<" "<<status<<" "<<brushMessage<<std::endl;
+}
+
 void Drop(const fs::path& path,float u,float v)
 {
     Instance entry;
@@ -96,6 +276,7 @@ static fs::file_time_type Stamp(const fs::path& file)
 }
 
 bool References(const fs::path& path){
+    if(brushOpen && AssetLinks::Key(path)==AssetLinks::Key(brushAsset))return true;
     if(pending.valid())return true; // Dependencies are still being decoded.
     const auto key=AssetLinks::Key(path);
     for(const auto& entry:instances){
@@ -136,6 +317,7 @@ bool MoveAsset(AssetCatalog& catalog,const fs::path& path,const fs::path& destin
     if(pending.valid() || !catalog.Move(path,destination))return false;
     auto old=AssetLinks::Key(path);
     auto update=[&](fs::path& value){if(AssetLinks::Key(value)==old)value=destination;};
+    if(brushOpen)update(brushAsset);
     for(auto& entry:instances){
         update(entry.path);
         for(size_t i=0;i<entry.files.size();i++){

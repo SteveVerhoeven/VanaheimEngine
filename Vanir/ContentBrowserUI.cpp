@@ -3,6 +3,8 @@
 #include "ContentBrowserUI.h"
 #include <Texture.h>
 #include "AssetShelf.h"
+#include "PrefabAsset.h"
+#include "ControlHelp.h"
 #include "Glyph.h"
 #include "Window.h"
 #include "EditorSession.h"
@@ -118,13 +120,61 @@ void ContentBrowserUI::InspectAsset(const std::filesystem::path& path)
             }
     }
 }
+// Run only in the disposable Actions package. Drive the real cache and tabs.
+void ContentBrowserUI::SmokeBrowser(int frame) try {
+    if(frame<140 || frame>149 || !GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0))return;
+    const auto wedge=s_GameAssetPath/"Workshop/Wedge.obj";
+    static unsigned long long id=0;
+    if(frame==140){
+        m_RenderUI=true;
+        editorLayout.assets=1;
+        editorLayout.assetTools=true;
+        collection.clear();
+        m_type=1;
+        strcpy_s(m_search.InputBuf,"workshop/");
+        m_search.Build();
+        RefreshCache();
+        if(m_DirectoryCache.size()<4)throw std::runtime_error("Folder search");
+        id=catalog.Track(wedge);
+        catalog.Tag(wedge,true,"Test props");
+    }
+    if(frame==141){
+        m_type=5;
+        RefreshCache();
+        if(m_DirectoryCache.empty())throw std::runtime_error("Prefab results");
+        for(auto& f:m_DirectoryCache)if(f.Path.extension()!=".prefab")throw std::runtime_error("Prefab filter");
+    }
+    if(frame==142){
+        m_type=1;editorLayout.assets=2;
+        strcpy_s(m_search.InputBuf,"Test props");
+        m_search.Build();
+        RefreshCache();
+        if(m_DirectoryCache.size()!=1 || m_DirectoryCache[0].Path!=wedge || !id ||
+           m_DirectoryCache[0].id!=id || Preview::Build(wedge).size()!=8)
+            throw std::runtime_error("Favorite, collection search, ID or OBJ preview");
+        std::ofstream("smoke-qol08.txt")<<"Folder, prefab, favorite, collection, ID and thumbnail passed\n";
+    }
+    if(frame==149){
+        catalog.Tag(wedge,false,"");
+        editorLayout.assets=1;m_type=0;m_search.Clear();m_UIChanged=true;
+        m_RenderUI=false;
+    }
+}catch(const std::exception& e){std::ofstream("smoke-errors.txt",std::ios::app)<<"Browser "<<frame<<" "<<e.what()<<std::endl;}
+
 void ContentBrowserUI::ShowWindow()
 {
 	if (!m_RenderUI)
 		return;
 
 	ImGuiWindowFlags window_flags = ImGuiWindowFlags_None;
-	BeginWindowBase(window_flags);
+	if(ControlHelp::Smoke() && ImGui::GetFrameCount()>=140 && ImGui::GetFrameCount()<=148){
+        auto pos=ImGui::GetMainViewport()->Pos;
+        ImGui::SetNextWindowDockID(0);
+        ImGui::SetNextWindowPos({pos.x+8,pos.y+72});
+        ImGui::SetNextWindowSize({470,330});
+        if(ImGui::GetFrameCount()==140)ImGui::SetNextWindowFocus();
+    }
+    BeginWindowBase(window_flags);
     const float em=ImGui::GetFontSize();
     const char* tabs[]={"Folder","Project","Favorites"};
     for(int i=0;i<3;++i){
@@ -145,7 +195,7 @@ void ContentBrowserUI::ShowWindow()
     }
     PanelTools::ContinueRow(7.f);
     ImGui::SetNextItemWidth((std::max)(7.f*em,(std::min)(12.f*em,ImGui::GetContentRegionAvail().x-24.5f*em)));
-    if(ImGui::InputTextWithHint("##assets","Search assets",m_search.InputBuf,sizeof(m_search.InputBuf))){
+    if(ImGui::InputTextWithHint("##assets","Path or collection",m_search.InputBuf,sizeof(m_search.InputBuf))){
         m_search.Build();m_UIChanged=true;
     }
     PanelTools::ContinueRow(2.f);
@@ -174,7 +224,7 @@ void ContentBrowserUI::ShowWindow()
         }
         PanelTools::ContinueRow(7.f);
         ImGui::SetNextItemWidth(7.f*em);
-        if(ImGui::Combo("##type",&m_type,"All assets\0Models\0Textures\0Scenes\0Folders\0"))m_UIChanged=true;
+        if(ImGui::Combo("##type",&m_type,"All assets\0Models\0Textures\0Scenes\0Folders\0Prefabs\0"))m_UIChanged=true;
     }
     PanelTools::ContinueRow(3.4f);
     if(ImGui::SmallButton((m_type || bySize || !collection.empty())?"Filter *":"Filter"))ImGui::OpenPopup("Asset filters");
@@ -281,8 +331,14 @@ void ContentBrowserUI::ShowWindow()
         }
         ImGui::EndPopup();
     }
-    Draw();
-	EndWindowBase();
+    if(m_DirectoryCache.empty() && (m_type || m_search.IsActive() || !collection.empty())){
+        ImGui::TextDisabled("No matching assets");
+        ImGui::SameLine();
+        if(ImGui::SmallButton("Clear search and filters")){
+            m_type=0;m_search.Clear();collection.clear();m_UIChanged=true;
+        }
+    }else Draw();
+    EndWindowBase();
 }
 
 void ContentBrowserUI::Draw()
@@ -358,7 +414,11 @@ void ContentBrowserUI::RefreshCache()
 	// PERFORMANCE: Convert directory entries to a flat list once.
 	// This avoids calling path() and filename() every single frame in Draw().
 	auto add=[&](const std::filesystem::directory_entry& entry){
-        if(!m_search.PassFilter(entry.path().filename().string().c_str()))return;
+        if(m_search.IsActive()){
+            auto searchable=entry.path().lexically_relative(s_GameAssetPath).generic_string();
+            searchable+=" "+catalog.Collection(entry.path());
+            if(!m_search.PassFilter(searchable.c_str()))return;
+        }
 		CachedFile file;
 		file.Path = entry.path();
         if(entry.is_symlink())return;
@@ -372,7 +432,8 @@ void ContentBrowserUI::RefreshCache()
         auto ext=file.Path.extension();
         const bool imageFile=ext==".bmp" || ext==".png" || ext==".jpg" || ext==".dds" || ext==".tga";
         if((m_type==1 && file.Icon!=m_pMeshIcon)||(m_type==2 && !imageFile)||
-           (m_type==3 && file.Icon!=m_pSceneIcon)||(m_type==4 && !file.IsDirectory))return;
+           (m_type==3 && file.Icon!=m_pSceneIcon)||(m_type==4 && !file.IsDirectory) ||
+           (m_type==5 && (file.IsDirectory || ext!=".prefab")))return;
         if (!file.IsDirectory && imageFile &&
             file.bytes<=4*1024*1024 && m_DirectoryCache.size()<48)
         {
@@ -435,6 +496,14 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
                     file.Icon==m_pMeshIcon?Glyph::Cube:file.Icon==m_pSceneIcon?Glyph::SceneFile:Glyph::Document);
             }else ImGui::ImageButton((ImTextureID)file.Icon->GetShaderResourceView(),{iconSize,iconSize});
 			ImGui::PopStyleColor();
+            if(ControlHelp::Smoke() && ImGui::GetFrameCount()>=142 && file.Path.filename()=="Wedge.obj"){
+                auto a=ImGui::GetItemRectMin();
+                Shelf::smokeSource={a.x+12,a.y+12};
+            }
+            if(!file.IsDirectory && catalog.Star(file.Path)){
+                auto a=ImGui::GetItemRectMin();
+                ImGui::GetWindowDrawList()->AddCircleFilled({a.x+6,a.y+6},4,IM_COL32(255,195,77,255));
+            }
             if(ImGui::IsItemHovered()){
                 ImGui::BeginTooltip();
                 ImGui::TextUnformatted(file.displayPath.c_str());
@@ -456,7 +525,8 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
 				std::filesystem::path relPath = std::filesystem::relative(file.Path, s_GameAssetPath);
 				const wchar_t* itemPath = relPath.c_str();
 				ImGui::SetDragDropPayload("CONTENT_BROWSER_ITEM", itemPath, (wcslen(itemPath) + 1) * sizeof(wchar_t));
-				ImGui::EndDragDropSource();
+				ImGui::TextUnformatted(file.FileName.c_str());
+                ImGui::EndDragDropSource();
 			}
 
 			// Context Menu
@@ -477,6 +547,9 @@ void ContentBrowserUI::DrawFoldersAndFiles(const float rowHeight)
                 }
                 if(ImGui::MenuItem("Copy asset path")) ImGui::SetClipboardText(file.Path.string().c_str());
                 if(file.Icon==m_pMeshIcon && ImGui::MenuItem("Place in scene"))Shelf::Drop(file.Path);
+                if(file.Icon==m_pMeshIcon && !file.IsDirectory &&
+                   (extension!=".prefab" || !PrefabAsset::IsHierarchy(file.Path)) &&
+                   ImGui::MenuItem("Paint in viewport..."))Shelf::PickBrush(file.Path);
                 if(!file.IsDirectory){
                     bool star=catalog.Star(file.Path);
                     if(ImGui::MenuItem(star?"Remove favorite":"Add favorite")){
