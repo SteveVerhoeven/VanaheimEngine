@@ -37,7 +37,7 @@ class SceneSerializer final
 		SceneSerializer& operator=(SceneSerializer&&) noexcept = delete;
 
 		std::string CopyBranch(Scene& scene,GameObject* root);
-        GameObject* PasteBranch(Scene& scene,const std::string& data,GameObject* parent=nullptr);
+        GameObject* PasteBranch(Scene& scene,const std::string& data,GameObject* parent=nullptr,bool prefabInstance=false);
         GameObject* DuplicateBranch(Scene& scene,GameObject* root);
         // A runtime snapshot uses the same validated format without publishing files.
         std::string Snapshot(const Scene& source);

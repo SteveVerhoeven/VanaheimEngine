@@ -1,4 +1,5 @@
 #include "VanirPCH.h"
+#include "PrefabPanel.h"
 #include "CameraTools.h"
 #include "Blockout.h"
 #include "ExampleScenes.h"
@@ -279,6 +280,7 @@ void Vanir::Prerender()
     if(ControlHelp::Smoke()){
         if(ImGui::GetFrameCount()==105)EditorSession::Get().layoutWindow=false;
         EditorSession::Get().SmokeTabs(ImGui::GetFrameCount());
+        PrefabPanel::Smoke(ImGui::GetFrameCount());
     }
     OpenDockSpace();
     history.Bind(activeScene());
@@ -370,6 +372,7 @@ void Vanir::Prerender()
         }
     }
     session.DrawLayouts();
+    PrefabPanel::Draw();
     if(GetEnvironmentVariableA("VANAHEIM_SMOKE",nullptr,0)){
         const auto frame=ImGui::GetFrameCount();
         Locator::GetGraphicsService()->editorView=frame==10?2:frame==6?6:0;
@@ -990,6 +993,11 @@ void Vanir::Postrender()
         const auto file="smoke-qol19-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"VE-QOL-19 capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && frame>=122 && frame<=130){
+        const auto file="smoke-qol05-"+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"Prefab capture failed "<<frame<<std::endl;
     }
     if(ControlHelp::Smoke() && frame>=105 && frame<=121 && (frame<110 || frame%2==1)){
         const auto file=std::string(frame<110?"smoke-qol13-":"smoke-qol20-")+std::to_string(frame)+".bmp";

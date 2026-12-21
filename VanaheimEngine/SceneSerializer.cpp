@@ -537,6 +537,21 @@ static void ReadRegistered(const YAML::Node& node,GameObject& obj)
     }
 }
 
+static void ReadPrefabLink(const YAML::Node& node,GameObject& object)
+{
+    const auto link=node["Prefab"];
+    if(!link)return;
+    if(!link.IsMap())throw std::runtime_error("Invalid prefab link");
+    auto& p=object.prefab;
+    p.key=link["Key"].as<std::string>("");
+    p.source=link["Source"].as<std::string>("");
+    p.revision=link["Revision"].as<std::string>("");
+    p.baseline=link["Base"].as<std::string>("");
+    if(p.key.size()>64 || p.source.size()>1024 || p.revision.size()>64 ||
+       p.baseline.size()>1024*1024 || p.source.find('\0')!=std::string::npos)
+        throw std::runtime_error("Invalid prefab metadata");
+}
+
 static void ReadLight(const YAML::Node& node,GameObject* obj)
 {
     auto lamp=node["LightComponent"];
@@ -611,6 +626,7 @@ try
             pGO->locked=yamlGO["Locked"].as<bool>(false);
             pGO->favourite=yamlGO["Favourite"].as<bool>(false);
         }
+        ReadPrefabLink(yamlGO,*pGO);
         DeserializeNameComponent(yamlGO,pGO);
         DeserializeTransformComponent(yamlGO,pGO);
         DeserializeCameraComponent(yamlGO,pGO);
@@ -696,7 +712,7 @@ try
 }
 catch(const std::exception&){return {};}
 
-GameObject* SceneSerializer::PasteBranch(Scene& scene,const std::string& payload,GameObject* parent)
+GameObject* SceneSerializer::PasteBranch(Scene& scene,const std::string& payload,GameObject* parent,bool prefabInstance)
 try
 {
     if(payload.empty())return {};
@@ -713,11 +729,16 @@ try
         obj->SetParentScene(&scene);
         obj->hidden=node["Hidden"].as<bool>(false);
         if(node["Folder"])obj->folder=node["Folder"].as<std::string>();
+        ReadPrefabLink(node,*obj);
+        if(!prefabInstance && copies.empty())obj->prefab.key.clear();
         DeserializeNameComponent(node,obj);
-        obj->GetComponent<NameComponent>()->SetName(obj->GetComponent<NameComponent>()->GetName()+" copy "+std::to_string(obj->ObjectId()));
+        if(prefabInstance){
+            obj->locked=node["Locked"].as<bool>(false);
+            obj->favourite=node["Favourite"].as<bool>(false);
+        }else obj->GetComponent<NameComponent>()->SetName(obj->GetComponent<NameComponent>()->GetName()+" copy "+std::to_string(obj->ObjectId()));
         DeserializeTransformComponent(node,obj);
         DeserializeCameraComponent(node,obj);
-        if(auto* lens=obj->GetComponent<CameraComponent>())lens->activeInGame=false;
+        if(auto* lens=obj->GetComponent<CameraComponent>();lens && !prefabInstance)lens->activeInGame=false;
         ReadLight(node,obj);
         ReadRegistered(node,*obj);
         DeserializeModelComponent(node,obj,nullptr);
@@ -745,6 +766,14 @@ void SceneSerializer::SerializeGameObject(YAML::Emitter& out, GameObject* pGameO
 {
 	out << YAML::BeginMap;
 	out << YAML::Key << "ObjectId" << YAML::Value << pGameObject->ObjectId();
+    const auto& link=pGameObject->prefab;
+    if(!link.source.empty() || !link.key.empty()){
+        out<<YAML::Key<<"Prefab"<<YAML::Value<<YAML::BeginMap
+           <<YAML::Key<<"Key"<<YAML::Value<<link.key
+           <<YAML::Key<<"Source"<<YAML::Value<<link.source
+           <<YAML::Key<<"Revision"<<YAML::Value<<link.revision
+           <<YAML::Key<<"Base"<<YAML::Value<<link.baseline<<YAML::EndMap;
+    }
     WriteRegistered(out,*pGameObject);
     if(auto* light=pGameObject->GetComponent<LightComponent>()){
         const auto& d=light->data;
@@ -1302,7 +1331,7 @@ std::vector<std::string> AssetLinks::Index::ReferencesIn(const fs::path& documen
         const auto path=Resolve(Lookup(token,fallback));
         if(Fold(Key(path).generic_string())==wanted)result.push_back(slot);
     };
-    if(Fold(document.extension().string())==".prefab"){
+    if(Fold(document.extension().string())==".prefab" && !root["PrefabVersion"]){
         check("Source",root["sourceId"].as<std::string>(""),
             (document.parent_path()/root["source"].as<std::string>()).generic_string());
         return result;
@@ -1311,6 +1340,8 @@ std::vector<std::string> AssetLinks::Index::ReferencesIn(const fs::path& documen
     if(!objects.IsSequence() || (root["Format"] && root["Format"].as<int>()!=3))
         throw std::runtime_error("Unknown scene format");
     for(const auto& item:objects){
+        if(const auto link=item["Prefab"])
+            check("Prefab instance","",link["Source"].as<std::string>(""));
         const auto model=item["ModelComponent"];
         if(!model)continue;
         const auto name=item["NameComponent"]["Name"].as<std::string>();

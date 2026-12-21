@@ -38,6 +38,7 @@ class EditorHistory final {
         float ortho=0.f;
         std::vector<Components::Snapshot> registered;
         std::string name,folder,albedo,mr,normal;
+        GameObject::PrefabLink prefab;
         static Material_Basic* Surface(GameObject* o){
             auto* model=o->GetComponent<ModelComponent>();
             return model?dynamic_cast<Material_Basic*>(model->GetMaterial()):nullptr;
@@ -53,7 +54,7 @@ class EditorHistory final {
                 v.clip=p.clip;v.speed=p.speed;v.start=p.start;v.loop=p.loop;
                 v.response=p.response;v.radius=p.radius;v.fade=p.fade;v.marker=p.marker;
             }
-            id=o->ObjectId();
+            id=o->ObjectId();prefab=o->prefab;
             registered=Components::CaptureAll(*o);
             parent=o->Parent()?o->Parent()->ObjectId():0;
             name=o->GetComponent<NameComponent>()->GetName();folder=o->folder;favourite=o->favourite;
@@ -77,7 +78,7 @@ class EditorHistory final {
             }
         }
         bool Same(const Record& r) const {
-            return parent==r.parent && id==r.id && activeInGame==r.activeInGame && ortho==r.ortho &&
+            return prefab==r.prefab && parent==r.parent && id==r.id && activeInGame==r.activeInGame && ortho==r.ortho &&
                 !std::memcmp(&v,&r.v,sizeof(v)) &&
                 registered==r.registered && name==r.name && folder==r.folder && favourite==r.favourite && albedo==r.albedo && mr==r.mr && normal==r.normal;
         }
@@ -85,6 +86,7 @@ class EditorHistory final {
             if(auto* mesh=Animated(o))mesh->SetPlayback({v.clip,v.speed,v.start,v.loop!=0,v.response,v.radius,v.fade,v.marker});
             o->GetComponent<NameComponent>()->SetName(name);
             o->customPivot=v.custom!=0;o->editorPivot=v.pivot;
+            o->prefab=prefab;
             o->folder=folder;o->favourite=favourite;o->hidden=v.hidden;o->locked=v.locked;
             Components::RestoreAll(*o,registered);
             auto* t=o->GetComponent<TransformComponent>();
@@ -285,9 +287,9 @@ public:
             auto& current=visited[row];
             if(!current){
                 current=row;
-                if(matches(row->albedo) || matches(row->mr) || matches(row->normal)){
+                if(matches(row->prefab.source) || matches(row->albedo) || matches(row->mr) || matches(row->normal)){
                     auto copy=std::make_shared<Record>(*row);
-                    for(auto* path:{&copy->albedo,&copy->mr,&copy->normal})
+                    for(auto* path:{&copy->prefab.source,&copy->albedo,&copy->mr,&copy->normal})
                         if(matches(*path))*path=newPath.generic_string();
                     current=copy;
                 }

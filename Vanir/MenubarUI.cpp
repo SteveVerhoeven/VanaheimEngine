@@ -1,4 +1,5 @@
 #include "VanirPCH.h"
+#include "PrefabPanel.h"
 #include "Blockout.h"
 #include "ExampleScenes.h"
 #include "ControlHelp.h"
@@ -212,6 +213,7 @@ bool MenubarUI::Toolbar()
             if(!detachReason && !hasParent)detachReason="Select a child object first.";
         }
         action("Selection    /    Detach from parent",[&]{inspector->Attach(nullptr);},detachReason);
+        action("Window    /    Prefabs",[]{PrefabPanel::open=true;});
         action("Window    /    Reset layout",[&]{reset=true;});
         action("View    /    Toggle game view",[]{auto* g=Locator::GetGraphicsService();g->gameView=!g->gameView;});
         action("View    /    Wireframe",[]{Locator::GetGraphicsService()->editorView=6;});
@@ -300,6 +302,7 @@ void MenubarUI::WindowMenu()
     {
         auto* editor = Locator::GetEditorService();
         ImGui::MenuItem("Saved layouts...",nullptr,&EditorSession::Get().layoutWindow);
+        ImGui::MenuItem("Prefabs",nullptr,&PrefabPanel::open);
         ImGui::MenuItem("Primitives",nullptr,&Blockout::open);
         ImGui::MenuItem("Viewport", nullptr, editor->GetUI<ViewportUI>()->CanRenderUI());
         ControlHelp::Describe("Show or hide the viewport panel");

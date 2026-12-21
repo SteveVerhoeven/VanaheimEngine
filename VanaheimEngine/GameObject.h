@@ -43,6 +43,16 @@ class GameObject final
         GameObject* Parent() const { return m_parentLife.expired()?nullptr:m_parent; }
         bool Reparent(GameObject* target,bool preserve=true);
         std::string folder;
+        // A node key belongs to the prefab hierarchy, independent of the scene ID.
+        // Only instance roots carry a source. The scene remains usable offline.
+        struct PrefabLink {
+            std::string key,source,revision,baseline;
+            bool operator==(const PrefabLink& other)const{
+                return key==other.key && source==other.source &&
+                    revision==other.revision && baseline==other.baseline;
+            }
+        };
+        PrefabLink prefab;
         DirectX::XMFLOAT3 editorPivot{};
         bool customPivot=false;
         bool hidden=false,locked=false;

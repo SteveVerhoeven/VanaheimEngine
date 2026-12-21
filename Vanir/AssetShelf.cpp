@@ -1,5 +1,7 @@
 #include "VanirPCH.h"
+#include "PrefabPanel.h"
 #include "AssetShelf.h"
+#include "PrefabAsset.h"
 #include "SnapTarget.h"
 #include <AssetLinks.h>
 #include "EditorHistory.h"
@@ -80,6 +82,10 @@ void Drop(const fs::path& path,float u,float v)
     entry.path=path;
     entry.scene=Locator::GetSceneManagerService()->GetActiveGameScene()->Contents();
     entry.origin=Placement(u,v);
+    if(path.extension()==".prefab" && PrefabAsset::IsHierarchy(path)){
+        PrefabPanel::Place(path,entry.origin);
+        return;
+    }
     Start(std::move(entry));
 }
 
@@ -97,8 +103,15 @@ bool References(const fs::path& path){
         if(AssetLinks::Key(entry.path)==key)return true;
         for(const auto& item:entry.files)if(AssetLinks::Key(item)==key)return true;
     }
+    auto linked=[&](const Scene& scene){
+        for(auto* obj:scene.GetObjects())if(!obj->prefab.source.empty() &&
+            AssetLinks::Key(AssetLinks::Resolve(obj->prefab.source))==key)return true;
+        return false;
+    };
+    if(linked(*Locator::GetSceneManagerService()->GetActiveGameScene()))return true;
     bool found=false;
     EditorSession::Get().VisitInactive([&](Scene& document,EditorHistory&){
+        if(linked(document)){found=true;return;}
         for(auto* obj:document.GetObjects()){
             auto* model=obj->GetComponent<ModelComponent>();
             if(!model)continue;
@@ -131,6 +144,8 @@ bool MoveAsset(AssetCatalog& catalog,const fs::path& path,const fs::path& destin
     }
     auto relink=[&](Scene& document,EditorHistory& edits){
         for(auto* obj:document.GetObjects()){
+            if(!obj->prefab.source.empty() && AssetLinks::Key(obj->prefab.source)==old)
+                obj->prefab.source=destination.generic_string();
             auto* model=obj->GetComponent<ModelComponent>();
             if(model && !model->GetFilePath().empty() && AssetLinks::Key(model->GetFilePath())==old)
                 model->RelinkSource(destination.generic_string());

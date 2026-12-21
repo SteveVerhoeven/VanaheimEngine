@@ -133,6 +133,13 @@ jobs:
             Get-Content "$dir/smoke-relay.txt"
             if (!(Test-Path "$dir/smoke-station.txt")) { throw 'No Coldwatch route result' }
             Get-Content "$dir/smoke-station.txt"
+            Get-Content "$dir/smoke-qol05.txt" -ErrorAction Stop
+            if (!(Select-String -Quiet -SimpleMatch -Pattern '130 source remains usable passed' -Path "$dir/smoke-qol05.txt")) {
+              throw 'Prefab verification incomplete'
+            }
+            foreach ($frame in 122..130) {
+              if ((Get-Item "$dir/smoke-qol05-$frame.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing prefab frame $frame" }
+            }
             foreach ($id in 13,20) {
               Get-Content "$dir/smoke-qol$id.txt" -ErrorAction Stop
               $frames = @(Get-ChildItem "$dir/smoke-qol$id-*.bmp")
