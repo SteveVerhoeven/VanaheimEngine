@@ -114,6 +114,10 @@ jobs:
             Add-Content "$dir/smoke-roundtrip.txt" "identicalFrameSHA256=$after"
             Get-Content "$dir/smoke-architecture.txt"
             Get-Content "$dir/smoke-result.txt"
+            Get-Content "$dir/smoke-light-objects.txt" -ErrorAction Stop
+            if (!(Select-String -Quiet -SimpleMatch -Pattern 'grouped undo/redo: 1' -Path "$dir/smoke-light-objects.txt")) {
+              throw 'Light object creation regression failed'
+            }
             $samples = @(Import-Csv "$dir/smoke-profile.txt")
             if ($samples.Count -ne 15 -or $samples[7].mode -ne 'play') { throw 'Invalid editor profile' }
             foreach ($n in 12..15) {

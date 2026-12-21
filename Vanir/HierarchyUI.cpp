@@ -4,6 +4,7 @@
 #include "PanelTools.h"
 #include "HierarchyUI.h"
 #include "EditorHistory.h"
+#include "ComponentRegistry.h"
 #include "PhysicsFixture.h"
 #include "RecoveryCourse.h"
 #include "RelayRun.h"
@@ -107,6 +108,30 @@ void HierarchyUI::Draw()
     if(ImGui::BeginPopup("Create")){
         if(ImGui::MenuItem("Empty object")) m_pScene->AddEmptyGameObject();
         if(ImGui::MenuItem("Camera")) m_pScene->AddCamera();
+        if(ImGui::BeginMenu("Lights")){
+            for(const auto& item:Components::registry){
+                if(item.kind==Components::Kind::Camera || !ImGui::MenuItem(item.name))continue;
+                DirectX::XMFLOAT3 position{};
+                if(auto* camera=m_pScene->GetSceneCamera()){
+                    if(auto* eye=camera->GetComponent<TransformComponent>()){
+                        const auto origin=eye->GetPosition(),forward=eye->GetForward();
+                        position={origin.x+5.f*forward.x,origin.y+5.f*forward.y,origin.z+5.f*forward.z};
+                    }
+                }
+                auto& history=m_pInspectorUI->History();
+                GameObject* light=nullptr;
+                const auto label=std::string("Create ")+item.name;
+                try{
+                    history.Group(label.c_str(),[&]{light=m_pScene->AddLight(item.kind,position);});
+                    if(light){
+                        filter.Clear();kind=0;favourites=false;
+                        m_pInspectorUI->SetHighlightedGameObject(light);
+                        status.clear();
+                    }else status="Could not create light.";
+                }catch(const std::exception& ex){status=ex.what();}
+            }
+            ImGui::EndMenu();
+        }
         if(ImGui::MenuItem("Primitives..."))Blockout::open=true;
         const bool hasPlayer=std::any_of(objects.begin(),objects.end(),[](const auto* obj){
             const auto* part=Components::controller.Find(*obj);

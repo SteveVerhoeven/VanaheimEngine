@@ -527,7 +527,36 @@ namespace
         valid=valid && sample.GetObjects().empty();
         history.Restore(true);
         valid=valid && sample.GetObjects().size()==2;
+        // Exercise the same object factory and grouped history used by Add Object > Lights.
+        const Components::Kind kinds[]={Components::Kind::Point,Components::Kind::Spot,Components::Kind::Sun};
+        const int types[]={LightProperties::Point,LightProperties::Spot,LightProperties::Directional};
+        const char* names[]={"Point light","Spot light","Directional light"};
+        const auto initialCount=sample.GetObjects().size();
+        valid=valid && !sample.AddLight(Components::Kind::Camera);
+        for(int i=0;i<3;++i){
+            GameObject* created=nullptr;
+            const auto prior=history.RevisionId();
+            history.Group("Create light",[&]{created=sample.AddLight(kinds[i],{2.f,3.f,4.f});});
+            if(!created)return false;
+            auto* component=created->GetComponent<LightComponent>();
+            valid=valid && component && component->data.type==types[i] &&
+                component->data.power==(i==2?2.5f:12.f) &&
+                sample.GetObjectByName(names[i])==created && !created->Parent() &&
+                created->GetComponent<TransformComponent>()->GetPosition().z==4.f;
+            inspector.SetHighlightedGameObject(created);
+            valid=valid && inspector.GetHighlightedCameraGameobject()==created;
+            history.Restore(false);
+            valid=valid && history.RevisionId()==prior && !sample.GetObjectByName(names[i]) && inspector.Selection().empty();
+            history.Restore(true);
+            valid=valid && sample.GetObjectByName(names[i])==created && created->GetComponent<LightComponent>() &&
+                created->GetComponent<LightComponent>()->data.type==types[i];
+        }
+        auto* second=sample.AddLight(Components::Kind::Point);
+        valid=valid && second && sample.GetObjectByName("Point light 2")==second && sample.GetObjects().size()==initialCount+4;
+        history.Commit();
         inspector.SetHighlightedGameObject(nullptr);
+        std::ofstream(valid?"smoke-light-objects.txt":"smoke-errors.txt",std::ios::app)
+            <<"Add Object light factory: three types, unique names, selection, grouped undo/redo: "<<valid<<std::endl;
         return valid;
     }
 }

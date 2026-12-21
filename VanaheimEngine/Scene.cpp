@@ -3,6 +3,7 @@
 #include <unordered_set>
 #include "SceneRenderer.h"
 #include "LightComponent.h"
+#include "ComponentRegistry.h"
 
 #include "Material.h"
 #include "Material_Basic.h"
@@ -163,6 +164,23 @@ void Scene::AddCamera()
 	GameObject* pGameObject{ new GameObject(AvailableName(*this,"Camera"))};
 	pGameObject->AddComponent(new CameraComponent());
 	AddGameObject(pGameObject);
+}
+GameObject* Scene::AddLight(Components::Kind kind, const DirectX::XMFLOAT3& position)
+{
+    const char* name=nullptr;
+    switch(kind){
+    case Components::Kind::Point: name="Point light"; break;
+    case Components::Kind::Spot: name="Spot light"; break;
+    case Components::Kind::Sun: name="Directional light"; break;
+    default: return nullptr;
+    }
+    auto object=std::make_unique<GameObject>(AvailableName(*this,name));
+    auto* transform=object->GetComponent<TransformComponent>();
+    transform->SetLocalPosition(position);
+    if(kind!=Components::Kind::Point)transform->Rotate(45.f,0.f,0.f);
+    if(!Components::Add(*object,kind))return nullptr;
+    AddGameObject(object.get());
+    return object.release();
 }
 void Scene::AddGameObject(GameObject* pGameObject)
 {

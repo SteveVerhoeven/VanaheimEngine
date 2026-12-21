@@ -8,6 +8,7 @@ class Line;
 class Material;
 class Material_ProcGen;
 class GameObject;
+namespace Components { enum class Kind; }
 class Scene
 {
 	public:
@@ -42,6 +43,7 @@ class Scene
 		// Add prefabs
 		void AddEmptyGameObject();
 		void AddCamera();
+		GameObject* AddLight(Components::Kind kind, const DirectX::XMFLOAT3& position = {});
 		
 		void AddGameObject(GameObject* pGameObject);
 		void RemoveGameObject(GameObject* pObject);
