@@ -295,6 +295,11 @@ void Vanir::Prerender()
         GetUI<ContentBrowserUI>()->SmokeBrowser(ImGui::GetFrameCount());
         Shelf::BrushSmoke(ImGui::GetFrameCount());
         LiveSmoke::Editor(ImGui::GetFrameCount(),*this,*inspector);
+        if(ImGui::GetFrameCount()==175 && GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0)){
+            EditorSession::Get().OpenTab();
+            BuildSignalStation(*activeScene());
+            RequestPlay();
+        }
     }
     OpenDockSpace();
     history.Bind(activeScene());
@@ -699,6 +704,10 @@ void Vanir::Render()
         const bool liveTest=ControlHelp::Smoke() && frame>=158 && frame<=168;
         if(liveTest)LiveSmoke::Runtime(frame,*m_play,*m_live);
         m_stopPlay=DrawPlayControls(*m_play,*m_live,m_mission,liveTest?&LiveSmoke::applyPoint:nullptr);
+        if(ControlHelp::Smoke() && frame>=176 && frame<=181){
+            if(frame==181)m_stopPlay=true;
+            return;
+        }
         if(liveTest){
             if(frame==160 || frame==168)m_stopPlay=true;
             return;
@@ -1008,6 +1017,11 @@ void Vanir::Postrender()
         const auto file="smoke-ui01-"+std::to_string(frame)+".bmp";
         if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
             std::ofstream("smoke-errors.txt",std::ios::app)<<"UI capture failed "<<frame<<std::endl;
+    }
+    if(ControlHelp::Smoke() && frame>=177 && frame<=181){
+        const auto file="smoke-qol23-"+std::to_string(frame)+".bmp";
+        if(FAILED(graphics->CaptureSmokeFrame(file.c_str())))
+            std::ofstream("smoke-errors.txt",std::ios::app)<<"Audio capture failed "<<frame<<std::endl;
     }
     if(ControlHelp::Smoke() && (frame==158 || frame==160 || frame==161 || frame==164 ||
                                 frame==166 || frame==168 || frame==169 || frame==171 || frame==173)){

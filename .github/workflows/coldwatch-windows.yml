@@ -153,6 +153,12 @@ jobs:
               if ((Get-Item "$dir/smoke-qol05-$frame.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing prefab frame $frame" }
             }
             Get-Content "$dir/smoke-qol07.txt","$dir/smoke-play.txt" -ErrorAction Stop
+            $sources = @(Get-Content "$dir/smoke-qol23.txt" -ErrorAction Stop)
+            if ($sources.Count -ne 5) { throw 'Expected five spatial audio probes' }
+            foreach ($i in 0..4) {
+              if ($sources[$i] -notmatch "^VE-QOL-23 source=$i .* ok=1$") { throw "Audio mismatch $i" }
+              if ((Get-Item "$dir/smoke-qol23-$($i+177).bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing audio frame $i" }
+            }
             foreach ($frame in 158,160,161,164,166,168,169,171,173) {
               if ((Get-Item "$dir/smoke-qol07-$frame.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing VE-QOL-07 frame $frame" }
             }

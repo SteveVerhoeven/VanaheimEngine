@@ -5,6 +5,7 @@
 #include "StationMap.h"
 #include "ComponentRegistry.h"
 #include <cstdio>
+#include "AudioPreview.h"
 
 #include "Runtime/MissionHUD.h"
 
@@ -99,6 +100,7 @@ inline bool DrawPlayControls(PlaySession& play,LiveProperties& edits,bool missio
     ImGui::SameLine();
     ImGui::BeginChild("Runtime inspector",{0,0});
     ImGui::TextUnformatted("Runtime inspector");
+    AudioPreview::Draw(play.audio);
     if(actions.HasObjective())ImGui::TextWrapped("%s",ObjectiveHint(play).c_str());
     if(health.Enabled()){
         ImGui::Text("Health  %d / %d    Deaths  %u",health.Current(),health.Maximum(),health.Deaths());
