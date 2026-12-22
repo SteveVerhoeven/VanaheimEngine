@@ -2,6 +2,7 @@
 #include "EditorHistory.h"
 #include "RecoveryChain.h"
 #include "SceneTabs.h"
+#include "RecoveryCourse.h"
 #include "ResourceManager.h"
 #include <memory>
 #include <cstdio>
@@ -335,6 +336,11 @@ public:
             bool empty=OpenStarter(Starter::Empty) && tabs.size()==count+1 &&
                 !Active()->GetObjectByName("Showcase anchor");
             if(tabs.size()>count)CloseTab(current);
+            const bool first=OpenStarter(Starter::FirstPerson) && tabs.size()==count+1 &&
+                Active()->GetObjectByName("Course player") &&
+                Components::controller.Find(*Active()->GetObjectByName("Course player")) &&
+                Active()->GetObjectByName("Course deck") && h.Dirty();
+            if(tabs.size()>count){smokeAnswer=IDNO;CloseTab(current);smokeAnswer=IDCANCEL;}
             bool lighting=OpenStarter(Starter::Lighting) && tabs.size()==count+1 &&
                 Active()->GetObjectByName("Template camera") &&
                 Active()->GetObjectByName("Showcase anchor") && h.Dirty();
@@ -348,10 +354,10 @@ public:
                 if(tabs.size()>count){smokeAnswer=IDNO;CloseTab(current);smokeAnswer=IDCANCEL;}
                 DeleteFileA(fixture.c_str());
             }
-            const bool valid=empty && lighting && reopened && current==prior && tabs.size()==count;
+            const bool valid=empty && first && lighting && reopened && current==prior && tabs.size()==count;
             std::ofstream(valid?"smoke-session17-template.txt":"smoke-errors.txt",std::ios::app)
                 <<"VE-QOL-32 empty="<<empty<<" lighting="<<lighting<<" reopen="<<reopened
-                <<" independent="<<(current==prior && tabs.size()==count)<<std::endl;
+                <<" independent="<<(current==prior && tabs.size()==count)<<" firstPerson="<<first<<std::endl;
         }
     }
     template<class Visit> void VisitInactive(Visit visit){
@@ -375,20 +381,26 @@ public:
         if(path.empty())NewDocument();
         return true;
     }
-    enum class Starter { Empty, Lighting };
+    enum class Starter { Empty, FirstPerson, Lighting };
     bool OpenStarter(Starter starter){
         const auto original=current;
         if(!OpenTab())return false;
         auto& scene=*Active();
         try{
-            if(starter==Starter::Lighting){
+            if(starter==Starter::FirstPerson){
+                auto* player=AddRecoveryCourse(scene,{0.f,0.f,0.f});
+                if(!player || !Components::controller.Find(*player))
+                    throw std::runtime_error("Could not create the first-person starter.");
+                History().Commit();
+                panel->SetHighlightedGameObject(player);
+            }else if(starter==Starter::Lighting){
                 scene.CreateCamera("Template camera",{0.f,3.f,-8.f},true);
                 if(!scene.AddLight(Components::Kind::Point,{0.f,4.f,0.f}))
                     throw std::runtime_error("Could not create the starter light.");
                 scene.AddGameObject(new GameObject("Showcase anchor"));
                 History().Commit();
             }
-            notice=starter==Starter::Lighting?"Lighting showcase created in a new tab. Use Save As to keep it.":"Empty starter opened in a new tab.";
+            notice=starter==Starter::Lighting?"Lighting showcase created in a new tab. Use Save As to keep it.":starter==Starter::FirstPerson?"First-person course created in a new tab. Press Play to try it.":"Empty starter opened in a new tab.";
             return true;
         }catch(const std::exception& e){
             RemoveTab(current);
@@ -402,6 +414,7 @@ public:
         if(ImGui::SmallButton("New from template"))ImGui::OpenPopup("Vanir starter templates");
         if(ImGui::BeginPopup("Vanir starter templates")){
             if(ImGui::MenuItem("Empty scene"))OpenStarter(Starter::Empty);
+            if(ImGui::MenuItem("First-person course"))OpenStarter(Starter::FirstPerson);
             if(ImGui::MenuItem("Lighting showcase"))OpenStarter(Starter::Lighting);
             ImGui::EndPopup();
         }
