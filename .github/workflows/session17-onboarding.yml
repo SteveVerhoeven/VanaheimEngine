@@ -172,7 +172,7 @@ jobs:
           if (!(Select-String -Quiet -SimpleMatch 'custom.character offline help visible' "$dir/smoke-session17-help.txt")) {
             throw 'The character component help was not visible in Vanir'
           }
-          if (!(Select-String -Quiet -SimpleMatch 'empty=1 lighting=1 reopen=1 independent=1' "$dir/smoke-session17-template.txt")) {
+          if (!(Select-String -Quiet -SimpleMatch 'empty=1 lighting=1 reopen=1 independent=1 firstPerson=1' "$dir/smoke-session17-template.txt")) {
             throw 'The starter creation or independence check failed'
           }
       - name: Upload Session 17 evidence
