@@ -134,6 +134,8 @@ New-Item -ItemType Directory "$root/Coldwatch",$game | Out-Null
 Copy-Item $exe.FullName "$root/Coldwatch/"
 Get-ChildItem "$($exe.Directory.FullName)/*.dll" | Copy-Item -Destination "$root/Coldwatch/"
 $pack = "$root/Coldwatch/Coldwatch.pak"
+python tests/test_pack_coldwatch.py
+if ($LASTEXITCODE -ne 0) { throw 'Coldwatch pack preflight tests failed' }
 python scripts/pack_coldwatch.py --root $root --manifest "$root/Coldwatch/assets.json" $pack
 if ($LASTEXITCODE -ne 0) { throw 'Coldwatch asset packing failed' }
 foreach ($item in 'Coldwatch','*.txt','Launch-Coldwatch.cmd') {
