@@ -5,6 +5,7 @@
 class PlayerControllerComponent final : public Component {
 public:
     bool enabled=true;
+    bool thirdPerson=false;
     Physics::Movement movement;
     void Initialize(Scene*) override {}
     void PostInitialize(Scene*) override {}
