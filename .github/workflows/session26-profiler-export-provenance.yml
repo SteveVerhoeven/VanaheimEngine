@@ -1,0 +1,131 @@
+name: Session 26 bound profiler export review
+on:
+  push:
+    branches: ['coldwatch/session-26-profiler-export-provenance']
+permissions:
+  contents: read
+jobs:
+  verify-fixtures:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tests/test_bound_profiler_export.py -v
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Win32
+            arch: x86
+          - platform: x64
+            arch: x64
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Stamp authoritative checkout identity into this build
+        shell: pwsh
+        run: |
+          $actual = git rev-parse --verify HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $env:GITHUB_SHA -or $actual -cnotmatch '^[a-f0-9]{40}$') {
+            throw 'Unexpected checkout identity'
+          }
+          $arch = '${{ matrix.arch }}'
+          @('#pragma once', ('#define VANAHEIM_BOUND_SOURCE_SHA "' + $actual + '"'),
+            ('#define VANAHEIM_BOUND_SOURCE_ARCH "' + $arch + '"')) |
+            Set-Content -Encoding ascii 'Vanir/ProfilerBoundBuildMetadata.generated.h'
+      - name: Build pinned x64 DX11 dependencies
+        if: matrix.platform == 'x64'
+        shell: pwsh
+        run: ./scripts/Build-Graphics.ps1 -Configuration Release
+      - name: Fetch pinned physics sources
+        shell: pwsh
+        run: ./scripts/Fetch-Physics.ps1
+      - name: Generate Visual Studio solution
+        shell: pwsh
+        run: |
+          & .\Libs\Premake\premake5.exe vs2022
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path VanaheimEngine.sln)) { throw 'Solution not generated' }
+      - name: Validate mesh lighting shader
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter fxc.exe -Recurse | Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$fxc) { throw 'Windows SDK shader compiler not found' }
+          & $fxc.FullName /nologo /T fx_5_0 /Fo "$env:RUNNER_TEMP\mesh-lighting.fxo" VanaheimEngine/Resources/Shaders/PosCol3D_MeshTest.fx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $fxc.FullName /nologo /T fx_5_0 /Fo "$env:RUNNER_TEMP\tone-map.fxo" VanaheimEngine/Resources/Shaders/ToneMap.fx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile and verify ${{ matrix.platform }} binaries
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if (!$msbuild) { throw 'MSBuild not found' }
+          $platform = '${{ matrix.platform }}'
+          $configs = @('Release')
+          foreach ($cfg in $configs) {
+            & $msbuild VanaheimEngine.sln /m /p:Configuration=$cfg /p:Platform=$platform /bl:"build-$cfg.binlog"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $exe = @(Get-ChildItem "bin/$cfg-*/Vanir/Vanir.exe")
+            if ($exe.Count -ne 1) { throw "Expected one $cfg editor" }
+            $bytes = [IO.File]::ReadAllBytes($exe[0].FullName)
+            $offset = [BitConverter]::ToInt32($bytes, 0x3c)
+            $machine = [BitConverter]::ToUInt16($bytes, $offset + 4)
+            $expected = if ($platform -eq 'x64') { 0x8664 } else { 0x14c }
+            if ($machine -ne $expected) { throw "Wrong machine type for $cfg $platform" }
+            Write-Host ("Verified {0} PE machine 0x{1:X4}" -f $cfg,$machine)
+          }
+      - name: Assemble portable Windows test package
+        shell: pwsh
+        run: |
+          $exe = Get-Item 'bin/Release-*/Vanir/Vanir.exe'
+          if (!$exe) { throw 'Vanir.exe not found' }
+          $root = Join-Path $PWD 'dist/Vanaheim'
+          New-Item -ItemType Directory -Force "$root/Vanir","$root/VanaheimEngine","$root/Game" | Out-Null
+          Copy-Item $exe.FullName "$root/Vanir/"
+          Copy-Item "$($exe.Directory.FullName)/*.dll" "$root/Vanir/" -ErrorAction SilentlyContinue
+          Copy-Item Vanir/Resources "$root/Vanir/" -Recurse
+          Copy-Item Vanir/imgui.ini "$root/Vanir/"
+          Copy-Item VanaheimEngine/Resources "$root/VanaheimEngine/" -Recurse
+          Copy-Item Game/Assets "$root/Game/" -Recurse
+          Copy-Item Game/Resources "$root/Game/" -Recurse
+          Copy-Item .deps/reactphysics3d/LICENSE "$root/ReactPhysics3D-LICENSE.txt"
+          Copy-Item docs/TESTING.md "$root/"
+          Copy-Item docs/FOUNDATION-AUDIT.md "$root/"
+          Copy-Item scripts/Launch-Vanir.cmd "$root/"
+          Copy-Item scripts/Launch-Coldwatch.cmd "$root/"
+          Set-Content "$root/BUILD-ARCH.txt" '${{ matrix.arch }}'
+          if ('${{ matrix.platform }}' -eq 'x64') {
+            Copy-Item .deps/FX11/LICENSE "$root/FX11-LICENSE.txt"
+            Copy-Item .deps/DirectXTex/LICENSE "$root/DirectXTex-LICENSE.txt"
+          }
+          Set-Content "$root/BUILD-COMMIT.txt" $env:GITHUB_SHA
+      - name: Verify the bound Export CSV handler twice on actual forced WARP
+        shell: pwsh
+        run: |
+          $env:VANAHEIM_SMOKE = '1'
+          $env:VANAHEIM_BOUND_PROFILER_EXPORT = '1'
+          $env:VANAHEIM_PROFILE_EXPORT_FIXTURE = '1'
+          $dir = Join-Path $PWD 'dist/Vanaheim/Vanir'
+          if (Get-ChildItem -LiteralPath $dir -Directory -Filter 'profiler-export-*') { throw 'Fixture run directory is not fresh' }
+          $proc = Start-Process -FilePath "$dir/Vanir.exe" -WorkingDirectory $dir -PassThru
+          try {
+            if (!$proc.WaitForExit(240000)) { throw 'Editor smoke timed out' }
+            if ($proc.ExitCode -ne 0 -or (Test-Path "$dir/smoke-errors.txt")) { throw "Editor smoke failed: $($proc.ExitCode)" }
+            if (!(Test-Path "$dir/smoke-result.txt")) { throw 'No editor smoke result' }
+            $exports = @(Get-ChildItem -LiteralPath $dir -Directory -Filter 'profiler-export-*' | ForEach-Object { $_.FullName })
+            if ($exports.Count -ne 2) { throw "Expected two separate sealed exports, found $($exports.Count)" }
+            if (Test-Path "$dir/frame-profile.csv") { throw 'Opt-in overwrote the legacy export' }
+            & python scripts/verify_bound_profiler_export.py --source $env:GITHUB_SHA --arch '${{ matrix.arch }}' --pid $proc.Id --expect-warp @exports
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          }
