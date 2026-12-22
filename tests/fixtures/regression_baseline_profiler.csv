@@ -1,0 +1,4 @@
+frame,mode,cpu_ms,update_ms,render_ms,ui_ms,present_ms,gpu_ms,fixed_steps,draws,indices,shadow_draws,culled,present_status,shadow_culled
+1,editor,10,2,6,1,1,,1,6,18,0,0,0,0
+2,editor,12,2,8,1,1,4.0,1,6,18,0,0,0,0
+3,editor,14,2,10,1,1,4.5,1,6,18,0,0,0,0
