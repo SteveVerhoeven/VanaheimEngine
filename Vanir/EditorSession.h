@@ -395,10 +395,17 @@ public:
                 History().Commit();
                 panel->SetHighlightedGameObject(player);
             }else if(starter==Starter::Lighting){
-                scene.CreateCamera("Template camera",{0.f,3.f,-8.f},true);
-                if(!scene.AddLight(Components::Kind::Point,{0.f,4.f,0.f}))
+                const auto before=scene.GetObjects().size();
+                scene.AddCamera();
+                if(scene.GetObjects().size()!=before+1)
+                    throw std::runtime_error("Could not create the starter camera.");
+                auto* camera=scene.GetObjects().back();
+                camera->GetComponent<NameComponent>()->SetName("Template camera");
+                camera->GetComponent<TransformComponent>()->SetLocalPosition({0.f,3.f,-8.f});
+                if(!scene.AddLight(Components::Kind::Point,{0.f,4.f,-2.f}))
                     throw std::runtime_error("Could not create the starter light.");
-                scene.AddGameObject(new GameObject("Showcase anchor"));
+                PlaceCourseBlock(scene,{0.f,0.f,0.f},"Showcase deck",{0.f,-.2f,0.f},{8.f,.4f,8.f},{.20f,.23f,.27f});
+                PlaceCourseBlock(scene,{0.f,0.f,0.f},"Showcase anchor",{0.f,.75f,0.f},{1.5f,1.5f,1.5f},{.58f,.36f,.20f});
                 History().Commit();
             }
             notice=starter==Starter::Lighting?"Lighting showcase created in a new tab. Use Save As to keep it.":starter==Starter::FirstPerson?"First-person course created in a new tab. Press Play to try it.":"Empty starter opened in a new tab.";
