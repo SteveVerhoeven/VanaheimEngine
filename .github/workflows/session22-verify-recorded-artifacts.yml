@@ -1,0 +1,49 @@
+name: Session 22 decode verified Windows artifacts
+on:
+  push:
+    branches: ['coldwatch/session-22-cinematic-recorder']
+    paths: ['.github/workflows/session22-verify-recorded-artifacts.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  playback:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, x86]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: cinematic-play-${{ matrix.arch }}
+          path: capture
+          run-id: 51054674591
+          github-token: ${{ github.token }}
+      - name: Install FFmpeg for independent clip decoding
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Decode clip and verify frame timing and motion
+        shell: bash
+        run: |
+          clip="$(find capture -name '*.avi' -print -quit)"
+          timing="$(find capture -name '*.csv' -print -quit)"
+          ffprobe -v error -show_streams -of json "$clip" > playback.json
+          ffmpeg -v error -i "$clip" -f framemd5 frame-digests.txt
+          python - "$timing" <<'PY'
+          import csv, json, sys
+          from pathlib import Path
+          streams = json.loads(Path("playback.json").read_text())["streams"]
+          assert len(streams) == 1
+          v = streams[0]
+          assert (v["codec_type"], v["width"], v["height"], v["r_frame_rate"]) == ("video", 320, 180, "10/1")
+          rows = list(csv.DictReader(open(sys.argv[1], newline="")))
+          frames = [line.split(",")[-1].strip() for line in Path("frame-digests.txt").read_text().splitlines() if not line.startswith("#")]
+          assert len(frames) == len(rows) and len(set(frames)) >= 2
+          for i, row in enumerate(rows):
+              assert int(row["frame"]) == i and int(row["output_ms"]) == i * 100
+              if i:
+                  assert int(row["source_elapsed_ms"]) >= int(rows[i - 1]["source_elapsed_ms"])
+                  if row["repeated"] == "1":
+                      assert frames[i] == frames[i - 1]
+          print(f"Decoded {len(rows)} frames with {len(set(frames))} distinct rendered images")
+          PY
