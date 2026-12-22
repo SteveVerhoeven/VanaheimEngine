@@ -7,15 +7,14 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'This Vanir package requires Windows.' }
-$expectedCommit = '5c443bf8d6e3920f216a089d7cca1e568bf01c85'
 $packages = @{
-    '1242D7AD06DA01C3E688F837D2BC1C4B17E7E3679F83BE9CA6D672D3654DD446' = @{ Arch='x64'; Machine=0x8664; Artifact=17543832667 }
-    '30F595B32A031F52BCCB071ABE1AD44A35D3743503B973CA77375E870A859115' = @{ Arch='x86'; Machine=0x014c; Artifact=17544770405 }
+    '1242D7AD06DA01C3E688F837D2BC1C4B17E7E3679F83BE9CA6D672D3654DD446' = @{ Arch='x64'; Machine=0x8664; Artifact=17543832667; Session=20; Commit='5c443bf8d6e3920f216a089d7cca1e568bf01c85'; Workflow=51051209212 }
+    '30F595B32A031F52BCCB071ABE1AD44A35D3743503B973CA77375E870A859115' = @{ Arch='x86'; Machine=0x014c; Artifact=17544770405; Session=20; Commit='5c443bf8d6e3920f216a089d7cca1e568bf01c85'; Workflow=51051209212 }
 }
 $zip = Get-Item -LiteralPath $Package
 if ($zip.PSIsContainer -or $zip.Extension -ne '.zip') { throw 'Provide the original GitHub Actions artifact ZIP.' }
 $digest = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash
-if (!$packages.ContainsKey($digest)) { throw "ZIP SHA-256 does not match either pinned Session 20 package: $digest" }
+if (!$packages.ContainsKey($digest)) { throw "ZIP SHA-256 does not match a pinned candidate package: $digest" }
 $expected = $packages[$digest]
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = [IO.Compression.ZipFile]::OpenRead($zip.FullName)
@@ -34,7 +33,7 @@ function Get-Metadata([string]$name) {
 try {
     $commit = Get-Metadata 'BUILD-COMMIT.txt'
     $arch = Get-Metadata 'BUILD-ARCH.txt'
-    if ($commit -cne $expectedCommit -or $arch -cne $expected.Arch) { throw 'Embedded build provenance did not match the pinned candidate.' }
+    if ($commit -cne $expected.Commit -or $arch -cne $expected.Arch) { throw 'Embedded build provenance did not match the pinned candidate.' }
     $null = Get-Entry 'Launch-Vanir.cmd'
     $exe = Get-Entry 'Vanir/Vanir.exe'
     $memory = [IO.MemoryStream]::new()
@@ -54,11 +53,11 @@ try {
     } finally { $reader.Dispose() }
 } finally { $archive.Dispose() }
 
-Write-Host "Verified Session 20 $arch ZIP: candidate $commit, artifact $($expected.Artifact), PE machine $machine."
+Write-Host "Verified Session $($expected.Session) $arch ZIP: candidate $commit, artifact $($expected.Artifact), PE machine $machine."
 if ($VerifyOnly) { return }
 if ($arch -eq 'x64' -and ![Environment]::Is64BitOperatingSystem) { throw 'This Windows installation needs the x86 artifact.' }
 
-$work = Join-Path ([IO.Path]::GetTempPath()) ('Vanir-S20-' + [guid]::NewGuid().ToString('N'))
+$work = Join-Path ([IO.Path]::GetTempPath()) ('Vanir-S' + $expected.Session + '-' + [guid]::NewGuid().ToString('N'))
 $null = New-Item -ItemType Directory -Path $work
 $report = Join-Path $work 'onboarding-acceptance.json'
 $checks = [ordered]@{
@@ -69,9 +68,13 @@ $checks = [ordered]@{
   lighting = @{ Status='pending'; Detail='New from template > Lighting showcase: verify the lit view, Save As under the printed temp folder, close and reopen.'; Notes='' }
   changelog = @{ Status='pending'; Detail='Open the offline changelog and distinguish Test, Review and Planned entries without relying on network.'; Notes='' }
 }
+if ($expected.Session -eq 23) {
+    $checks.screenshot = @{ Status='pending'; Detail='Play > Ctrl+Shift+F12: save a 640 x 360 BMP and verify unobstructed game image, no overlay, no overwrite.'; Notes='' }
+    $checks.recording = @{ Status='pending'; Detail='Play third-person > Ctrl+Shift+F11: move the avatar, record and stop; play the silent moving AVI and check its matching CSV.'; Notes='' }
+}
 $result = [ordered]@{
   Candidate=$commit; Architecture=$arch; Artifact=$expected.Artifact; ArchiveSha256=$digest
-  SourceWorkflow=51051209212; CreatedUtc=[DateTime]::UtcNow.ToString('o')
+  Session=$expected.Session; SourceWorkflow=$expected.Workflow; CreatedUtc=[DateTime]::UtcNow.ToString('o')
   Launch='not started'; Checks=$checks; Operator=''; SignedOff=$false
 }
 function Save-Report { $result | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath $report -Encoding UTF8 }
@@ -110,7 +113,7 @@ foreach ($key in $checks.Keys) {
 }
 $result.Operator = (Read-Host 'Tester name or initials (blank leaves report unsigned)').Trim()
 if ($result.Operator -and $result.Launch -eq 'exited 0' -and @($checks.Values | Where-Object { $_.Status -ne 'pass' }).Count -eq 0) {
-    $result.SignedOff = ((Read-Host 'Type SIGN OFF to attest all six observations yourself').Trim() -ceq 'SIGN OFF')
+    $result.SignedOff = ((Read-Host 'Type SIGN OFF to attest all listed observations yourself').Trim() -ceq 'SIGN OFF')
 }
 Save-Report
 Write-Host "Recorded (signed off: $($result.SignedOff)): $report"
