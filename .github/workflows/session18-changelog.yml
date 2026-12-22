@@ -169,17 +169,24 @@ jobs:
         shell: pwsh
         run: |
           $dir = 'dist/Smoke/Vanir'
-          if (!(Select-String -Quiet -SimpleMatch 'test=1 review=1 planned=1' "$dir/smoke-session18-changelog.txt")) {
-            throw 'Not all changelog status headings were rendered'
+          foreach ($frame in @(39,40)) {
+            if (!(Select-String -Quiet -SimpleMatch "frame=$frame test=1 review=1 planned=1" "$dir/smoke-session18-changelog.txt")) {
+              throw "Not all changelog headings were visible on frame $frame"
+            }
+            $capture = "$dir/smoke-qol09-$frame.bmp"
+            if (!(Test-Path $capture)) { throw "Missing corresponding changelog capture on frame $frame" }
+            if ((Get-FileHash $capture).Hash -eq (Get-FileHash "$dir/smoke-ui07-37.bmp").Hash) {
+              throw "Changelog capture did not change from the closed-window reference on frame $frame"
+            }
           }
-          if (!(Test-Path "$dir/smoke-ui07-37.bmp")) { throw 'Missing changelog capture' }
       - name: Upload Session 18 changelog evidence
         uses: actions/upload-artifact@v4
         with:
           name: session18-changelog-${{ matrix.arch }}-${{ github.sha }}
           path: |
             dist/Smoke/Vanir/smoke-session18-changelog.txt
-            dist/Smoke/Vanir/smoke-ui07-37.bmp
+            dist/Smoke/Vanir/smoke-qol09-39.bmp
+            dist/Smoke/Vanir/smoke-qol09-40.bmp
           if-no-files-found: error
       - name: Start Coldwatch from the Windows package
         shell: pwsh
