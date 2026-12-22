@@ -184,6 +184,7 @@ jobs:
             dist/Smoke/Vanir/smoke-session17-template.txt
             dist/Smoke/Vanir/smoke-ui04-22.bmp
             dist/Smoke/Vanir/smoke-ui04-23.bmp
+            dist/Smoke/Vanir/smoke-qol20-121.bmp
           if-no-files-found: error
       - name: Start Coldwatch from the Windows package
         shell: pwsh
