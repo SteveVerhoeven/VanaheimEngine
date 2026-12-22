@@ -1,5 +1,6 @@
 #pragma once
 #include "LightingSettings.h"
+#include "Dx11Provenance.h"
 #include <vector>
 #include <memory>
 class GameObject;
@@ -132,6 +133,9 @@ class Graphics final : public FrameBackend
 		void PresentBackbuffer() override;
 
 		inline ID3D11Device* GetDevice() const { return m_pDevice; }
+        Dx11Provenance::Request InitialDx11Request() const { return m_initialDx11Request; }
+        bool Dx11FallbackAttempted() const { return m_dx11Fallback; }
+        bool Dx11DeviceCreated() const { return m_dx11Created; }
 		inline ID3D11DeviceContext* GetDeviceContext() const { return m_pDeviceContext; }
 		inline IDXGISwapChain* GetSwapChain() const { return m_pSwapChain; }
 		inline ID3D11ShaderResourceView* GetShaderResourceView_Game() const { return m_pShaderResourceView_Game; }
@@ -194,6 +198,9 @@ class Graphics final : public FrameBackend
 		unsigned long long m_submittedIndices = 0;
 		HWND m_Window;
 
+        Dx11Provenance::Request m_initialDx11Request = Dx11Provenance::Request::Hardware;
+        bool m_dx11Fallback = false;
+        bool m_dx11Created = false;
 		ID3D11Device* m_pDevice;
 		ID3D11DeviceContext* m_pDeviceContext;
 		IDXGIFactory* m_pDXGIFactory;
