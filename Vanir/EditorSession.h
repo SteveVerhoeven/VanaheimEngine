@@ -5,6 +5,8 @@
 #include "SceneTabs.h"
 #include "ControlHelp.h"
 #include "RecoveryCourse.h"
+#include "PlaySession.h"
+#include "Blockout.h"
 #include "ResourceManager.h"
 #include <memory>
 #include <cstdio>
@@ -275,6 +277,11 @@ class EditorSession final {
     }
 public:
     void SmokeTabs(int frame){
+        static std::unique_ptr<PlaySession> thirdPersonProbe;
+        if(Smoke() && frame==122 && thirdPersonProbe){
+            thirdPersonProbe.reset();
+            CloseTab(current);
+        }
         if(!Smoke() || frame<110 || frame>120 || frame%2!=0)return;
         // Allow one full ImGui layout pass for each new tab before capture.
         frame=110+(frame-110)/2;
@@ -359,6 +366,41 @@ public:
             std::ofstream(valid?"smoke-session17-template.txt":"smoke-errors.txt",std::ios::app)
                 <<"VE-QOL-32 empty="<<empty<<" lighting="<<lighting<<" reopen="<<reopened
                 <<" independent="<<(current==prior && tabs.size()==count)<<" firstPerson="<<first<<std::endl;
+            try{
+                if(!OpenStarter(Starter::ThirdPerson))throw std::runtime_error("third-person starter did not open");
+                const auto path=dir+"/session19-third-person.Vanaheim";
+                if(std::filesystem::exists(path))throw std::runtime_error("third-person smoke path already exists");
+                file=path;
+                if(!Save() || !CloseTab(current) || !OpenTab(path))throw std::runtime_error("third-person save/reopen failed");
+                DeleteFileA(path.c_str());
+                auto* savedPlayer=Active()->GetObjectByName("Third-person player");
+                auto* savedAvatar=Active()->GetObjectByName("Player avatar");
+                if(!savedPlayer || !savedAvatar || savedAvatar->Parent()!=savedPlayer ||
+                    !Components::controller.Find(*savedPlayer) || !Components::controller.Find(*savedPlayer)->thirdPerson)
+                    throw std::runtime_error("third-person scene settings were not restored");
+                auto play=PlaySession::Start(SceneSerializer{}.Snapshot(*Active()),*Active()->GetSceneCamera());
+                auto* motor=play->Bodies().Player();
+                auto* avatar=play->World().GetObjectByName("Player avatar");
+                if(!motor || !avatar || !avatar->Parent())throw std::runtime_error("third-person avatar is missing in Play");
+                auto& sim=play->Bodies().Simulation();
+                auto* eye=play->World().GetSceneCamera()->GetComponent<TransformComponent>();
+                const float start=sim.GetPose(motor->Body()).position.z;
+                const float cameraStart=eye->GetPosition().z;
+                play->input.forward=1.f;
+                for(int i=0;i<45;++i)play->Advance(1.f/60.f);
+                const auto final=sim.GetPose(motor->Body()).position;
+                const auto camera=eye->GetPosition();
+                if(final.z-start<1.f || std::abs((camera.z-cameraStart)-(final.z-start))>.02f ||
+                    final.z-camera.z<3.f || camera.y-final.y<1.f ||
+                    std::abs(avatar->Parent()->GetComponent<TransformComponent>()->GetPosition().z-final.z)>.02f)
+                    throw std::runtime_error("third-person camera did not follow the moving avatar");
+                std::ofstream("smoke-session19-third-person.txt")<<"saveReopen=1 visibleAvatar=1 move=1 follow=1 captureFrame=121"<<std::endl;
+                thirdPersonProbe=std::move(play);
+            }catch(const std::exception& e){
+                std::ofstream("smoke-errors.txt",std::ios::app)<<"Session 19: "<<e.what()<<std::endl;
+                if(tabs.size()>count){smokeAnswer=IDNO;CloseTab(current);smokeAnswer=IDCANCEL;}
+            }
+
         }
     }
     template<class Visit> void VisitInactive(Visit visit){
@@ -382,13 +424,30 @@ public:
         if(path.empty())NewDocument();
         return true;
     }
-    enum class Starter { Empty, FirstPerson, Lighting };
+    enum class Starter { Empty, FirstPerson, ThirdPerson, Lighting };
     bool OpenStarter(Starter starter){
         const auto original=current;
         if(!OpenTab())return false;
         auto& scene=*Active();
         try{
-            if(starter==Starter::FirstPerson){
+            if(starter==Starter::ThirdPerson){
+                PlaceCourseBlock(scene,{0.f,0.f,0.f},"Movement platform",
+                    {0.f,-.18f,4.f},{14.f,.36f,20.f},{.19f,.28f,.33f});
+                auto player=std::make_unique<GameObject>("Third-person player");
+                player->GetComponent<TransformComponent>()->SetLocalPosition({0.f,1.f,0.f});
+                auto* controller=Components::controller.Attach(*player,false);
+                if(!controller)throw std::runtime_error("Player controller unavailable.");
+                controller->thirdPerson=true;
+                auto* actor=player.get();
+                scene.AddGameObject(actor);
+                player.release();
+                auto* avatar=PlaceCourseBlock(scene,{0.f,0.f,0.f},"Player avatar",
+                    {0.f,.85f,0.f},{.65f,1.3f,.6f},{.92f,.38f,.08f});
+                Components::physicsBody.Remove(*avatar);
+                if(!History().Attach({avatar},actor))throw std::runtime_error("Could not attach the visible player avatar.");
+                History().Commit();
+                panel->SetHighlightedGameObject(actor);
+            }else if(starter==Starter::FirstPerson){
                 auto* player=AddRecoveryCourse(scene,{0.f,0.f,0.f});
                 if(!player || !Components::controller.Find(*player))
                     throw std::runtime_error("Could not create the first-person starter.");
@@ -408,7 +467,7 @@ public:
                 PlaceCourseBlock(scene,{0.f,0.f,0.f},"Showcase anchor",{0.f,.75f,0.f},{1.5f,1.5f,1.5f},{.58f,.36f,.20f});
                 History().Commit();
             }
-            notice=starter==Starter::Lighting?"Lighting showcase created in a new tab. Use Save As to keep it.":starter==Starter::FirstPerson?"First-person course created in a new tab. Press Play to try it.":"Empty starter opened in a new tab.";
+            notice=starter==Starter::Lighting?"Lighting showcase created in a new tab. Use Save As to keep it.":starter==Starter::FirstPerson?"First-person course created in a new tab. Press Play to try it.":starter==Starter::ThirdPerson?"Third-person course created in a new tab. Press Play to move the visible avatar.":"Empty starter opened in a new tab.";
             return true;
         }catch(const std::exception& e){
             RemoveTab(current);
@@ -419,13 +478,14 @@ public:
     }
     void CloseCurrentTab(){CloseTab(current);}
     void DrawTabs(){
-        const bool captureTemplates=ControlHelp::Smoke() && ImGui::GetFrameCount()==121;
+        const bool captureTemplates=ControlHelp::Smoke() && ImGui::GetFrameCount()==119;
         if(ImGui::SmallButton("New from template") || captureTemplates)ImGui::OpenPopup("Vanir starter templates");
         if(ImGui::BeginPopup("Vanir starter templates")){
             if(ImGui::MenuItem("Empty scene"))OpenStarter(Starter::Empty);
             if(ImGui::MenuItem("First-person course"))OpenStarter(Starter::FirstPerson);
+            if(ImGui::MenuItem("Third-person movement"))OpenStarter(Starter::ThirdPerson);
             if(ImGui::MenuItem("Lighting showcase"))OpenStarter(Starter::Lighting);
-            if(ControlHelp::Smoke() && ImGui::GetFrameCount()==122)ImGui::CloseCurrentPopup();
+            if(ControlHelp::Smoke() && ImGui::GetFrameCount()==120)ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
         std::vector<SceneTabs::Label> labels;
