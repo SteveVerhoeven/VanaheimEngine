@@ -4,6 +4,10 @@
 #include "Window.h"
 #include "Application.h"
 #include "Material.h"
+#include "ScreenshotImage.h"
+#include <filesystem>
+#include <fstream>
+#include <wrl/client.h>
 
 #include "backends\imgui_impl_dx11.h"
 #include "backends\imgui_impl_win32.h"
@@ -664,6 +668,103 @@ HRESULT Graphics::CaptureTarget(ID3D11Texture2D* target, const char* path) const
 	}
 	staging->Release();
     return hr;
+}
+
+
+HRESULT Graphics::WritePlayScreenshot(unsigned width, unsigned height) const
+{
+    namespace fs=std::filesystem;
+    if(!IsReady() || !m_pRenderTargetBuffer_Game || !ScreenshotImage::SizeValid(width,height))return E_INVALIDARG;
+    D3D11_TEXTURE2D_DESC desc{};
+    m_pRenderTargetBuffer_Game->GetDesc(&desc);
+    if(desc.Format!=DXGI_FORMAT_R8G8B8A8_UNORM || desc.SampleDesc.Count!=1)return E_NOTIMPL;
+    desc.Usage=D3D11_USAGE_STAGING;
+    desc.BindFlags=0;
+    desc.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
+    desc.MiscFlags=0;
+    Microsoft::WRL::ComPtr<ID3D11Texture2D> staging;
+    auto hr=m_pDevice->CreateTexture2D(&desc,nullptr,staging.GetAddressOf());
+    if(FAILED(hr))return hr;
+    m_pDeviceContext->CopyResource(staging.Get(),m_pRenderTargetBuffer_Game);
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    hr=m_pDeviceContext->Map(staging.Get(),0,D3D11_MAP_READ,0,&mapped);
+    if(FAILED(hr))return hr;
+    struct Mapping {
+        ID3D11DeviceContext* context;
+        ID3D11Texture2D* texture;
+        ~Mapping(){context->Unmap(texture,0);}
+    } mapping{m_pDeviceContext,staging.Get()};
+
+    std::error_code ec;
+    auto folder=fs::current_path(ec)/L"Screenshots";
+    if(ec)return E_FAIL;
+    fs::create_directories(folder,ec);
+    if(ec)return E_FAIL;
+    const auto name=L"game-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64())+L".bmp";
+    const auto finalPath=folder/name;
+    // The OS reserves a unique same-directory write target. Never replace a
+    // previous screenshot and never leave a partially written final image.
+    wchar_t temporary[MAX_PATH]{};
+    if(!GetTempFileNameW(folder.c_str(),L"vsh",0,temporary))return HRESULT_FROM_WIN32(GetLastError());
+    struct TempFile {
+        const wchar_t* name;
+        ~TempFile(){DeleteFileW(name);}
+    } cleanup{temporary};
+    std::ofstream out(fs::path(temporary),std::ios::binary|std::ios::trunc);
+    const bool saved=out && ScreenshotImage::WriteBmp(out,
+        static_cast<const std::uint8_t*>(mapped.pData),desc.Width,desc.Height,mapped.RowPitch,width,height);
+    out.close();
+    if(!saved || !out)return E_FAIL;
+    if(!MoveFileExW(temporary,finalPath.c_str(),MOVEFILE_WRITE_THROUGH))return HRESULT_FROM_WIN32(GetLastError());
+    return S_OK;
+}
+
+void Graphics::ShowPlayScreenshot()
+{
+    if(!m_pRenderTargetBuffer_Game)return;
+    if(m_smokeCapture) {
+        // Opt-in packaged regression, never a capture on ordinary smoke runs.
+        if(!m_checkedPlayScreenshot && GetEnvironmentVariableA("VANAHEIM_SCREENSHOT_SMOKE",nullptr,0)) {
+            m_checkedPlayScreenshot=true;
+            const auto result=WritePlayScreenshot(640,360);
+            if(FAILED(result))std::ofstream("smoke-errors.txt",std::ios::app)<<"Clean screenshot export failed\n";
+        }
+        return;
+    }
+    if(!ImGui::GetCurrentContext())return;
+    static bool nativeSize=true;
+    static int width=1920,height=1080;
+    static const char* status="";
+    auto& io=ImGui::GetIO();
+    if(!io.WantTextInput && io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_F12,false)){
+        status="";
+        ImGui::OpenPopup("Game screenshot");
+    }
+    if(ImGui::BeginPopupModal("Game screenshot",nullptr,ImGuiWindowFlags_AlwaysAutoResize)){
+        D3D11_TEXTURE2D_DESC desc{};
+        m_pRenderTargetBuffer_Game->GetDesc(&desc);
+        ImGui::Text("Save the game image only. Editor panels and overlays are not included.");
+        ImGui::Checkbox("Use native render size",&nativeSize);
+        ImGui::Text("Rendered frame: %u x %u",desc.Width,desc.Height);
+        if(!nativeSize) {
+            ImGui::InputInt("Width",&width);
+            ImGui::InputInt("Height",&height);
+            ImGui::Text("Export resizes the rendered frame without stretching it.");
+        }
+        const unsigned w=nativeSize?desc.Width:static_cast<unsigned>(width);
+        const unsigned h=nativeSize?desc.Height:static_cast<unsigned>(height);
+        const bool valid=ScreenshotImage::SizeValid(w,h);
+        if(!valid)ImGui::Text("Width and height must each be between 1 and 4096.");
+        ImGui::BeginDisabled(!valid);
+        if(ImGui::Button("Save BMP"))status=SUCCEEDED(WritePlayScreenshot(w,h))?
+            "Saved a new BMP in the Screenshots folder.":
+            "Could not save. Check the Screenshots folder and available disk space.";
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        if(ImGui::Button("Close"))ImGui::CloseCurrentPopup();
+        if(*status)ImGui::TextUnformatted(status);
+        ImGui::EndPopup();
+    }
 }
 
 HRESULT Graphics::ValidateGameTarget() const
