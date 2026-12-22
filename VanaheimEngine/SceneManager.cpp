@@ -77,7 +77,7 @@ bool SceneManager::Render(Application& vEditor, FrameBackend& backend)
 	backend.ClearBackbuffer();
 	vEditor.Prerender();
 	
-    auto finishFrame=[&](const Scene* scene){
+    auto finishFrame=[&](const Scene* scene,bool cleanPlayFrame=false){
         auto& sample=backend.profiler.current;
         sample.playing=Playing();
         if(scene){
@@ -88,6 +88,7 @@ bool SceneManager::Render(Application& vEditor, FrameBackend& backend)
         backend.SetMainRenderTarget();
         backend.profiler.UI();
         vEditor.Render();
+        if(cleanPlayFrame)backend.ShowPlayScreenshot();
         vEditor.Postrender();
         backend.profiler.Present();
         backend.PresentBackbuffer();
@@ -98,7 +99,7 @@ bool SceneManager::Render(Application& vEditor, FrameBackend& backend)
         m_playScene->PrepareRender();
         m_playScene->Render();
         const bool ok=backend.ResolveGame(m_playScene->GetLighting());
-        finishFrame(m_playScene);
+        finishFrame(m_playScene,ok);
         return ok;
     }
 	SetSceneCameraAsMain();
