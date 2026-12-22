@@ -62,6 +62,9 @@ int CALLBACK WinMain(HINSTANCE hInstance, HINSTANCE /*hPrevInstance*/, LPSTR com
 	// Create the game object & Initialize it
     VGame game{ "Coldwatch" };
     const bool station=commandLine && std::strcmp(commandLine,"--coldwatch")==0;
+    const bool cinematicProbe=commandLine && std::strcmp(commandLine,"--cinematic-probe")==0 &&
+        GetEnvironmentVariableA("VANAHEIM_CINEMATIC_PROBE",nullptr,0) &&
+        GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0);
     if(station){
         try{
             CreateSignalStation();
@@ -77,6 +80,7 @@ int CALLBACK WinMain(HINSTANCE hInstance, HINSTANCE /*hPrevInstance*/, LPSTR com
         game.PostInitialize();
     }
 	vanir.PostInitialize();
+    if(cinematicProbe)vanir.RequestPlay();
 	
 	// Set engine to fullscreen standard
 	//Locator::GetWindowService()->SetFullScreen(true);
