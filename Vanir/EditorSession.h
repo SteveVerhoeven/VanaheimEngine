@@ -1,7 +1,9 @@
 #pragma once
+#include <stdexcept>
 #include "EditorHistory.h"
 #include "RecoveryChain.h"
 #include "SceneTabs.h"
+#include "ControlHelp.h"
 #include "RecoveryCourse.h"
 #include "ResourceManager.h"
 #include <memory>
@@ -16,7 +18,6 @@
 #include <algorithm>
 #include <fstream>
 #include <sstream>
-#include <stdexcept>
 
 // Document state is scoped to the current editor process. The portable build
 // keeps its recovery ring alongside Vanir.exe and never writes autosaves over a scene.
@@ -411,7 +412,8 @@ public:
     }
     void CloseCurrentTab(){CloseTab(current);}
     void DrawTabs(){
-        if(ImGui::SmallButton("New from template"))ImGui::OpenPopup("Vanir starter templates");
+        const bool captureTemplates=ControlHelp::Smoke() && ImGui::GetFrameCount()==121;
+        if(ImGui::SmallButton("New from template") || captureTemplates)ImGui::OpenPopup("Vanir starter templates");
         if(ImGui::BeginPopup("Vanir starter templates")){
             if(ImGui::MenuItem("Empty scene"))OpenStarter(Starter::Empty);
             if(ImGui::MenuItem("First-person course"))OpenStarter(Starter::FirstPerson);
