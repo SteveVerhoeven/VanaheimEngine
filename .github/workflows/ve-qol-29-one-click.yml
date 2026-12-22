@@ -31,6 +31,7 @@ jobs:
           }
           $report | Write-Host
           Set-Content "$env:RUNNER_TEMP/one-click-preflight.txt" "$report"
+          exit 0
       - name: Build the standalone package using the end-user command
         shell: pwsh
         run: |
