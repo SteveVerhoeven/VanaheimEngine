@@ -1,0 +1,150 @@
+name: Session 24 exact package candidate x86 editor fallback
+on:
+  push:
+    branches: ['coldwatch/session-24-package-x86-compatibility']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Win32
+            arch: x86
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x86
+      - name: Verify the exact candidate asset preflight under x86 Python
+        shell: pwsh
+        run: |
+          python -c "import struct; assert struct.calcsize('P') == 4"
+          python tests/test_pack_coldwatch.py -v
+      - name: Build pinned x64 DX11 dependencies
+        if: matrix.platform == 'x64'
+        shell: pwsh
+        run: ./scripts/Build-Graphics.ps1
+      - name: Fetch pinned physics sources
+        shell: pwsh
+        run: ./scripts/Fetch-Physics.ps1
+      - name: Generate Visual Studio solution
+        shell: pwsh
+        run: |
+          & .\Libs\Premake\premake5.exe vs2022
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path VanaheimEngine.sln)) { throw 'Solution not generated' }
+      - name: Validate mesh lighting shader
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter fxc.exe -Recurse | Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$fxc) { throw 'Windows SDK shader compiler not found' }
+          & $fxc.FullName /nologo /T fx_5_0 /Fo "$env:RUNNER_TEMP\mesh-lighting.fxo" VanaheimEngine/Resources/Shaders/PosCol3D_MeshTest.fx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $fxc.FullName /nologo /T fx_5_0 /Fo "$env:RUNNER_TEMP\tone-map.fxo" VanaheimEngine/Resources/Shaders/ToneMap.fx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile and verify ${{ matrix.platform }} binaries
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if (!$msbuild) { throw 'MSBuild not found' }
+          $platform = '${{ matrix.platform }}'
+          $configs = @('Release')
+          if ($platform -eq 'x64') { $configs += 'Debug' }
+          foreach ($cfg in $configs) {
+            & $msbuild VanaheimEngine.sln /m /p:Configuration=$cfg /p:Platform=$platform /bl:"build-$cfg.binlog"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $exe = @(Get-ChildItem "bin/$cfg-*/Vanir/Vanir.exe")
+            if ($exe.Count -ne 1) { throw "Expected one $cfg editor" }
+            $bytes = [IO.File]::ReadAllBytes($exe[0].FullName)
+            $offset = [BitConverter]::ToInt32($bytes, 0x3c)
+            $machine = [BitConverter]::ToUInt16($bytes, $offset + 4)
+            $expected = if ($platform -eq 'x64') { 0x8664 } else { 0x14c }
+            if ($machine -ne $expected) { throw "Wrong machine type for $cfg $platform" }
+            Write-Host ("Verified {0} PE machine 0x{1:X4}" -f $cfg,$machine)
+          }
+      - name: Assemble portable Windows test package
+        shell: pwsh
+        run: |
+          $exe = Get-Item 'bin/Release-*/Vanir/Vanir.exe'
+          if (!$exe) { throw 'Vanir.exe not found' }
+          $root = Join-Path $PWD 'dist/Vanaheim'
+          New-Item -ItemType Directory -Force "$root/Vanir","$root/VanaheimEngine","$root/Game" | Out-Null
+          Copy-Item $exe.FullName "$root/Vanir/"
+          Copy-Item "$($exe.Directory.FullName)/*.dll" "$root/Vanir/" -ErrorAction SilentlyContinue
+          Copy-Item Vanir/Resources "$root/Vanir/" -Recurse
+          Copy-Item Vanir/imgui.ini "$root/Vanir/"
+          Copy-Item VanaheimEngine/Resources "$root/VanaheimEngine/" -Recurse
+          Copy-Item Game/Assets "$root/Game/" -Recurse
+          Copy-Item Game/Resources "$root/Game/" -Recurse
+          Copy-Item .deps/reactphysics3d/LICENSE "$root/ReactPhysics3D-LICENSE.txt"
+          Copy-Item docs/TESTING.md "$root/"
+          Copy-Item docs/FOUNDATION-AUDIT.md "$root/"
+          Copy-Item scripts/Launch-Vanir.cmd "$root/"
+          Copy-Item scripts/Launch-Coldwatch.cmd "$root/"
+          Set-Content "$root/BUILD-ARCH.txt" '${{ matrix.arch }}'
+          if ('${{ matrix.platform }}' -eq 'x64') {
+            Copy-Item .deps/FX11/LICENSE "$root/FX11-LICENSE.txt"
+            Copy-Item .deps/DirectXTex/LICENSE "$root/DirectXTex-LICENSE.txt"
+          }
+          Set-Content "$root/BUILD-COMMIT.txt" $env:GITHUB_SHA
+      - name: Launch the actual packaged x86 Vanir fallback from a different directory
+        shell: pwsh
+        run: |
+          $pkg = Join-Path $env:RUNNER_TEMP 'Session 24 x86 portable editor'
+          Copy-Item 'dist/Vanaheim' $pkg -Recurse
+          $dir = Join-Path $pkg 'Vanir'
+          $exe = Join-Path $dir 'Vanir.exe'
+          if ((Get-Content "$pkg/BUILD-ARCH.txt") -ne 'x86' -or
+              (Get-Content "$pkg/BUILD-COMMIT.txt") -ne $env:GITHUB_SHA) { throw 'Incorrect package provenance' }
+          if (Test-Path "$pkg/Coldwatch/Coldwatch.exe") { throw 'Unexpected standalone target in the editor fallback' }
+          $env:VANAHEIM_SMOKE = '1'
+          $launcher = Join-Path $pkg 'Launch-Vanir.cmd'
+          $process = $null
+          try {
+            Push-Location $env:RUNNER_TEMP
+            try {
+              & $launcher
+              if ($LASTEXITCODE -ne 0) { throw 'End-user fallback launcher failed' }
+            } finally { Pop-Location }
+            $deadline = (Get-Date).AddSeconds(30)
+            while (!$process -and (Get-Date) -lt $deadline) {
+              $process = Get-Process -Name Vanir -ErrorAction SilentlyContinue |
+                Where-Object { $_.Path -eq $exe -and !$_.HasExited } |
+                Select-Object -First 1
+              if (!$process) { Start-Sleep -Milliseconds 150 }
+            }
+            if (!$process) { throw 'Launcher did not start the exact portable x86 editor' }
+            $handle = $process.Handle
+            if (!$process.WaitForExit(240000)) { throw 'Packaged editor did not exit after WARP checks' }
+            if ($process.ExitCode -ne 0 -or (Test-Path "$dir/smoke-errors.txt")) { throw "Editor fallback smoke failed: $($process.ExitCode)" }
+            if (!(Select-String -Quiet -SimpleMatch 'pointerBytes=4' "$dir/smoke-architecture.txt") -or
+                !(Select-String -Quiet -SimpleMatch 'reloaded=1' "$dir/smoke-roundtrip.txt")) {
+              throw 'Missing real x86 runtime or scene reload evidence'
+            }
+            if ((Get-FileHash "$dir/smoke-before.bmp").Hash -ne (Get-FileHash "$dir/smoke-scene.bmp").Hash) {
+              throw 'Generic scene reload changed the actual rendered frame'
+            }
+            $out = Join-Path $PWD 'session24-evidence'
+            New-Item -ItemType Directory -Force $out | Out-Null
+            foreach ($name in 'smoke-architecture.txt','smoke-roundtrip.txt','smoke-result.txt','smoke-scene.bmp','smoke-editor.bmp') {
+              Copy-Item "$dir/$name" $out -ErrorAction Stop
+            }
+            Copy-Item "$pkg/BUILD-ARCH.txt","$pkg/BUILD-COMMIT.txt" $out
+            Set-Content "$out/launch.txt" "Launch-Vanir.cmd -> portable x86 Vanir.exe; exact SHA $env:GITHUB_SHA; DX11 WARP exit $($process.ExitCode)"
+          } finally {
+            if ($process -and !$process.HasExited) { Stop-Process -Id $process.Id -Force }
+            Remove-Item Env:VANAHEIM_SMOKE -ErrorAction SilentlyContinue
+          }
+      - name: Upload x86 fallback evidence (not a standalone x86 release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: session24-x86-fallback-evidence
+          path: session24-evidence/
+          if-no-files-found: error
