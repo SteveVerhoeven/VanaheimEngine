@@ -5,6 +5,9 @@
 #include "Application.h"
 #include "Material.h"
 #include "ScreenshotImage.h"
+#include "CinematicAvi.h"
+#include <chrono>
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <wrl/client.h>
@@ -214,7 +217,9 @@ HRESULT Graphics::CreateDevice_Context()
 	/* D3D11CreateDevice - Parameters */
 	IDXGIAdapter* pAdapter{ 0 };
 	m_smokeCapture = GetEnvironmentVariableA("VANAHEIM_SMOKE", nullptr, 0) != 0;
-    D3D_DRIVER_TYPE driverType = m_smokeCapture ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE;
+    const bool cinematicProbe=GetEnvironmentVariableA("VANAHEIM_CINEMATIC_PROBE",nullptr,0) &&
+        GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0);
+    D3D_DRIVER_TYPE driverType = (m_smokeCapture || cinematicProbe) ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE;
 	HMODULE software{ 0 };
 	UINT flags{ createDeviceFlags };
 	const D3D_FEATURE_LEVEL* pFeatureLevels{ 0 };
@@ -671,10 +676,9 @@ HRESULT Graphics::CaptureTarget(ID3D11Texture2D* target, const char* path) const
 }
 
 
-HRESULT Graphics::WritePlayScreenshot(unsigned width, unsigned height) const
+HRESULT Graphics::ReadPlayTarget(const std::function<bool(const std::uint8_t*,unsigned,unsigned,std::size_t)>& consume) const
 {
-    namespace fs=std::filesystem;
-    if(!IsReady() || !m_pRenderTargetBuffer_Game || !ScreenshotImage::SizeValid(width,height))return E_INVALIDARG;
+    if(!IsReady() || !m_pRenderTargetBuffer_Game)return E_UNEXPECTED;
     D3D11_TEXTURE2D_DESC desc{};
     m_pRenderTargetBuffer_Game->GetDesc(&desc);
     if(desc.Format!=DXGI_FORMAT_R8G8B8A8_UNORM || desc.SampleDesc.Count!=1)return E_NOTIMPL;
@@ -695,6 +699,13 @@ HRESULT Graphics::WritePlayScreenshot(unsigned width, unsigned height) const
         ~Mapping(){context->Unmap(texture,0);}
     } mapping{m_pDeviceContext,staging.Get()};
 
+    return consume(static_cast<const std::uint8_t*>(mapped.pData),desc.Width,desc.Height,mapped.RowPitch)?S_OK:E_FAIL;
+}
+
+HRESULT Graphics::WritePlayScreenshot(unsigned width, unsigned height) const
+{
+    namespace fs=std::filesystem;
+    if(!ScreenshotImage::SizeValid(width,height))return E_INVALIDARG;
     std::error_code ec;
     auto folder=fs::current_path(ec)/L"Screenshots";
     if(ec)return E_FAIL;
@@ -711,14 +722,129 @@ HRESULT Graphics::WritePlayScreenshot(unsigned width, unsigned height) const
         ~TempFile(){DeleteFileW(name);}
     } cleanup{temporary};
     std::ofstream out(fs::path(temporary),std::ios::binary|std::ios::trunc);
-    const bool saved=out && ScreenshotImage::WriteBmp(out,
-        static_cast<const std::uint8_t*>(mapped.pData),desc.Width,desc.Height,mapped.RowPitch,width,height);
+    const bool saved=out && SUCCEEDED(ReadPlayTarget([&](const std::uint8_t* src,unsigned sw,unsigned sh,std::size_t pitch){
+        return ScreenshotImage::WriteBmp(out,src,sw,sh,pitch,width,height);
+    }));
     out.close();
     if(!saved || !out)return E_FAIL;
     if(!MoveFileExW(temporary,finalPath.c_str(),MOVEFILE_WRITE_THROUGH))return HRESULT_FROM_WIN32(GetLastError());
     return S_OK;
 }
 
+
+namespace {
+struct CinematicState {
+    CinematicAvi::Timeline timeline;
+    std::chrono::steady_clock::time_point start{};
+    bool recording=false;
+    const char* status="";
+};
+CinematicState& Recorder(){static CinematicState state;return state;}
+
+unsigned ClipElapsed(const CinematicState& s){
+    const auto value=std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now()-s.start).count();
+    return static_cast<unsigned>(std::min<long long>(value,10000));
+}
+
+bool ExportClip(const CinematicAvi::Timeline& movie){
+    namespace fs=std::filesystem;
+    std::error_code ec;
+    const auto folder=fs::current_path(ec)/L"Recordings";
+    if(ec)return false;
+    fs::create_directories(folder,ec);
+    if(ec)return false;
+    const auto stem=L"game-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64());
+    const auto clip=folder/(stem+L".avi"), timing=folder/(stem+L".csv");
+    struct Temp {
+        wchar_t file[MAX_PATH]{};
+        ~Temp(){if(*file)DeleteFileW(file);}
+    } videoTmp, timingTmp;
+    if(!GetTempFileNameW(folder.c_str(),L"vav",0,videoTmp.file) ||
+       !GetTempFileNameW(folder.c_str(),L"vts",0,timingTmp.file))return false;
+    std::ofstream video(fs::path(videoTmp.file),std::ios::binary|std::ios::trunc);
+    const bool encoded=video && CinematicAvi::Write(video,movie.samples,movie.slots);
+    video.close();
+    if(!encoded || !video)return false;
+    std::ofstream csv(fs::path(timingTmp.file),std::ios::trunc);
+    csv<<"frame,output_ms,source_elapsed_ms,repeated\n";
+    for(unsigned i=0;i<movie.slots.size();++i)
+        csv<<i<<','<<i*CinematicAvi::IntervalMs<<','<<movie.samples[movie.slots[i]].elapsedMs
+            <<','<<(i>0 && movie.slots[i]==movie.slots[i-1])<<'\n';
+    csv.close();
+    if(!csv || !MoveFileExW(timingTmp.file,timing.c_str(),MOVEFILE_WRITE_THROUGH))return false;
+    if(!MoveFileExW(videoTmp.file,clip.c_str(),MOVEFILE_WRITE_THROUGH)){
+        DeleteFileW(timing.c_str());
+        return false;
+    }
+    return true;
+}
+}
+
+void Graphics::ShowCinematic(bool play)
+{
+    if(m_smokeCapture)return; // Existing screenshot/editor smoke keeps its original timing.
+    const bool probe=GetEnvironmentVariableA("VANAHEIM_CINEMATIC_PROBE",nullptr,0) &&
+                     GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0);
+    if(!probe && !ImGui::GetCurrentContext())return;
+    auto& s=Recorder();
+    const auto start=[&]{
+        s.timeline={};
+        s.start=std::chrono::steady_clock::now();
+        s.recording=true;
+        s.status="Recording";
+    };
+    const auto stop=[&]{
+        s.timeline.Finish(ClipElapsed(s));
+        const auto ok=ExportClip(s.timeline);
+        s.recording=false;
+        s.timeline={};
+        s.status=ok?"Saved silent AVI and timing CSV in Recordings.":
+                    "Recording could not be saved. Check free disk space and folder access.";
+        if(probe)PostQuitMessage(ok?0:84);
+    };
+    bool toggle=false;
+    if(!probe && play){
+        auto& io=ImGui::GetIO();
+        toggle=!io.WantTextInput && io.KeyCtrl && io.KeyShift && ImGui::IsKeyPressed(ImGuiKey_F11,false);
+        if(toggle)ImGui::OpenPopup("Cinematic recorder");
+        if(ImGui::BeginPopupModal("Cinematic recorder",nullptr,ImGuiWindowFlags_AlwaysAutoResize)){
+            ImGui::TextUnformatted("Silent AVI: 320 x 180, 10 fps, up to 10 seconds, game view only.");
+            ImGui::TextUnformatted(s.status);
+            if(ImGui::Button(s.recording?"Stop and save":"Start recording")){if(s.recording)stop();else start();}
+            ImGui::SameLine();
+            if(ImGui::Button("Close"))ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
+        }
+    }
+    if(probe && play && !s.recording)start();
+    if(!s.recording)return;
+    const auto elapsed=ClipElapsed(s);
+    if(!play){stop();return;}
+    if(elapsed>=(probe?1500u:10000u)){stop();return;}
+    if(!s.timeline.NeedsFrame(elapsed))return;
+    CinematicAvi::Frame bytes(CinematicAvi::FrameBytes);
+    const auto hr=ReadPlayTarget([&](const std::uint8_t* src,unsigned sw,unsigned sh,std::size_t pitch){
+        const auto fit=ScreenshotImage::Contain(sw,sh,CinematicAvi::Width,CinematicAvi::Height);
+        if(!src || !fit.width || pitch<std::size_t(sw)*4)return false;
+        for(unsigned y=fit.y;y<fit.y+fit.height;++y){
+            const auto sy=((2ull*(y-fit.y)+1)*sh)/(2*fit.height);
+            auto* row=bytes.data()+(CinematicAvi::Height-1-y)*CinematicAvi::Width*3;
+            for(unsigned x=fit.x;x<fit.x+fit.width;++x){
+                const auto sx=((2ull*(x-fit.x)+1)*sw)/(2*fit.width);
+                const auto* p=src+sy*pitch+sx*4;
+                row[x*3]=p[2];row[x*3+1]=p[1];row[x*3+2]=p[0];
+            }
+        }
+        return true;
+    });
+    if(FAILED(hr) || !s.timeline.Record(std::move(bytes),elapsed)){
+        s.recording=false;
+        s.timeline={};
+        s.status="Recording stopped: the game frame could not be captured.";
+        if(probe)PostQuitMessage(85);
+    }
+}
 void Graphics::ShowPlayScreenshot()
 {
     if(!m_pRenderTargetBuffer_Game)return;
