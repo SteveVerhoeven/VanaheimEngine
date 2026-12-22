@@ -6,6 +6,7 @@
 #include "ControlHelp.h"
 #include "Vanir.h"
 #include "ProfilerUI.h"
+#include "BoundProfilerExport.h"
 #include "EditorHistory.h"
 #include "EditorSession.h"
 #include "DockWorkspace.h"
@@ -961,6 +962,9 @@ void Vanir::Render()
         ImGui::PopItemWidth();
     }
     ImGui::End();
+    const bool exportFixture=BoundProfilerExport::Fixture();
+    if(exportFixture && ImGui::GetFrameCount()>=10 && ImGui::GetFrameCount()<=13)
+        ImGui::SetNextWindowFocus();
     if (ImGui::Begin("Performance") && scene)
     {
         auto* graphics = Locator::GetGraphicsService();
@@ -968,8 +972,16 @@ void Vanir::Render()
         ImGui::Text("%.1f FPS    /    %u live objects",ImGui::GetIO().Framerate,GameObject::LiveCount());
         ProfilerUI::Metrics(frames);
         ImGui::Checkbox("Profiler overlay (F8)",&m_showProfiler);
-        if(ImGui::Button("Export CSV"))
-            m_profileNotice=frames.Save("frame-profile.csv")?"Saved frame-profile.csv":"No frames or write failed";
+        const bool exportClicked=ImGui::Button("Export CSV");
+        const bool exportFixtureRequest=exportFixture && (ImGui::GetFrameCount()==12 || ImGui::GetFrameCount()==13);
+        if(exportClicked || exportFixtureRequest) {
+            if(BoundProfilerExport::Enabled())
+                m_profileNotice=BoundProfilerExport::Save(frames, graphics->GetDevice(),
+                    graphics->InitialDx11Request(), graphics->Dx11FallbackAttempted(), graphics->Dx11DeviceCreated())?
+                    "Saved sealed profiler-export folder":"Bound profiler export failed; no sealed report";
+            else
+                m_profileNotice=frames.Save("frame-profile.csv")?"Saved frame-profile.csv":"No frames or write failed";
+        }
         ImGui::SameLine();
         if(ImGui::Button("Clear history")){
             frames.Clear();
