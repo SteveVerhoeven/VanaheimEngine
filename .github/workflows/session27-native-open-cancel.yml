@@ -1,0 +1,61 @@
+name: Session 27 native scene-picker cancellation
+on:
+  push:
+    branches: ['coldwatch/s27-native-open-cancel-review']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  cancel:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - name: Fetch and verify exact existing Session 27 editor package
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP 'vanir-native-picker'
+          & gh run download 51090922334 --repo "$env:GITHUB_REPOSITORY" --name vanir-session27-ISOLATED-EDITOR-REVIEW-x64-5b1c5c3 --dir $dest
+          if ($LASTEXITCODE -ne 0) { throw 'Unable to load the pinned review artifact' }
+          $zip = Join-Path $dest 'vanir-session27-onboarding-review-x64.zip'
+          if ((Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash -ine '1ffcf21b2bab8696743d1ec9bf1049408c9e4f2803a125bdbd0e90baf2a5bb45') { throw 'Archive digest mismatch' }
+          $app = Join-Path $dest 'Fresh extract'
+          Expand-Archive -LiteralPath $zip -DestinationPath $app
+          if ((Get-Content -LiteralPath "$app/BUILD-COMMIT.txt" -Raw).Trim() -cne '5b1c5c3160413afd713b73bb3e181783493ef44e') { throw 'Product checkout mismatch' }
+          if ((Get-Content -LiteralPath "$app/BUILD-ARCH.txt" -Raw).Trim() -cne 'x64') { throw 'Architecture mismatch' }
+          "NATIVE_PICKER_ROOT=$app" >> $env:GITHUB_ENV
+      - name: Open and cancel the real scene dialog twice from the normal editor
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if (-not [Environment]::UserInteractive) { throw 'Hosted runner has no interactive desktop; not tested' }
+          Remove-Item Env:VANAHEIM_SMOKE -ErrorAction SilentlyContinue
+          $app = $env:NATIVE_PICKER_ROOT
+          $exe = Join-Path $app 'Vanir/Vanir.exe'
+          $launcher = Join-Path $app 'Launch-Vanir.cmd'
+          $test = Join-Path $PWD 'tests/check_vanir_native_open_cancel.py'
+          $proc = $null
+          Push-Location $env:RUNNER_TEMP
+          try {
+            & $launcher
+            if ($LASTEXITCODE -ne 0) { throw 'Portable launcher failed' }
+            $deadline = (Get-Date).AddSeconds(30)
+            while (!$proc -and (Get-Date) -lt $deadline) {
+              $proc = Get-Process -Name Vanir -ErrorAction SilentlyContinue |
+                Where-Object { !$_.HasExited -and $_.Path -eq $exe } |
+                Select-Object -First 1
+              if (!$proc) { Start-Sleep -Milliseconds 200 }
+            }
+            if (!$proc) { throw 'Exact extracted executable did not start' }
+            python -B $test $proc.Id $app
+            if ($LASTEXITCODE -ne 0) { throw 'No verified native Open cancellation' }
+          } finally {
+            if ($proc -and !$proc.HasExited) { Stop-Process -Id $proc.Id -ErrorAction SilentlyContinue }
+            Pop-Location
+          }
