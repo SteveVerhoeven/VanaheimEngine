@@ -8,6 +8,7 @@ permissions:
 jobs:
   verify:
     runs-on: windows-2022
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:
@@ -28,15 +29,18 @@ jobs:
         shell: pwsh
         run: |
           $zip = (Get-Item 'original-kit/vanir-session27-onboarding-review-x64.zip').FullName
-          $out = @(& powershell.exe -NoProfile -File ./scripts/Test-VanirSession27Acceptance.ps1 -Package $zip -Launch)
-          if ($LASTEXITCODE -ne 0) { throw 'Documented Windows PowerShell launch command failed' }
-          $lines = @($out | Where-Object { $_ -like 'Editor launched in disposable folder: *' })
-          if ($lines.Count -ne 1) { throw 'No unique disposable launch folder reported' }
-          $work = [string]$lines[0] -replace '^Editor launched in disposable folder: ', ''
           $parent = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([char]92)
-          if ((Split-Path -Parent $work) -ne $parent -or (Split-Path -Leaf $work) -cnotmatch '^Vanir-S27-[0-9a-f]{32}$') {
-              throw 'Launch folder was outside the expected disposable location'
-          }
+          $before = @(Get-ChildItem -LiteralPath $parent -Directory -Filter 'Vanir-S27-*' | ForEach-Object Name)
+          # A captured native output pipe can stay open in the launched editor.
+          # Wait on the PowerShell process itself, then locate its one new fresh folder.
+          $helper = (Get-Item './scripts/Test-VanirSession27Acceptance.ps1').FullName
+          $command = '-NoProfile -File "' + $helper + '" -Package "' + $zip + '" -Launch'
+          $child = Start-Process powershell.exe -ArgumentList $command -PassThru
+          if (!$child.WaitForExit(30000) -or $child.ExitCode -ne 0) { throw 'Documented Windows PowerShell launch command failed' }
+          $dirs = @(Get-ChildItem -LiteralPath $parent -Directory -Filter 'Vanir-S27-*' |
+              Where-Object { $_.Name -cmatch '^Vanir-S27-[0-9a-f]{32}$' -and $_.Name -notin $before })
+          if ($dirs.Count -ne 1) { throw 'No unique disposable launch folder observed' }
+          $work = $dirs[0].FullName
           $expectedExe = [IO.Path]::GetFullPath((Join-Path $work 'Vanir/Vanir.exe'))
           $proc = $null
           try {
