@@ -201,7 +201,7 @@ inline constexpr Schema<Body,18> physicsBody={"physics","Physics body",1,{
 },"Physics"};
 
 using Player=PlayerControllerComponent;
-inline constexpr Schema<Player,4> controller={"player","Player controller",1,{
+inline constexpr Schema<Player,5> controller={"player","Player controller",1,{
     {"enabled",{"Enabled",0,1,1,1},true,
         [](const Player& p){return float(p.enabled);},
         [](Player& p,float n){p.enabled=n!=0;}},
@@ -213,7 +213,10 @@ inline constexpr Schema<Player,4> controller={"player","Player controller",1,{
         [](Player& p,float n){p.movement.sprintFactor=n;}},
     {"jump",{"Jump speed",0,10,.1f,5},false,
         [](const Player& p){return p.movement.jumpSpeed;},
-        [](Player& p,float n){p.movement.jumpSpeed=n;}}
+        [](Player& p,float n){p.movement.jumpSpeed=n;}},
+    {"thirdPerson",{"Third-person camera",0,1,1,0},true,
+        [](const Player& p){return float(p.thirdPerson);},
+        [](Player& p,float n){p.thirdPerson=n!=0;}}
 },"Gameplay"};
 
 using Interactive=InteractionComponent;
