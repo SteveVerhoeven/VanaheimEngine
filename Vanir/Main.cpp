@@ -12,6 +12,7 @@
 // Project includes
 #include "VanaheimEngine.h"
 #include "Vanir.h"
+#include "EditorSession.h"
 #include "VGame.h"
 #include "ColdwatchMission.h"
 #include "Window.h"
@@ -80,13 +81,26 @@ int CALLBACK WinMain(HINSTANCE hInstance, HINSTANCE /*hPrevInstance*/, LPSTR com
         game.PostInitialize();
     }
 	vanir.PostInitialize();
-    if(cinematicProbe)vanir.RequestPlay();
+
 	
 	// Set engine to fullscreen standard
 	//Locator::GetWindowService()->SetFullScreen(true);
 
 	// Provide the editor to the locator
 	Locator::ProvideEditorService(&vanir);
+    if(cinematicProbe){
+        if(GetEnvironmentVariableA("VANAHEIM_SESSION23_THIRD_PERSON",nullptr,0)){
+            auto& docs=EditorSession::Get();
+            docs.Start(vanir.GetUI<InspectorUI>());
+            if(!docs.OpenStarter(EditorSession::Starter::ThirdPerson))return 87;
+            const auto* scene=Locator::GetSceneManagerService()->GetActiveGameScene();
+            if(!scene || !scene->GetObjectByName("Third-person player") || !scene->GetObjectByName("Player avatar"))return 88;
+            std::ofstream report("smoke-session23-third-person.txt");
+            report<<"Third-person starter, controller object and visible avatar loaded before Play.\n";
+            if(!report)return 89;
+        }
+        vanir.RequestPlay();
+    }
 
 	// Run the engine loop
 	return vEngine.EngineLoop(vanir);
