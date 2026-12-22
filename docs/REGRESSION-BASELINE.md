@@ -19,3 +19,13 @@ Baseline commit: `36109d79e9f0cccf8b629b12cafc6a72e17e090c`. [Windows test run](
 5. For scene acceptance, save and reopen a disposable copy using each Windows package; record the result and any visible differences separately from performance. Preserve the reference scene.
 
 Record one row per run (commit, architecture, setup, samples, CPU P95, GPU measure, process private bytes, GPU memory, evidence path). No hardware readings are recorded here. WARP smoke timings verify instrumentation and behavior only; they are not a physical GPU baseline.
+
+## Summarize an export
+
+Run with Python 3.10+ and use the exact SHA from the package (not the reporting script's commit). Example below uses the checked-in synthetic fixture and a pinned source reference; it does not indicate that a package ran.
+
+```powershell
+python scripts/report_regression_baseline.py tests/fixtures/regression_baseline_profiler.csv --commit 36109d79e9f0cccf8b629b12cafc6a72e17e090c --arch x64 --scene "Industrial lighting benchmark fixture" --viewport 1920x1080 --provenance fixture
+```
+
+For a physical capture use `--provenance physical`, a descriptive `--adapter` GPU/driver label and the actual viewport. The source CSV must contain only one mode; capture editor and Play separately. Missing GPU cells remain null/absent from timing statistics. For memory use paired `--private-bytes` / `--private-counter` and `--gpu-bytes` / `--gpu-counter` only with observed values and named counter sources; otherwise omit them. Input and output files may be archived privately; report JSON omits its input path. Review scene, adapter, and counter labels before publishing because those fields are copied verbatim. Record independent physical x64/x86 results separately; the architecture argument is an operator label, not a Windows execution test.
