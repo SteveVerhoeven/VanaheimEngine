@@ -1,0 +1,325 @@
+name: Session 23 combined Vanir capture candidate
+on:
+  push:
+    branches: ['coldwatch/session-23-vanir-capture-candidate']
+    paths: ['VanaheimEngine/**', 'Vanir/**', 'tests/**', 'scripts/**', '.github/workflows/session23-combined-candidate.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  capture-unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -Wall -Wextra -Werror tests/ScreenshotImageTests.cpp -o screenshot-tests && ./screenshot-tests
+      - run: g++ -std=c++17 -Wall -Wextra -Werror tests/CinematicAviTests.cpp -o cinematic-tests && ./cinematic-tests
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Win32
+            arch: x86
+          - platform: x64
+            arch: x64
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build pinned x64 DX11 dependencies
+        if: matrix.platform == 'x64'
+        shell: pwsh
+        run: ./scripts/Build-Graphics.ps1
+      - name: Fetch pinned physics sources
+        shell: pwsh
+        run: ./scripts/Fetch-Physics.ps1
+      - name: Generate Visual Studio solution
+        shell: pwsh
+        run: |
+          & .\Libs\Premake\premake5.exe vs2022
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path VanaheimEngine.sln)) { throw 'Solution not generated' }
+      - name: Validate mesh lighting shader
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter fxc.exe -Recurse | Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$fxc) { throw 'Windows SDK shader compiler not found' }
+          & $fxc.FullName /nologo /T fx_5_0 /Fo "$env:RUNNER_TEMP\mesh-lighting.fxo" VanaheimEngine/Resources/Shaders/PosCol3D_MeshTest.fx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $fxc.FullName /nologo /T fx_5_0 /Fo "$env:RUNNER_TEMP\tone-map.fxo" VanaheimEngine/Resources/Shaders/ToneMap.fx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile and verify ${{ matrix.platform }} binaries
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if (!$msbuild) { throw 'MSBuild not found' }
+          $platform = '${{ matrix.platform }}'
+          $configs = @('Release')
+          if ($platform -eq 'x64') { $configs += 'Debug' }
+          foreach ($cfg in $configs) {
+            & $msbuild VanaheimEngine.sln /m /p:Configuration=$cfg /p:Platform=$platform /bl:"build-$cfg.binlog"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $exe = @(Get-ChildItem "bin/$cfg-*/Vanir/Vanir.exe")
+            if ($exe.Count -ne 1) { throw "Expected one $cfg editor" }
+            $bytes = [IO.File]::ReadAllBytes($exe[0].FullName)
+            $offset = [BitConverter]::ToInt32($bytes, 0x3c)
+            $machine = [BitConverter]::ToUInt16($bytes, $offset + 4)
+            $expected = if ($platform -eq 'x64') { 0x8664 } else { 0x14c }
+            if ($machine -ne $expected) { throw "Wrong machine type for $cfg $platform" }
+            Write-Host ("Verified {0} PE machine 0x{1:X4}" -f $cfg,$machine)
+          }
+      - name: Assemble portable Windows test package
+        shell: pwsh
+        run: |
+          $exe = Get-Item 'bin/Release-*/Vanir/Vanir.exe'
+          if (!$exe) { throw 'Vanir.exe not found' }
+          $root = Join-Path $PWD 'dist/Vanaheim'
+          New-Item -ItemType Directory -Force "$root/Vanir","$root/VanaheimEngine","$root/Game" | Out-Null
+          Copy-Item $exe.FullName "$root/Vanir/"
+          Copy-Item "$($exe.Directory.FullName)/*.dll" "$root/Vanir/" -ErrorAction SilentlyContinue
+          Copy-Item Vanir/Resources "$root/Vanir/" -Recurse
+          Copy-Item Vanir/imgui.ini "$root/Vanir/"
+          Copy-Item VanaheimEngine/Resources "$root/VanaheimEngine/" -Recurse
+          Copy-Item Game/Assets "$root/Game/" -Recurse
+          Copy-Item Game/Resources "$root/Game/" -Recurse
+          Copy-Item .deps/reactphysics3d/LICENSE "$root/ReactPhysics3D-LICENSE.txt"
+          Copy-Item docs/TESTING.md "$root/"
+          Copy-Item docs/SCREENSHOT-MODE.md "$root/"
+          Copy-Item docs/CINEMATIC-RECORDER.md "$root/"
+          Copy-Item docs/FOUNDATION-AUDIT.md "$root/"
+          Copy-Item scripts/Launch-Vanir.cmd "$root/"
+          Copy-Item scripts/Launch-Coldwatch.cmd "$root/"
+          Set-Content "$root/BUILD-ARCH.txt" '${{ matrix.arch }}'
+          if ('${{ matrix.platform }}' -eq 'x64') {
+            Copy-Item .deps/FX11/LICENSE "$root/FX11-LICENSE.txt"
+            Copy-Item .deps/DirectXTex/LICENSE "$root/DirectXTex-LICENSE.txt"
+          }
+          Set-Content "$root/BUILD-COMMIT.txt" $env:GITHUB_SHA
+      - name: Runtime smoke on packaged editor (DX11 WARP)
+        shell: pwsh
+        run: |
+          $env:VANAHEIM_SMOKE = '1'
+          $env:VANAHEIM_SCREENSHOT_SMOKE = '1'
+          Copy-Item 'dist/Vanaheim' 'dist/Smoke' -Recurse
+          $dir = Join-Path $PWD 'dist/Smoke/Vanir'
+          $proc = Start-Process -FilePath "$dir/Vanir.exe" -WorkingDirectory $dir -PassThru
+          try {
+            # WARP is CPU-bound on hosted runners. Keep the 120s warning visible.
+            if (!$proc.WaitForExit(120000)) {
+              Write-Warning 'WARP smoke exceeded 120 seconds. Checking progress before extending.'
+              if (!(Test-Path "$dir/smoke-roundtrip.txt") -or
+                  !(Select-String -Quiet -SimpleMatch -Pattern 'reloaded=1' -Path "$dir/smoke-roundtrip.txt")) {
+                throw 'Smoke did not complete scene reload in 120 seconds'
+              }
+              if (!$proc.WaitForExit(120000)) { throw 'Editor smoke timed out after 240 seconds' }
+            }
+            if ($proc.ExitCode -ne 0) { throw "Editor smoke exit code $($proc.ExitCode)" }
+            if (!(Test-Path "$dir/smoke-result.txt")) { throw 'No runtime result' }
+            if (!(Test-Path "$dir/smoke-scene.bmp")) { throw 'No scene capture' }
+            if (!(Test-Path "$dir/smoke-editor.bmp")) { throw 'No editor capture' }
+            $before = (Get-FileHash "$dir/smoke-before.bmp" -Algorithm SHA256).Hash
+            $after = (Get-FileHash "$dir/smoke-scene.bmp" -Algorithm SHA256).Hash
+            if ($before -ne $after) { throw 'Scene round-trip changed the rendered image' }
+            Add-Content "$dir/smoke-roundtrip.txt" "identicalFrameSHA256=$after"
+            Get-Content "$dir/smoke-architecture.txt"
+            Get-Content "$dir/smoke-result.txt"
+            Get-Content "$dir/smoke-light-objects.txt" -ErrorAction Stop
+            $menus = @(Get-Content "$dir/smoke-add-object-menus.txt" -ErrorAction Stop)
+            foreach ($surface in @("toolbar","hierarchy-plus","hierarchy-context","command-palette")) {
+              if ($menus -notcontains "Add Object $surface visible=6/6 ok=1") { throw "Missing or clipped Add Object menu: $surface" }
+            }
+            foreach ($frame in @(14,132,135,138)) {
+              if ((Get-Item "$dir/smoke-add-object-$frame.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing Add Object capture $frame" }
+            }
+            $menus
+            if (!(Select-String -Quiet -SimpleMatch -Pattern 'grouped undo/redo: 1' -Path "$dir/smoke-light-objects.txt")) {
+              throw 'Light object creation regression failed'
+            }
+            $samples = @(Import-Csv "$dir/smoke-profile.txt")
+            if ($samples.Count -ne 15 -or $samples[7].mode -ne 'play') { throw 'Invalid editor profile' }
+            foreach ($n in 12..15) {
+              if ((Get-Item "$dir/smoke-v096-profile-$n.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing profiler frame $n" }
+            }
+            if (!(Test-Path "$dir/smoke-physics.txt")) { throw 'No physics smoke result' }
+            Get-Content "$dir/smoke-physics.txt"
+            if (!(Test-Path "$dir/smoke-player.txt")) { throw 'No player smoke result' }
+            Get-Content "$dir/smoke-player.txt"
+            if (!(Test-Path "$dir/smoke-floor.txt")) { throw 'No floor regression result' }
+            Get-Content "$dir/smoke-floor.txt"
+            if (!(Test-Path "$dir/smoke-interaction.txt")) { throw 'No interaction smoke result' }
+            Get-Content "$dir/smoke-interaction.txt"
+            if (!(Test-Path "$dir/smoke-health.txt")) { throw 'No health smoke result' }
+            Get-Content "$dir/smoke-health.txt"
+            if (!(Test-Path "$dir/smoke-relay.txt")) { throw 'No relay smoke result' }
+            Get-Content "$dir/smoke-relay.txt"
+            if (!(Test-Path "$dir/smoke-station.txt")) { throw 'No Coldwatch route result' }
+            Get-Content "$dir/smoke-station.txt"
+            Get-Content "$dir/smoke-qol05.txt" -ErrorAction Stop
+            if (!(Select-String -Quiet -SimpleMatch -Pattern '130 source remains usable passed' -Path "$dir/smoke-qol05.txt")) {
+              throw 'Prefab verification incomplete'
+            }
+            foreach ($frame in 122..130) {
+              if ((Get-Item "$dir/smoke-qol05-$frame.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing prefab frame $frame" }
+            }
+            foreach ($id in 13,20) {
+              Get-Content "$dir/smoke-qol$id.txt" -ErrorAction Stop
+              $frames = @(Get-ChildItem "$dir/smoke-qol$id-*.bmp")
+              if ($frames.Count -ne $(if ($id -eq 13) {5} else {6})) { throw "Incomplete VE-QOL-$id captures" }
+            }
+            if (Test-Path "$dir/smoke-errors.txt") {
+              Get-Content "$dir/smoke-errors.txt"
+              throw 'Engine reported runtime errors'
+            }
+          } finally {
+            if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+            Remove-Item Env:VANAHEIM_SMOKE -ErrorAction SilentlyContinue
+          }
+      - name: Validate Session 17 onboarding evidence
+        shell: pwsh
+        run: |
+          $dir = 'dist/Smoke/Vanir'
+          if (!(Select-String -Quiet -SimpleMatch 'custom.character offline help visible' "$dir/smoke-session17-help.txt")) {
+            throw 'The character component help was not visible in Vanir'
+          }
+          if (!(Select-String -Quiet -SimpleMatch 'empty=1 lighting=1 reopen=1 independent=1 firstPerson=1' "$dir/smoke-session17-template.txt")) {
+            throw 'The starter creation or independence check failed'
+          }
+      - name: Verify the third-person scene and camera in Play
+        shell: pwsh
+        run: |
+          $dir = 'dist/Smoke/Vanir'
+          if (!(Select-String -Quiet -SimpleMatch 'saveReopen=1 visibleAvatar=1 move=1 follow=1 captureFrame=121' "$dir/smoke-session19-third-person.txt")) {
+            throw 'The third-person save/reopen, avatar or moving follow camera did not pass'
+          }
+          if (!(Test-Path "$dir/smoke-qol20-121.bmp")) { throw 'Missing third-person Play capture' }
+      - name: Verify the offline changelog in Vanir
+        shell: pwsh
+        run: |
+          $dir = 'dist/Smoke/Vanir'
+          foreach ($frame in @(39,40)) {
+            if (!(Select-String -Quiet -SimpleMatch "frame=$frame test=1 review=1 planned=1" "$dir/smoke-session18-changelog.txt")) {
+              throw "Not all changelog headings were visible on frame $frame"
+            }
+            $capture = "$dir/smoke-qol09-$frame.bmp"
+            if (!(Test-Path $capture)) { throw "Missing corresponding changelog capture on frame $frame" }
+            if ((Get-FileHash $capture).Hash -eq (Get-FileHash "$dir/smoke-ui07-37.bmp").Hash) {
+              throw "Changelog capture did not change from the closed-window reference on frame $frame"
+            }
+          }
+      - name: Upload verified onboarding evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: session23-onboarding-${{ matrix.arch }}-${{ github.sha }}
+          path: |
+            dist/Smoke/Vanir/smoke-session17-help.txt
+            dist/Smoke/Vanir/smoke-session17-template.txt
+            dist/Smoke/Vanir/smoke-ui04-22.bmp
+            dist/Smoke/Vanir/smoke-ui04-23.bmp
+            dist/Smoke/Vanir/smoke-session19-third-person.txt
+            dist/Smoke/Vanir/smoke-qol20-119.bmp
+            dist/Smoke/Vanir/smoke-qol20-121.bmp
+            dist/Smoke/Vanir/smoke-session18-changelog.txt
+            dist/Smoke/Vanir/smoke-qol09-39.bmp
+            dist/Smoke/Vanir/smoke-qol09-40.bmp
+          if-no-files-found: error
+      - name: Verify the screenshot from packaged Play mode
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem 'dist/Smoke/Vanir/Screenshots/game-*.bmp' -ErrorAction Stop)
+          if ($files.Count -ne 1) { throw "Expected one Play screenshot, found $($files.Count)" }
+          $bmp = [IO.File]::ReadAllBytes($files[0].FullName)
+          if ($bmp.Length -ne (54 + 640*360*4) -or $bmp[0] -ne 66 -or $bmp[1] -ne 77 -or
+              [BitConverter]::ToInt32($bmp,18) -ne 640 -or [BitConverter]::ToInt32($bmp,22) -ne -360) {
+            throw 'Screenshot has invalid dimensions or BMP encoding'
+          }
+          $lit = $false
+          for ($i=54; $i -lt $bmp.Length; $i+=64) {
+            if ($bmp[$i] -gt 4 -or $bmp[$i+1] -gt 4 -or $bmp[$i+2] -gt 4) { $lit = $true; break }
+          }
+          if (!$lit) { throw 'Screenshot contains no rendered color' }
+      - name: Upload genuine Play screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: clean-play-screenshot-${{ matrix.arch }}
+          path: dist/Smoke/Vanir/Screenshots/game-*.bmp
+          if-no-files-found: warn
+      - name: Capture a clean still and real clip in the third-person starter on DX11 WARP
+        shell: pwsh
+        run: |
+          Copy-Item 'dist/Vanaheim' 'dist/Cinematic' -Recurse
+          $dir = Join-Path $PWD 'dist/Cinematic/Vanir'
+          $env:VANAHEIM_CINEMATIC_PROBE = '1'
+          $env:VANAHEIM_SESSION23_THIRD_PERSON = '1'
+          $proc = Start-Process -FilePath "$dir/Vanir.exe" -ArgumentList '--cinematic-probe' -WorkingDirectory $dir -PassThru
+          try {
+            if (!$proc.WaitForExit(90000)) { throw 'Packaged editor recording timed out' }
+            if ($proc.ExitCode -ne 0) { throw "Packaged editor recording failed: $($proc.ExitCode)" }
+            if (!(Select-String -Quiet -SimpleMatch 'Third-person starter, controller object and visible avatar loaded' "$dir/smoke-session23-third-person.txt")) { throw 'Did not enter the verified third-person starter' }
+            $stills = @(Get-ChildItem "$dir/Screenshots/game-*.bmp" -ErrorAction Stop)
+            if ($stills.Count -ne 1) { throw 'Missing clean third-person still' }
+            $still = [IO.File]::ReadAllBytes($stills[0].FullName)
+            if ($still.Length -ne (54+640*360*4) -or $still[0] -ne 66 -or $still[1] -ne 77 -or
+                [BitConverter]::ToInt32($still,18) -ne 640 -or [BitConverter]::ToInt32($still,22) -ne -360) { throw 'Invalid third-person still' }
+            $clips = @(Get-ChildItem "$dir/Recordings/*.avi" -ErrorAction Stop)
+            $csvs = @(Get-ChildItem "$dir/Recordings/*.csv" -ErrorAction Stop)
+            if ($clips.Count -ne 1 -or $csvs.Count -ne 1) { throw 'Missing real recording or timing file' }
+            $trace = @(Import-Csv $csvs[0].FullName)
+            if ($trace.Count -lt 12 -or $trace.Count -gt 17) { throw 'Incorrect duration for real 1.5-second capture' }
+            if (@($trace | Select-Object -ExpandProperty source_elapsed_ms -Unique).Count -lt 2) { throw 'Only one real rendered sample' }
+            [Console]::WriteLine("$($trace.Count) frames; measured source timestamps available in CSV.")
+          } finally {
+            if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+            Remove-Item Env:VANAHEIM_CINEMATIC_PROBE,Env:VANAHEIM_SESSION23_THIRD_PERSON -ErrorAction SilentlyContinue
+          }
+      - name: Upload third-person clean still, real clip and timing trace
+        uses: actions/upload-artifact@v4
+        with:
+          name: session23-third-person-${{ matrix.arch }}
+          path: |
+            dist/Cinematic/Vanir/Recordings/*.avi
+            dist/Cinematic/Vanir/Recordings/*.csv
+            dist/Cinematic/Vanir/Screenshots/*.bmp
+            dist/Cinematic/Vanir/smoke-session23-third-person.txt
+            dist/Cinematic/BUILD-COMMIT.txt
+          if-no-files-found: error
+  playback:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [x64, x86]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: session23-third-person-${{ matrix.arch }}
+          path: capture
+      - name: Install FFmpeg for independent clip decoding
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Decode clip and verify frame timing and motion
+        shell: bash
+        run: |
+          test "$(tr -d '\r\n' < "$(find capture -name BUILD-COMMIT.txt -print -quit)")" = "$GITHUB_SHA"
+          clip="$(find capture -name '*.avi' -print -quit)"
+          timing="$(find capture -name '*.csv' -print -quit)"
+          ffprobe -v error -show_streams -of json "$clip" > playback.json
+          ffmpeg -v error -i "$clip" -f framemd5 frame-digests.txt
+          python - "$timing" <<'PY'
+          import csv, json, sys
+          from pathlib import Path
+          streams = json.loads(Path("playback.json").read_text())["streams"]
+          assert len(streams) == 1
+          v = streams[0]
+          assert (v["codec_type"], v["width"], v["height"], v["r_frame_rate"]) == ("video", 320, 180, "10/1")
+          rows = list(csv.DictReader(open(sys.argv[1], newline="")))
+          frames = [line.split(",")[-1].strip() for line in Path("frame-digests.txt").read_text().splitlines() if not line.startswith("#")]
+          assert len(frames) == len(rows) and len(set(frames)) >= 2
+          for i, row in enumerate(rows):
+              assert int(row["frame"]) == i and int(row["output_ms"]) == i * 100
+              if i:
+                  assert int(row["source_elapsed_ms"]) >= int(rows[i - 1]["source_elapsed_ms"])
+                  if row["repeated"] == "1":
+                      assert frames[i] == frames[i - 1]
+          print(f"Decoded {len(rows)} frames with {len(set(frames))} distinct rendered images")
+          PY
