@@ -16,4 +16,5 @@ public:
     virtual void SetMainRenderTarget() = 0;
     virtual void PresentBackbuffer() = 0;
     virtual void ShowPlayScreenshot() {} // A host may offer capture after the Play target is resolved.
+    virtual void ShowCinematic(bool) {} // Explicitly signal Play end so the recording can close.
 };
