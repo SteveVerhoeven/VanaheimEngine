@@ -2,20 +2,26 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory=$true)][string]$Package,
+    [ValidateSet('x64','x86')][string]$ExpectedArchitecture,
+    [ValidateSet('20','23')][string]$ExpectedSession,
     [switch]$VerifyOnly
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($env:OS -ne 'Windows_NT') { throw 'This Vanir package requires Windows.' }
 $packages = @{
-    '1242D7AD06DA01C3E688F837D2BC1C4B17E7E3679F83BE9CA6D672D3654DD446' = @{ Arch='x64'; Machine=0x8664; Artifact=17543832667; Session=20; Commit='5c443bf8d6e3920f216a089d7cca1e568bf01c85'; Workflow=51051209212 }
-    '30F595B32A031F52BCCB071ABE1AD44A35D3743503B973CA77375E870A859115' = @{ Arch='x86'; Machine=0x014c; Artifact=17544770405; Session=20; Commit='5c443bf8d6e3920f216a089d7cca1e568bf01c85'; Workflow=51051209212 }
+    '8FCABE1533C8E846095E0C5513AB105BAE7641DBC483D3D898D8A0C93FC86BA0' = @{ Arch='x64'; Machine=0x8664; Artifact=17547897970; Session=23; Commit='e6d2d36a38c28ed6dec0c2dad0005323f5dfddea'; Workflow=51061978052; WorkflowCommit='40e377d3a2f38c6d4af38eeb73b9cce372df73ec' }
+    'FE6E907DC9E19D067111D5681BE3E6C8AE9CEDDDCC6FC2CBCEF7CA272822C705' = @{ Arch='x86'; Machine=0x014c; Artifact=17548588319; Session=23; Commit='e6d2d36a38c28ed6dec0c2dad0005323f5dfddea'; Workflow=51061978052; WorkflowCommit='40e377d3a2f38c6d4af38eeb73b9cce372df73ec' }
+    '1242D7AD06DA01C3E688F837D2BC1C4B17E7E3679F83BE9CA6D672D3654DD446' = @{ Arch='x64'; Machine=0x8664; Artifact=17543832667; Session=20; Commit='5c443bf8d6e3920f216a089d7cca1e568bf01c85'; Workflow=51051209212; WorkflowCommit='5c443bf8d6e3920f216a089d7cca1e568bf01c85' }
+    '30F595B32A031F52BCCB071ABE1AD44A35D3743503B973CA77375E870A859115' = @{ Arch='x86'; Machine=0x014c; Artifact=17544770405; Session=20; Commit='5c443bf8d6e3920f216a089d7cca1e568bf01c85'; Workflow=51051209212; WorkflowCommit='5c443bf8d6e3920f216a089d7cca1e568bf01c85' }
 }
 $zip = Get-Item -LiteralPath $Package
 if ($zip.PSIsContainer -or $zip.Extension -ne '.zip') { throw 'Provide the original GitHub Actions artifact ZIP.' }
 $digest = (Get-FileHash -LiteralPath $zip.FullName -Algorithm SHA256).Hash
 if (!$packages.ContainsKey($digest)) { throw "ZIP SHA-256 does not match a pinned candidate package: $digest" }
 $expected = $packages[$digest]
+if ($ExpectedArchitecture -and $ExpectedArchitecture -cne $expected.Arch) { throw "Package architecture mismatch: expected $ExpectedArchitecture, got $($expected.Arch)." }
+if ($ExpectedSession -and [int]$ExpectedSession -ne $expected.Session) { throw "Package session mismatch: expected $ExpectedSession, got $($expected.Session)." }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $archive = [IO.Compression.ZipFile]::OpenRead($zip.FullName)
 
@@ -74,7 +80,7 @@ if ($expected.Session -eq 23) {
 }
 $result = [ordered]@{
   Candidate=$commit; Architecture=$arch; Artifact=$expected.Artifact; ArchiveSha256=$digest
-  Session=$expected.Session; SourceWorkflow=$expected.Workflow; CreatedUtc=[DateTime]::UtcNow.ToString('o')
+  Session=$expected.Session; SourceWorkflow=$expected.Workflow; WorkflowCommit=$expected.WorkflowCommit; CreatedUtc=[DateTime]::UtcNow.ToString('o')
   Launch='not started'; Checks=$checks; Operator=''; SignedOff=$false
 }
 function Save-Report { $result | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath $report -Encoding UTF8 }
@@ -88,7 +94,7 @@ foreach ($key in $checks.Keys) { Write-Host ('  ' + $checks[$key].Detail) }
 $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $editor 'Vanir.exe'))
 $start.WorkingDirectory = $editor
 $start.UseShellExecute = $false
-foreach ($key in @('VANAHEIM_SMOKE','VANAHEIM_SMOKE_PLAY')) { $start.EnvironmentVariables.Remove($key) }
+foreach ($key in @('VANAHEIM_SMOKE','VANAHEIM_SMOKE_PLAY','VANAHEIM_CINEMATIC_PROBE','VANAHEIM_SESSION23_THIRD_PERSON')) { $start.EnvironmentVariables.Remove($key) }
 try {
     $process = [Diagnostics.Process]::Start($start)
     $result.Launch = 'started'
