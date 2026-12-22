@@ -15,4 +15,5 @@ public:
     virtual bool ResolveCamera(const LightingSettings&) = 0;
     virtual void SetMainRenderTarget() = 0;
     virtual void PresentBackbuffer() = 0;
+    virtual void ShowPlayScreenshot() {} // A host may offer capture after the Play target is resolved.
 };
