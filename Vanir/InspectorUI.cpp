@@ -199,6 +199,42 @@ void InspectorUI::DrawMeshRendering()
     }
 }
 
+namespace {
+struct OfflineComponentGuide { const char* overview; const char* example; };
+
+OfflineComponentGuide ComponentGuide(std::string_view key)
+{
+    if(key=="spin")return {"Spin advances only during Play; Degrees / second sets its direction and speed.",
+        "Add Spin to an unlocked mesh, set Degrees / second to -90, then press F5."};
+    if(key=="physics")return {"Static bodies stay put. Dynamic bodies fall; triggers overlap without pushing.",
+        "Add Physics body to a scene-root primitive, enable Dynamic and press F5 above a static floor."};
+    if(key=="player")return {"A scene should have one player controller. Its collider supplies movement against solid geometry.",
+        "Open a copy of the Recovery course, press F5 and capture input by hovering the viewport."};
+    if(key=="interaction")return {"Aiming at a solid, reachable collider lets the player interact. Solid walls can block reach.",
+        "Put a Physics body and Interaction on a primitive; enter Play and interact while aiming at it."};
+    if(key=="playerHealth")return {"Health lasts for one Play run; checkpoints store the last grounded player pose.",
+        "Open a copy of the Recovery course to try damage, healing and checkpoints."};
+    if(key=="effectZone")return {"Effect zones apply their configured effect on overlap, not on mesh contact alone.",
+        "Inspect the damage and healing areas in a copy of the Recovery course."};
+    if(key=="custom.character")return {"Character Behaviour moves in its parent-space direction only during Play.",
+        "Add Character Behaviour to an unlocked object and inspect its motion in Play, then Stop."};
+    return {"This component is registered by the project. Its editable fields appear above.",nullptr};
+}
+void DrawOfflineComponentGuide(std::string_view key)
+{
+    const auto guide=ComponentGuide(key);
+    const int frame=ImGui::GetFrameCount();
+    const bool probe=ControlHelp::Smoke() && (frame==22 || frame==23) && key=="custom.character";
+    if(probe)ImGui::SetNextItemOpen(true,ImGuiCond_Always);
+    if(ImGui::TreeNode("Component help (offline)")){
+        ImGui::TextWrapped("%s",guide.overview);
+        if(probe && ImGui::IsItemVisible())
+            std::ofstream("smoke-session17-help.txt",std::ios::app)<<"VE-QOL-31 "<<key<<" offline help visible at frame "<<frame<<std::endl;
+        if(guide.example)ImGui::TextWrapped("Try: %s",guide.example);
+        ImGui::TreePop();
+    }
+}
+}
 void InspectorUI::DrawComponents()
 {
     if(auto* name=m_pGameObject->GetComponent<NameComponent>()){
@@ -452,6 +488,7 @@ void InspectorUI::DrawComponents()
         if(ControlHelp::Smoke() && ImGui::GetFrameCount()>=96 && ImGui::GetFrameCount()<=99 &&
             std::string_view(schema.key)=="spin")ImGui::SetScrollHereY(.25f);
         if(ImGui::CollapsingHeader(schema.name,ImGuiTreeNodeFlags_DefaultOpen)){
+            DrawOfflineComponentGuide(schema.key);
             if(ControlHelp::Smoke() && ImGui::GetFrameCount()==22 && ImGui::IsItemVisible())
                 std::ofstream("smoke-ui04.txt",std::ios::app)<<"Inspector "<<schema.key<<std::endl;
             properties(*part,schema.fields);
