@@ -1,0 +1,45 @@
+name: Onboarding acceptance kit
+on:
+  push:
+    branches: ['coldwatch/onboarding-acceptance-kit']
+    paths:
+      - 'scripts/Test-VanirOnboardingAcceptance.ps1'
+      - '.github/workflows/onboarding-acceptance-kit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            artifact: 17543832667
+          - arch: x86
+            artifact: 17544770405
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the exact source-run package and test verification
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ matrix.artifact }}
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'candidate.zip'
+          curl.exe --fail --silent --show-error --location --output $zip -H "Authorization: Bearer $env:GH_TOKEN" -H "Accept: application/vnd.github+json" "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:ARTIFACT_ID/zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Candidate artifact download failed' }
+          $tool = './scripts/Test-VanirOnboardingAcceptance.ps1'
+          & $tool -Package $zip -VerifyOnly
+          $changed = Join-Path $env:RUNNER_TEMP 'changed.zip'
+          Copy-Item -LiteralPath $zip -Destination $changed
+          $handle = [IO.File]::Open($changed, [IO.FileMode]::Append)
+          try { $handle.WriteByte(0) } finally { $handle.Dispose() }
+          $rejected = $false
+          try { & $tool -Package $changed -VerifyOnly }
+          catch { if ($_.Exception.Message -like 'ZIP SHA-256 does not match*') { $rejected = $true } else { throw } }
+          if (!$rejected) { throw 'Modified ZIP was not rejected by the pinned package check.' }
+          Write-Host 'Authentic candidate verified; modified archive refused. Interactive checks not run.'
