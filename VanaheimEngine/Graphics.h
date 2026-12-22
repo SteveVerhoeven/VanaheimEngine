@@ -157,6 +157,7 @@ class Graphics final : public FrameBackend
         }
         HRESULT CaptureWire() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-wire.bmp"); }
         HRESULT CaptureNormals() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-normals.bmp"); }
+        void ShowPlayScreenshot() override;
         HRESULT CapturePlay() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-play.bmp"); }
         HRESULT CaptureSelection() const { return CaptureTarget(m_pRenderTargetBuffer_Game,"smoke-selection.bmp"); }
 		void SetCameraRenderTarget() override;
@@ -202,6 +203,8 @@ class Graphics final : public FrameBackend
 		ID3D11Texture2D* m_pRenderTargetBuffer_Main;
         HRESULT CaptureTarget(ID3D11Texture2D* target, const char* path) const;
         bool m_smokeCapture = false;
+        bool m_checkedPlayScreenshot = false;
+        HRESULT WritePlayScreenshot(unsigned width, unsigned height) const;
         unsigned int m_smokeFrame = 0;
 		ID3D11RenderTargetView* m_pRenderTargetView_Main;
 		
