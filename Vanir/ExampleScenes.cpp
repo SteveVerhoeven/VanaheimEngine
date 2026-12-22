@@ -50,11 +50,19 @@ const char* StatusLabel(ReleaseStatus value)
     return "Unknown";
 }
 
+bool changelogOpen=false;
+
 void DrawDevelopmentChangelog(bool capture)
 {
     bool shown[3]={};
-    ImGui::SetNextWindowSize({540,335},capture?ImGuiCond_Always:ImGuiCond_Appearing);
-    if(ImGui::BeginPopupModal("Development changelog",nullptr,ImGuiWindowFlags_NoSavedSettings)){
+    if(!changelogOpen && !capture)return;
+    const auto* viewport=ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos({viewport->Pos.x+viewport->Size.x*.5f,viewport->Pos.y+70.f},
+        capture?ImGuiCond_Always:ImGuiCond_Appearing,{.5f,0.f});
+    ImGui::SetNextWindowSize({570,365},capture?ImGuiCond_Always:ImGuiCond_Appearing);
+    const auto flags=ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoDocking|
+        (capture?ImGuiWindowFlags_NoInputs|ImGuiWindowFlags_NoFocusOnAppearing:0);
+    if(ImGui::Begin("Development changelog",capture?nullptr:&changelogOpen,flags)){
         ImGui::TextWrapped("Offline notes pinned to the tested build snapshot. This is not a live GitHub status.");
         for(unsigned i=0;i<sizeof(changes)/sizeof(changes[0]);++i){
             const auto& note=changes[i];
@@ -65,11 +73,13 @@ void DrawDevelopmentChangelog(bool capture)
             ImGui::TextWrapped("%s",note.detail);
             ImGui::TextWrapped("Evidence: %s",note.evidence);
         }
-        if(capture && shown[0] && shown[1] && shown[2])
-            std::ofstream("smoke-session18-changelog.txt")<<"VE-QOL-33 test=1 review=1 planned=1"<<std::endl;
-        if(ImGui::Button("Close") || (ControlHelp::Smoke()&&!capture))ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
+        const int frame=ImGui::GetFrameCount();
+        if(capture && (frame==39 || frame==40) && shown[0] && shown[1] && shown[2])
+            std::ofstream("smoke-session18-changelog.txt",std::ios::app)
+                <<"VE-QOL-33 frame="<<frame<<" test=1 review=1 planned=1"<<std::endl;
+        if(!capture && ImGui::Button("Close"))changelogOpen=false;
     }
+    ImGui::End();
 }
 
 // Build a complete scene in a private resource manager. The current document
@@ -162,8 +172,9 @@ bool Open(int index,bool prompt){
 }
 
 void Draw(){
-    if(!open)return;
-    const bool captureChangelog=ControlHelp::Smoke() && ImGui::GetFrameCount()==37;
+    const int frame=ImGui::GetFrameCount();
+    const bool captureChangelog=ControlHelp::Smoke() && frame>=38 && frame<=41;
+    if(!open){DrawDevelopmentChangelog(captureChangelog);return;}
     ImGui::SetNextWindowSize({320,320},ImGuiCond_FirstUseEver);
     if(ControlHelp::Smoke()){
         const auto pos=ImGui::GetMainViewport()->Pos;
@@ -181,11 +192,10 @@ void Draw(){
         if(ImGui::Button("Save current scene as...",{-1,0}) && EditorSession::Get().Save(true))
             status=EditorSession::Get().notice;
         ImGui::TextWrapped("%s",status.empty()?"Copies start untitled. Reopen a template to reset it.":status.c_str());
-        if(ImGui::Button("Development changelog",{-1,0}) || captureChangelog)
-            ImGui::OpenPopup("Development changelog");
-        DrawDevelopmentChangelog(captureChangelog);
+        if(ImGui::Button("Development changelog",{-1,0}))changelogOpen=true;
     }
     ImGui::End();
+    DrawDevelopmentChangelog(captureChangelog);
 }
 
 void Smoke(int frame) try {
