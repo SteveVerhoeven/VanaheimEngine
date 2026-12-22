@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 
 // Document state is scoped to the current editor process. The portable build
 // keeps its recovery ring alongside Vanir.exe and never writes autosaves over a scene.
@@ -329,6 +330,28 @@ public:
             check(OpenTab(example) && Active()->GetObjectByName("Tab B") &&
                   !Active()->GetObjectByName("Discard this") && !h.Dirty(),"saved scene reload");
             if(tabs.size()==2)CloseTab(current);
+            const auto prior=current, count=tabs.size();
+            const auto fixture=dir+"/session17-lighting-fixture.Vanaheim";
+            bool empty=OpenStarter(Starter::Empty) && tabs.size()==count+1 &&
+                !Active()->GetObjectByName("Showcase anchor");
+            if(tabs.size()>count)CloseTab(current);
+            bool lighting=OpenStarter(Starter::Lighting) && tabs.size()==count+1 &&
+                Active()->GetObjectByName("Template camera") &&
+                Active()->GetObjectByName("Showcase anchor") && h.Dirty();
+            bool reopened=false;
+            if(lighting && !std::filesystem::exists(fixture)){
+                file=fixture;
+                if(Save() && CloseTab(current) && OpenTab(fixture)){
+                    reopened=Active()->GetObjectByName("Template camera") &&
+                        Active()->GetObjectByName("Showcase anchor") && !h.Dirty();
+                }
+                if(tabs.size()>count){smokeAnswer=IDNO;CloseTab(current);smokeAnswer=IDCANCEL;}
+                DeleteFileA(fixture.c_str());
+            }
+            const bool valid=empty && lighting && reopened && current==prior && tabs.size()==count;
+            std::ofstream(valid?"smoke-session17-template.txt":"smoke-errors.txt",std::ios::app)
+                <<"VE-QOL-32 empty="<<empty<<" lighting="<<lighting<<" reopen="<<reopened
+                <<" independent="<<(current==prior && tabs.size()==count)<<std::endl;
         }
     }
     template<class Visit> void VisitInactive(Visit visit){
@@ -352,8 +375,36 @@ public:
         if(path.empty())NewDocument();
         return true;
     }
+    enum class Starter { Empty, Lighting };
+    bool OpenStarter(Starter starter){
+        const auto original=current;
+        if(!OpenTab())return false;
+        auto& scene=*Active();
+        try{
+            if(starter==Starter::Lighting){
+                scene.CreateCamera("Template camera",{0.f,3.f,-8.f},true);
+                if(!scene.AddLight(Components::Kind::Point,{0.f,4.f,0.f}))
+                    throw std::runtime_error("Could not create the starter light.");
+                scene.AddGameObject(new GameObject("Showcase anchor"));
+                History().Commit();
+            }
+            notice=starter==Starter::Lighting?"Lighting showcase created in a new tab. Use Save As to keep it.":"Empty starter opened in a new tab.";
+            return true;
+        }catch(const std::exception& e){
+            RemoveTab(current);
+            if(current!=original)SwitchTab(original);
+            notice=e.what();
+            return false;
+        }
+    }
     void CloseCurrentTab(){CloseTab(current);}
     void DrawTabs(){
+        if(ImGui::SmallButton("New from template"))ImGui::OpenPopup("Vanir starter templates");
+        if(ImGui::BeginPopup("Vanir starter templates")){
+            if(ImGui::MenuItem("Empty scene"))OpenStarter(Starter::Empty);
+            if(ImGui::MenuItem("Lighting showcase"))OpenStarter(Starter::Lighting);
+            ImGui::EndPopup();
+        }
         std::vector<SceneTabs::Label> labels;
         for(size_t i=0;i<tabs.size();++i)
             labels.push_back({tabs[i]->id,Title(i),PathAt(i),i==current?History().Dirty():tabs[i]->edits.Dirty()});
