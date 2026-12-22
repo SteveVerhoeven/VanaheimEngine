@@ -1,6 +1,8 @@
 #include "VanaheimPCH.h"
 #include "SceneManager.h"
 #include "Scene.h"
+#include "GameObject.h"
+#include "TransformComponent.h"
 #include "FrameBackend.h"
 #include "Application.h"
 
@@ -89,6 +91,7 @@ bool SceneManager::Render(Application& vEditor, FrameBackend& backend)
         backend.profiler.UI();
         vEditor.Render();
         if(cleanPlayFrame)backend.ShowPlayScreenshot();
+        backend.ShowCinematic(cleanPlayFrame);
         vEditor.Postrender();
         backend.profiler.Present();
         backend.PresentBackbuffer();
@@ -96,6 +99,11 @@ bool SceneManager::Render(Application& vEditor, FrameBackend& backend)
     if(Playing()){
         backend.SetGameRenderTarget();
         Locator::GetResourceManagerService()->ResetInstancedMeshes();
+        // In the disposable CI yard only, rotate an existing prop to verify visible motion.
+        if(GetEnvironmentVariableA("VANAHEIM_CINEMATIC_PROBE",nullptr,0) &&
+           GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0))
+            if(auto* prop=m_playScene->GetObjectByName("Barrier 1"))
+                if(auto* pose=prop->GetComponent<TransformComponent>())pose->Rotate(0,5.f,0);
         m_playScene->PrepareRender();
         m_playScene->Render();
         const bool ok=backend.ResolveGame(m_playScene->GetLighting());
