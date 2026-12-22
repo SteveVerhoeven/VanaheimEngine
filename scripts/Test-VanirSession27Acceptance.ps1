@@ -37,7 +37,10 @@ function Assert-PackageText($Zip, [string]$Entry, [string]$Value) {
 # Hash, inspect, and extract the same open stream, not a path reopened after verification.
 $file = [IO.File]::Open((Get-Item -LiteralPath $Package).FullName, 'Open', 'Read', 'Read')
 try {
-    if ((Get-FileHash -InputStream $file -Algorithm SHA256).Hash.ToLowerInvariant() -cne $digest) {
+    $sha256 = [Security.Cryptography.SHA256]::Create()
+    try { $actualDigest = [BitConverter]::ToString($sha256.ComputeHash($file)).Replace('-', '').ToLowerInvariant() }
+    finally { $sha256.Dispose() }
+    if ($actualDigest -cne $digest) {
         throw 'Not the original Session 27 x64 inner ZIP. Unwrap the GitHub download once and select the untouched inner ZIP.'
     }
     $file.Position = 0
