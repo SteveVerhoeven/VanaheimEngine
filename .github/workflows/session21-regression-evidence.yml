@@ -1,0 +1,26 @@
+name: Session 21 regression evidence utility
+on:
+  push:
+    branches: ['coldwatch/session-21-regression-evidence']
+permissions:
+  contents: read
+jobs:
+  fixture:
+    strategy:
+      matrix:
+        os: [windows-2022, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python tests/test_regression_baseline_report.py
+      - name: Produce labeled fixture evidence
+        shell: bash
+        run: |
+          python scripts/report_regression_baseline.py tests/fixtures/regression_baseline_profiler.csv --commit "${{ github.sha }}" --arch x64 --scene "Industrial lighting benchmark fixture" --viewport 1920x1080 --provenance fixture > regression-evidence.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: regression-evidence-fixture-${{ matrix.os }}
+          path: regression-evidence.json
