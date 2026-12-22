@@ -418,6 +418,7 @@ public:
             if(ImGui::MenuItem("Empty scene"))OpenStarter(Starter::Empty);
             if(ImGui::MenuItem("First-person course"))OpenStarter(Starter::FirstPerson);
             if(ImGui::MenuItem("Lighting showcase"))OpenStarter(Starter::Lighting);
+            if(ControlHelp::Smoke() && ImGui::GetFrameCount()==122)ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }
         std::vector<SceneTabs::Label> labels;
