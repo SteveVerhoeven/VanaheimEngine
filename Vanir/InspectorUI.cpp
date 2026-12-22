@@ -223,8 +223,13 @@ OfflineComponentGuide ComponentGuide(std::string_view key)
 void DrawOfflineComponentGuide(std::string_view key)
 {
     const auto guide=ComponentGuide(key);
+    const int frame=ImGui::GetFrameCount();
+    const bool probe=ControlHelp::Smoke() && (frame==22 || frame==23) && key=="custom.character";
+    if(probe)ImGui::SetNextItemOpen(true,ImGuiCond_Always);
     if(ImGui::TreeNode("Component help (offline)")){
         ImGui::TextWrapped("%s",guide.overview);
+        if(probe && ImGui::IsItemVisible())
+            std::ofstream("smoke-session17-help.txt",std::ios::app)<<"VE-QOL-31 "<<key<<" offline help visible at frame "<<frame<<std::endl;
         if(guide.example)ImGui::TextWrapped("Try: %s",guide.example);
         ImGui::TreePop();
     }
