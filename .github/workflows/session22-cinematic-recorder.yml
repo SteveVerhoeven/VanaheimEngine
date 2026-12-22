@@ -2,6 +2,7 @@ name: Vanir cinematic capture verification
 on:
   push:
     branches: ['coldwatch/session-22-cinematic-recorder']
+    paths: ['VanaheimEngine/**', 'Vanir/**', 'tests/**', 'scripts/**']
   workflow_dispatch:
 permissions:
   contents: read
@@ -236,6 +237,8 @@ jobs:
         with:
           name: cinematic-play-${{ matrix.arch }}
           path: capture
+      - name: Install FFmpeg for independent clip decoding
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends ffmpeg
       - name: Decode clip and verify frame timing and motion
         shell: bash
         run: |
