@@ -1,6 +1,10 @@
 #include "VanaheimPCH.h"
 #include "SceneManager.h"
 #include "Scene.h"
+#include "GameObject.h"
+#include "TransformComponent.h"
+#include "CameraComponent.h"
+#include <cmath>
 #include "FrameBackend.h"
 #include "Application.h"
 
@@ -77,7 +81,7 @@ bool SceneManager::Render(Application& vEditor, FrameBackend& backend)
 	backend.ClearBackbuffer();
 	vEditor.Prerender();
 	
-    auto finishFrame=[&](const Scene* scene){
+    auto finishFrame=[&](const Scene* scene,bool cleanPlayFrame=false){
         auto& sample=backend.profiler.current;
         sample.playing=Playing();
         if(scene){
@@ -88,6 +92,8 @@ bool SceneManager::Render(Application& vEditor, FrameBackend& backend)
         backend.SetMainRenderTarget();
         backend.profiler.UI();
         vEditor.Render();
+        if(cleanPlayFrame)backend.ShowPlayScreenshot();
+        backend.ShowCinematic(cleanPlayFrame);
         vEditor.Postrender();
         backend.profiler.Present();
         backend.PresentBackbuffer();
@@ -95,10 +101,34 @@ bool SceneManager::Render(Application& vEditor, FrameBackend& backend)
     if(Playing()){
         backend.SetGameRenderTarget();
         Locator::GetResourceManagerService()->ResetInstancedMeshes();
+        // Pan the actual render camera in the disposable CI yard only.
+        // Refresh its vectors before drawing and restore the Play pose after resolving.
+        GameObject* probeCamera=nullptr;
+        TransformComponent* probeEye=nullptr;
+        DirectX::XMFLOAT4 probePose{};
+        if(GetEnvironmentVariableA("VANAHEIM_CINEMATIC_PROBE",nullptr,0) &&
+           GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0)){
+            if(auto* lens=Locator::GetSceneCameraService())
+                if((probeCamera=lens->GetParentObject()))
+                    probeEye=probeCamera->GetComponent<TransformComponent>();
+            if(probeEye){
+                static const auto start=GetTickCount64();
+                const auto seconds=static_cast<float>(GetTickCount64()-start)*.001f;
+                probePose=probeEye->GetLocalRotationRadians();
+                auto pan=probePose;
+                pan.y+=.23f*std::sin(seconds*2.f);
+                probeEye->SetLocalRotation(pan);
+                probeCamera->FixedUpdate(0.f);
+            }
+        }
         m_playScene->PrepareRender();
         m_playScene->Render();
         const bool ok=backend.ResolveGame(m_playScene->GetLighting());
-        finishFrame(m_playScene);
+        if(probeEye){
+            probeEye->SetLocalRotation(probePose);
+            probeCamera->FixedUpdate(0.f);
+        }
+        finishFrame(m_playScene,ok);
         return ok;
     }
 	SetSceneCameraAsMain();
