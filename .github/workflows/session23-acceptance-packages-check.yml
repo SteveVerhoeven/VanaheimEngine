@@ -1,0 +1,65 @@
+name: Windows acceptance package provenance
+on:
+  push:
+    branches: ['coldwatch/session23-acceptance-kit']
+    paths:
+      - 'scripts/Test-VanirOnboardingAcceptance.ps1'
+      - '.github/workflows/session23-acceptance-packages-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { session: '20', arch: x64, artifact: 17543832667 }
+          - { session: '20', arch: x86, artifact: 17544770405 }
+          - { session: '23', arch: x64, artifact: 17547897970, outer: 8c538560e63bac5ad305c81b9227ec4f760dbc7562ba64b0ac6f5b2dd76f8371 }
+          - { session: '23', arch: x86, artifact: 17548588319, outer: f1336bd72ded0b7806d9d95a147d9d866d9a101ecaa9a57e88e35179334531f5 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch and verify official package, reject wrong or changed inputs
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ matrix.artifact }}
+          SESSION: ${{ matrix.session }}
+          ARCH: ${{ matrix.arch }}
+          OUTER_DIGEST: ${{ matrix.outer }}
+        run: |
+          $outer = Join-Path $env:RUNNER_TEMP 'candidate.zip'
+          curl.exe --fail --silent --show-error --location --output $outer -H "Authorization: Bearer $env:GH_TOKEN" -H "Accept: application/vnd.github+json" "$env:GITHUB_API_URL/repos/$env:GITHUB_REPOSITORY/actions/artifacts/$env:ARTIFACT_ID/zip"
+          if ($LASTEXITCODE -ne 0) { throw 'Official package download failed' }
+          $zip = $outer
+          if ($env:SESSION -eq '23') {
+            if ((Get-FileHash -LiteralPath $outer).Hash -ne $env:OUTER_DIGEST) { throw 'GitHub artifact wrapper hash mismatch' }
+            $folder = Join-Path $env:RUNNER_TEMP 'package-wrapper'
+            Expand-Archive -LiteralPath $outer -DestinationPath $folder
+            $zip = Join-Path $folder "vanir-session23-$env:ARCH.zip"
+            $sealed = ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -split '\s+')[0]
+            $actual = (Get-FileHash -LiteralPath $zip).Hash
+            if ($actual -ne $sealed) { throw 'Recomputed inner ZIP digest disagrees with packaging sidecar' }
+            Write-Host "Recomputed inner package SHA-256: $actual"
+          }
+          $helper = './scripts/Test-VanirOnboardingAcceptance.ps1'
+          & $helper -Package $zip -ExpectedArchitecture $env:ARCH -ExpectedSession $env:SESSION -VerifyOnly
+          $otherArch = if ($env:ARCH -eq 'x64') { 'x86' } else { 'x64' }
+          $otherSession = if ($env:SESSION -eq '23') { '20' } else { '23' }
+          function Expect-Refusal([string]$file,[string]$arch,[string]$session,[string]$pattern) {
+            $refused = $false
+            try { & $helper -Package $file -ExpectedArchitecture $arch -ExpectedSession $session -VerifyOnly }
+            catch { if ($_.Exception.Message -like $pattern) { $refused = $true } else { throw } }
+            if (!$refused) { throw "Expected refusal: $pattern" }
+          }
+          Expect-Refusal $zip $otherArch $env:SESSION 'Package architecture mismatch*'
+          Expect-Refusal $zip $env:ARCH $otherSession 'Package session mismatch*'
+          $changed = Join-Path $env:RUNNER_TEMP 'changed.zip'
+          Copy-Item -LiteralPath $zip -Destination $changed
+          $handle = [IO.File]::Open($changed, [IO.FileMode]::Append)
+          try { $handle.WriteByte(0) } finally { $handle.Dispose() }
+          Expect-Refusal $changed $env:ARCH $env:SESSION 'ZIP SHA-256 does not match*'
+          Write-Host 'Official original accepted; wrong session, arch and altered ZIP refused. No interactive sign-off.'
