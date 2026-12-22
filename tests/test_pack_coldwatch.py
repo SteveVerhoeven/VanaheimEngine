@@ -44,12 +44,14 @@ class PackPreflightTests(unittest.TestCase):
         self.assertNotIn(str(self.root.parent), result.stderr)
         for message in expected:
             self.assertIn(message, result.stderr)
+        return result
 
     def test_valid_inputs_keep_the_same_format_and_are_deterministic(self):
         run = self.cli()
         self.assertEqual(run.returncode, 0, run.stderr)
         package = self.pack.read_bytes()
         manifest = self.manifest.read_bytes()
+        self.assertEqual(json.loads(run.stdout), json.loads(manifest))
         self.assertEqual(package[:8], b"VANPAK01")
         self.assertEqual(
             [entry["path"] for entry in json.loads(manifest)["assets"]],
@@ -87,9 +89,9 @@ class PackPreflightTests(unittest.TestCase):
         for payload in (b'{invalid-local-model-content', b"\xff"):
             with self.subTest(payload=payload):
                 self.write(MODEL, payload)
-                self.assert_rejection(MODEL + ": glTF could not be read as JSON",
-                                      "Next: re-export the model as a valid glTF JSON file")
-                self.assertNotIn("invalid-local-model-content", self.cli().stderr)
+                result = self.assert_rejection(MODEL + ": glTF could not be read as JSON",
+                                               "Next: re-export the model as a valid glTF JSON file")
+                self.assertNotIn("invalid-local-model-content", result.stderr)
                 self.assertFalse(self.pack.exists())
                 self.assertFalse(self.manifest.exists())
 
