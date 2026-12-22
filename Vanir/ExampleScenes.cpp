@@ -30,6 +30,48 @@ constexpr int count=int(sizeof(library)/sizeof(library[0]));
 int selected=0;
 std::string status;
 
+enum class ReleaseStatus { VerifiedTest, IsolatedReview, Planned };
+struct ChangeNote { ReleaseStatus status; const char* title; const char* detail; const char* evidence; };
+constexpr ChangeNote changes[]={
+    {ReleaseStatus::VerifiedTest,"v0.9.9.7 Add Object follow-up","All creation menus expose Primitives and the three light types. Packaged Windows x64/x86 passed DX11 software-rendered smoke; this is not an engine main release.",
+     "Engine test commit 36109d7 / GitHub Actions run 50777161779"},
+    {ReleaseStatus::IsolatedReview,"Editor workflow and diagnostics","The asset workflow and scene diagnostics batches are under isolated review, not part of this shared test build.",
+     "Engine draft pull requests #14 and #16"},
+    {ReleaseStatus::Planned,"Production regression baseline","A repeatable hardware baseline and manual acceptance remain future verification, not a released capability.",
+     "Physical GPU measurements and manual acceptance: not verified"}
+};
+const char* StatusLabel(ReleaseStatus value)
+{
+    switch(value){
+    case ReleaseStatus::VerifiedTest: return "Released to test / verified";
+    case ReleaseStatus::IsolatedReview: return "Isolated review / not released";
+    case ReleaseStatus::Planned: return "Planned or pending verification";
+    }
+    return "Unknown";
+}
+
+void DrawDevelopmentChangelog(bool capture)
+{
+    bool shown[3]={};
+    ImGui::SetNextWindowSize({540,335},capture?ImGuiCond_Always:ImGuiCond_Appearing);
+    if(ImGui::BeginPopupModal("Development changelog",nullptr,ImGuiWindowFlags_NoSavedSettings)){
+        ImGui::TextWrapped("Offline notes pinned to the tested build snapshot. This is not a live GitHub status.");
+        for(unsigned i=0;i<sizeof(changes)/sizeof(changes[0]);++i){
+            const auto& note=changes[i];
+            ImGui::Separator();
+            ImGui::TextUnformatted(StatusLabel(note.status));
+            shown[i]=ImGui::IsItemVisible();
+            ImGui::TextUnformatted(note.title);
+            ImGui::TextWrapped("%s",note.detail);
+            ImGui::TextWrapped("Evidence: %s",note.evidence);
+        }
+        if(capture && shown[0] && shown[1] && shown[2])
+            std::ofstream("smoke-session18-changelog.txt")<<"VE-QOL-33 test=1 review=1 planned=1"<<std::endl;
+        if(ImGui::Button("Close") || (ControlHelp::Smoke()&&!capture))ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+}
+
 // Build a complete scene in a private resource manager. The current document
 // and its mesh handles stay valid if generation or serialization fails.
 struct Staging {
@@ -121,6 +163,7 @@ bool Open(int index,bool prompt){
 
 void Draw(){
     if(!open)return;
+    const bool captureChangelog=ControlHelp::Smoke() && ImGui::GetFrameCount()==37;
     ImGui::SetNextWindowSize({320,320},ImGuiCond_FirstUseEver);
     if(ControlHelp::Smoke()){
         const auto pos=ImGui::GetMainViewport()->Pos;
@@ -138,6 +181,9 @@ void Draw(){
         if(ImGui::Button("Save current scene as...",{-1,0}) && EditorSession::Get().Save(true))
             status=EditorSession::Get().notice;
         ImGui::TextWrapped("%s",status.empty()?"Copies start untitled. Reopen a template to reset it.":status.c_str());
+        if(ImGui::Button("Development changelog",{-1,0}) || captureChangelog)
+            ImGui::OpenPopup("Development changelog");
+        DrawDevelopmentChangelog(captureChangelog);
     }
     ImGui::End();
 }
