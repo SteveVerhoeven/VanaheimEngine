@@ -165,6 +165,26 @@ jobs:
             if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
             Remove-Item Env:VANAHEIM_SMOKE -ErrorAction SilentlyContinue
           }
+      - name: Validate Session 17 onboarding evidence
+        shell: pwsh
+        run: |
+          $dir = 'dist/Smoke/Vanir'
+          if (!(Select-String -Quiet -SimpleMatch 'custom.character offline help visible' "$dir/smoke-session17-help.txt")) {
+            throw 'The character component help was not visible in Vanir'
+          }
+          if (!(Select-String -Quiet -SimpleMatch 'empty=1 lighting=1 reopen=1 independent=1' "$dir/smoke-session17-template.txt")) {
+            throw 'The starter creation or independence check failed'
+          }
+      - name: Upload Session 17 evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: session17-onboarding-${{ matrix.arch }}-${{ github.sha }}
+          path: |
+            dist/Smoke/Vanir/smoke-session17-help.txt
+            dist/Smoke/Vanir/smoke-session17-template.txt
+            dist/Smoke/Vanir/smoke-ui04-22.bmp
+            dist/Smoke/Vanir/smoke-ui04-23.bmp
+          if-no-files-found: error
       - name: Start Coldwatch from the Windows package
         shell: pwsh
         run: |
