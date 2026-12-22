@@ -1,0 +1,28 @@
+name: Coldwatch asset pack preflight
+on:
+  push:
+    branches: ['coldwatch/ve-qol-30-build-validation']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        architecture: [x64, x86]
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: ${{ matrix.architecture }}
+      - name: Run packer CLI regression tests
+        run: python tests/test_pack_coldwatch.py -v
+      - name: Build asset pack from repository assets
+        shell: pwsh
+        run: |
+          python scripts/pack_coldwatch.py "$env:RUNNER_TEMP/Coldwatch.pak" --manifest "$env:RUNNER_TEMP/assets.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
