@@ -9,6 +9,7 @@
 #include "Graphics.h"
 #include "Mesh.h"
 #include "NameComponent.h"
+#include "ComponentRegistry.h"
 #include <algorithm>
 #include <cmath>
 #include <deque>
@@ -27,7 +28,7 @@ class PlaySession final {
     Graphics* graphics=Locator::GetGraphicsService();
     bool originalGameView=graphics->gameView;
     int originalView=graphics->editorView;
-    bool bound=false,paused=false;
+    bool bound=false,paused=false,thirdPerson=false;
     double remainder=0;
     unsigned long long ticks=0;
     static constexpr double interval=Physics::World::Interval;
@@ -201,7 +202,11 @@ class PlaySession final {
         for(auto* obj:world.GetObjects())obj->hidden=false;
         world.ActivateScene();
         physics=std::make_unique<ScenePhysics>(world);
-        if(physics->Player()){
+        if(const auto* player=physics->Player()){
+            for(auto* obj:world.GetObjects())if(obj->ObjectId()==player->Body()){
+                if(const auto* controller=Components::controller.Find(*obj))thirdPerson=controller->thirdPerson;
+                break;
+            }
             FollowPlayer();
             camera.FixedUpdate(0.f);
         }
@@ -227,8 +232,18 @@ public:
         if(const auto* player=physics->Player()){
             const auto pos=physics->Simulation().GetPose(player->Body()).position;
             auto* eye=camera.GetComponent<TransformComponent>();
-            eye->SetLocalPosition({pos.x,pos.y+.72f,pos.z});
-            eye->SetLocalRotation({player->Pitch(),player->Yaw(),0,1});
+            if(thirdPerson){
+                const float yaw=player->Yaw();
+                const float pitch=std::clamp(player->Pitch()+.23f,-.35f,.85f);
+                constexpr float distance=4.f;
+                const float horizontal=distance*std::cos(pitch);
+                eye->SetLocalPosition({pos.x-horizontal*std::sin(yaw),
+                    pos.y+.65f+distance*std::sin(pitch),pos.z-horizontal*std::cos(yaw)});
+                eye->SetLocalRotation({pitch,yaw,0,1});
+            }else{
+                eye->SetLocalPosition({pos.x,pos.y+.72f,pos.z});
+                eye->SetLocalRotation({player->Pitch(),player->Yaw(),0,1});
+            }
         }
     }
     std::deque<std::string> events;
