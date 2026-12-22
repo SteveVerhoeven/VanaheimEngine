@@ -1,0 +1,37 @@
+name: Session 23 acceptance evidence
+on:
+  push:
+    branches: ['coldwatch/session23-acceptance-kit']
+    paths:
+      - 'scripts/check_vanir_capture_acceptance.py'
+      - 'tests/test_vanir_capture_acceptance.py'
+      - '.github/workflows/session23-acceptance-evidence.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [x64, x86]
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/test_vanir_capture_acceptance.py -v
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51059562310
+          name: session23-third-person-${{ matrix.arch }}
+          path: capture
+      - name: Validate exact-candidate captures with the helper
+        shell: bash
+        run: |
+          command -v ffprobe >/dev/null || (sudo apt-get update -qq && sudo apt-get -y install ffmpeg)
+          commit="$(find capture -name BUILD-COMMIT.txt -print -quit)"
+          test "$(tr -d '\r\n' < "$commit")" = e6d2d36a38c28ed6dec0c2dad0005323f5dfddea
+          still="$(find capture -name '*.bmp' -print -quit)"
+          clip="$(find capture -name '*.avi' -print -quit)"
+          trace="$(find capture -name '*.csv' -print -quit)"
+          python3 scripts/check_vanir_capture_acceptance.py --still "$still" --clip "$clip" --trace "$trace"
