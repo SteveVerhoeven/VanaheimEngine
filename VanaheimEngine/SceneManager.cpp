@@ -103,13 +103,14 @@ bool SceneManager::Render(Application& vEditor, FrameBackend& backend)
         Locator::GetResourceManagerService()->ResetInstancedMeshes();
         // Pan the actual render camera in the disposable CI yard only.
         // Refresh its vectors before drawing and restore the Play pose after resolving.
+        GameObject* probeCamera=nullptr;
         TransformComponent* probeEye=nullptr;
         DirectX::XMFLOAT4 probePose{};
         if(GetEnvironmentVariableA("VANAHEIM_CINEMATIC_PROBE",nullptr,0) &&
            GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0)){
             if(auto* lens=Locator::GetSceneCameraService())
-                if(auto* camera=lens->GetParentObject())
-                    probeEye=camera->GetComponent<TransformComponent>();
+                if((probeCamera=lens->GetParentObject()))
+                    probeEye=probeCamera->GetComponent<TransformComponent>();
             if(probeEye){
                 static const auto start=GetTickCount64();
                 const auto seconds=static_cast<float>(GetTickCount64()-start)*.001f;
@@ -117,7 +118,7 @@ bool SceneManager::Render(Application& vEditor, FrameBackend& backend)
                 auto pan=probePose;
                 pan.y+=.23f*std::sin(seconds*2.f);
                 probeEye->SetLocalRotation(pan);
-                probeEye->FixedUpdate(0.f);
+                probeCamera->FixedUpdate(0.f);
             }
         }
         m_playScene->PrepareRender();
@@ -125,7 +126,7 @@ bool SceneManager::Render(Application& vEditor, FrameBackend& backend)
         const bool ok=backend.ResolveGame(m_playScene->GetLighting());
         if(probeEye){
             probeEye->SetLocalRotation(probePose);
-            probeEye->FixedUpdate(0.f);
+            probeCamera->FixedUpdate(0.f);
         }
         finishFrame(m_playScene,ok);
         return ok;
