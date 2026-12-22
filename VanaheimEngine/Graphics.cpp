@@ -223,8 +223,12 @@ HRESULT Graphics::CreateDevice_Context()
 	// Explanation for all parameters in link below
 	// Reference: https://docs.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-d3d11createdevice
 	HRESULT hr = D3D11CreateDevice(pAdapter, driverType, software, flags, pFeatureLevels, featureLevels, sdkVersion, ppDevice, pFeatureLevel, ppImmediateContext);
-	if (FAILED(hr) && driverType == D3D_DRIVER_TYPE_HARDWARE)
+	m_initialDx11Request = driverType == D3D_DRIVER_TYPE_WARP ?
+		Dx11Provenance::Request::Warp : Dx11Provenance::Request::Hardware;
+	m_dx11Fallback = FAILED(hr) && driverType == D3D_DRIVER_TYPE_HARDWARE;
+	if (m_dx11Fallback)
 		hr = D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, nullptr, 0, sdkVersion, ppDevice, pFeatureLevel, ppImmediateContext);
+	m_dx11Created = SUCCEEDED(hr);
 	return hr;
 }
 HRESULT Graphics::CreateFactory()
