@@ -848,6 +848,11 @@ void Graphics::ShowCinematic(bool play)
 void Graphics::ShowPlayScreenshot()
 {
     if(!m_pRenderTargetBuffer_Game)return;
+    if(!m_checkedPlayScreenshot && GetEnvironmentVariableA("VANAHEIM_SESSION23_THIRD_PERSON",nullptr,0) &&
+       GetEnvironmentVariableA("VANAHEIM_CINEMATIC_PROBE",nullptr,0) && GetEnvironmentVariableA("GITHUB_ACTIONS",nullptr,0)){
+        m_checkedPlayScreenshot=true;
+        if(FAILED(WritePlayScreenshot(640,360)))PostQuitMessage(86);
+    }
     if(m_smokeCapture) {
         // Opt-in packaged regression, never a capture on ordinary smoke runs.
         if(!m_checkedPlayScreenshot && GetEnvironmentVariableA("VANAHEIM_SCREENSHOT_SMOKE",nullptr,0)) {
