@@ -1,7 +1,7 @@
 name: Coldwatch Windows baseline
 on:
   push:
-    branches: ['coldwatch/development', 'coldwatch/test', 'parallel/s12-921e38ba19de/account-1']
+    branches: ['coldwatch/development', 'coldwatch/test', 'parallel/s12-921e38ba19de/account-1', 'coldwatch/ve-qol-30-build-validation']
   workflow_dispatch:
 permissions:
   contents: read
