@@ -1,0 +1,115 @@
+name: Session 27 isolated standalone launch smoke
+on:
+  push:
+    branches: ['coldwatch/s27-standalone-smoke']
+permissions:
+  contents: read
+env:
+  SOURCE_COMMIT: '5b1c5c3160413afd713b73bb3e181783493ef44e'
+jobs:
+  portable-launch:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 5b1c5c3160413afd713b73bb3e181783493ef44e
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          architecture: x64
+      - name: Confirm exact pinned source and x64 packaging interpreter
+        shell: pwsh
+        run: |
+          $actual = git rev-parse --verify HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -cne $env:SOURCE_COMMIT) { throw "Incorrect source checkout: $actual" }
+          python -c "import struct; assert struct.calcsize('P') == 8"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Stage and seal the existing one-click x64 standalone output
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'Session27 Standalone Stage'
+          & ./scripts/Build-Coldwatch.cmd -OutputDirectory $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($item in 'Launch-Coldwatch.cmd','Coldwatch/Coldwatch.exe','Coldwatch/Coldwatch.pak','Coldwatch/assets.json','BUILD-ARCH.txt','BUILD-COMMIT.txt') {
+            if (!(Test-Path -LiteralPath "$out/$item" -PathType Leaf)) { throw "Missing standalone package entry: $item" }
+          }
+          if ((Get-Content -LiteralPath "$out/BUILD-ARCH.txt" -Raw).Trim() -cne 'x64' -or
+              (Get-Content -LiteralPath "$out/BUILD-COMMIT.txt" -Raw).Trim() -cne $env:SOURCE_COMMIT) {
+            throw 'Unexpected standalone source or architecture'
+          }
+          foreach ($path in 'Vanir','Game','VanaheimEngine') {
+            if (Test-Path -LiteralPath "$out/$path") { throw "Unexpected editor or loose game files: $path" }
+          }
+          $exe = Get-Item -LiteralPath "$out/Coldwatch/Coldwatch.exe"
+          $bytes = [IO.File]::ReadAllBytes($exe.FullName)
+          $pe = [BitConverter]::ToInt32($bytes,0x3c)
+          if ([BitConverter]::ToUInt32($bytes,$pe) -ne 0x00004550 -or
+              [BitConverter]::ToUInt16($bytes,$pe+4) -ne 0x8664) { throw 'Unexpected standalone PE architecture' }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = Join-Path $env:RUNNER_TEMP 'session27-standalone-smoke.zip'
+          [IO.Compression.ZipFile]::CreateFromDirectory($out, $zip)
+          $expected = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          Write-Host "ARCHIVE_SHA256 x64 $expected"
+          $fresh = Join-Path $env:RUNNER_TEMP 'Session27 Fresh Standalone'
+          [IO.Compression.ZipFile]::ExtractToDirectory($zip, $fresh)
+          if ((Get-FileHash -LiteralPath "$fresh/Coldwatch/Coldwatch.exe").Hash -ne
+              (Get-FileHash -LiteralPath "$out/Coldwatch/Coldwatch.exe").Hash -or
+              (Get-Content -LiteralPath "$fresh/BUILD-COMMIT.txt" -Raw).Trim() -cne $env:SOURCE_COMMIT -or
+              (Get-Content -LiteralPath "$fresh/BUILD-ARCH.txt" -Raw).Trim() -cne 'x64') {
+            throw 'Extracted standalone provenance differs from staging'
+          }
+          "S27_STANDALONE_ARCHIVE_SHA=$expected" | Add-Content -LiteralPath $env:GITHUB_ENV
+      - name: Run existing non-combat DX11 WARP startup fixture through portable launcher
+        shell: pwsh
+        run: |
+          $fresh = Join-Path $env:RUNNER_TEMP 'Session27 Fresh Standalone'
+          $runtime = Join-Path $fresh 'Coldwatch'
+          $expectedExe = Join-Path $runtime 'Coldwatch.exe'
+          $launcher = Join-Path $fresh 'Launch-Coldwatch.cmd'
+          $env:VANAHEIM_SMOKE = '1'
+          $proc = $null
+          $watch = [Diagnostics.Stopwatch]::StartNew()
+          $launchAfter = [DateTime]::Now.AddSeconds(-1)
+          Push-Location $env:RUNNER_TEMP
+          try {
+            & $launcher
+            if ($LASTEXITCODE -ne 0) { throw 'Standalone portable launcher failed' }
+            $deadline = (Get-Date).AddSeconds(30)
+            while (!$proc -and (Get-Date) -lt $deadline) {
+              $proc = Get-Process -Name Coldwatch -ErrorAction SilentlyContinue |
+                Where-Object { !$_.HasExited -and $_.Path -eq $expectedExe -and $_.StartTime -ge $launchAfter } |
+                Select-Object -First 1
+              if (!$proc) { Start-Sleep -Milliseconds 100 }
+            }
+            if (!$proc) { throw 'Launcher did not produce the exact extracted standalone process' }
+            $handle = $proc.Handle
+            if (!$proc.WaitForExit(120000)) { throw 'Standalone software-rendered fixture exceeded exit bound' }
+            if ($proc.ExitCode -ne 0 -or (Test-Path "$runtime/smoke-errors.txt")) { throw "Standalone fixture failed: $($proc.ExitCode)" }
+            if (!(Select-String -Quiet -SimpleMatch 'Coldwatch.exe x64 | DX11 WARP' "$runtime/smoke-standalone.txt") -or
+                !(Test-Path "$runtime/smoke-pack.txt" -PathType Leaf)) { throw 'Missing authentic standalone or mounted-pack evidence' }
+            $zip = Join-Path $env:RUNNER_TEMP 'session27-standalone-smoke.zip'
+            $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -cne $env:S27_STANDALONE_ARCHIVE_SHA) { throw 'Sealed archive changed after launch check' }
+            $proof = New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/session27-standalone-proof"
+            [ordered]@{
+              source = $env:SOURCE_COMMIT; workflow = $env:GITHUB_SHA; run = $env:GITHUB_RUN_ID
+              architecture = 'x64'; peMachine = '0x8664'; testedArchiveSha256 = $actual
+              launcher = 'Launch-Coldwatch.cmd'; extractedStandalonePathMatched = $true
+              adapterMode = 'DX11 WARP software'; exitCode = $proc.ExitCode
+              elapsedMilliseconds = $watch.ElapsedMilliseconds
+              mountedPackEvidence = 'present'; editorPresent = $false
+              manualAcceptance = 'not-tested'; actualHardware = 'not-tested'
+            } | ConvertTo-Json | Set-Content -Encoding utf8 -LiteralPath (Join-Path $proof.FullName 'startup-receipt.json')
+            Write-Host 'Exact extracted x64 standalone launched via portable command, mounted the pack and exited normally under WARP.'
+          } finally {
+            if ($proc -and !$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+            Pop-Location
+          }
+      - name: Upload small verified startup receipt only
+        uses: actions/upload-artifact@v4
+        with:
+          name: s27-standalone-x64-startup-receipt
+          path: ${{ runner.temp }}/session27-standalone-proof/startup-receipt.json
+          if-no-files-found: error
