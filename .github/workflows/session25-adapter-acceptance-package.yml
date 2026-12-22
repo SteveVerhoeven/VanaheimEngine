@@ -1,0 +1,179 @@
+name: Session 25 adapter acceptance package
+on:
+  push:
+    branches: ['coldwatch/session-25-adapter-acceptance-package']
+permissions:
+  contents: read
+env:
+  SOURCE_COMMIT: '10f4feed9a920eca846860e8eb00adcd47339e3c'
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: x64
+            arch: x64
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 10f4feed9a920eca846860e8eb00adcd47339e3c
+          persist-credentials: false
+      - name: Confirm exact pinned source
+        shell: pwsh
+        run: |
+          $actual = git rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $actual -ne $env:SOURCE_COMMIT) { throw "Incorrect source checkout: $actual" }
+      - name: Build pinned x64 DX11 dependencies
+        if: matrix.platform == 'x64'
+        shell: pwsh
+        run: ./scripts/Build-Graphics.ps1 -Configuration Release
+      - name: Fetch pinned physics sources
+        shell: pwsh
+        run: ./scripts/Fetch-Physics.ps1
+      - name: Generate Visual Studio solution
+        shell: pwsh
+        run: |
+          & .\Libs\Premake\premake5.exe vs2022
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path VanaheimEngine.sln)) { throw 'Solution not generated' }
+      - name: Validate mesh lighting shader
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter fxc.exe -Recurse | Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$fxc) { throw 'Windows SDK shader compiler not found' }
+          & $fxc.FullName /nologo /T fx_5_0 /Fo "$env:RUNNER_TEMP\mesh-lighting.fxo" VanaheimEngine/Resources/Shaders/PosCol3D_MeshTest.fx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $fxc.FullName /nologo /T fx_5_0 /Fo "$env:RUNNER_TEMP\tone-map.fxo" VanaheimEngine/Resources/Shaders/ToneMap.fx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile and verify ${{ matrix.platform }} binaries
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if (!$msbuild) { throw 'MSBuild not found' }
+          $platform = '${{ matrix.platform }}'
+          $configs = @('Release')
+          foreach ($cfg in $configs) {
+            & $msbuild VanaheimEngine.sln /m /p:Configuration=$cfg /p:Platform=$platform /bl:"build-$cfg.binlog"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $exe = @(Get-ChildItem "bin/$cfg-*/Vanir/Vanir.exe")
+            if ($exe.Count -ne 1) { throw "Expected one $cfg editor" }
+            $bytes = [IO.File]::ReadAllBytes($exe[0].FullName)
+            $offset = [BitConverter]::ToInt32($bytes, 0x3c)
+            $machine = [BitConverter]::ToUInt16($bytes, $offset + 4)
+            $expected = if ($platform -eq 'x64') { 0x8664 } else { 0x14c }
+            if ($machine -ne $expected) { throw "Wrong machine type for $cfg $platform" }
+            Write-Host ("Verified {0} PE machine 0x{1:X4}" -f $cfg,$machine)
+          }
+      - name: Assemble portable Windows test package
+        shell: pwsh
+        run: |
+          $exe = Get-Item 'bin/Release-*/Vanir/Vanir.exe'
+          if (!$exe) { throw 'Vanir.exe not found' }
+          $root = Join-Path $PWD 'dist/Vanaheim'
+          New-Item -ItemType Directory -Force "$root/Vanir","$root/VanaheimEngine","$root/Game" | Out-Null
+          Copy-Item $exe.FullName "$root/Vanir/"
+          Copy-Item "$($exe.Directory.FullName)/*.dll" "$root/Vanir/" -ErrorAction SilentlyContinue
+          Copy-Item Vanir/Resources "$root/Vanir/" -Recurse
+          Copy-Item Vanir/imgui.ini "$root/Vanir/"
+          Copy-Item VanaheimEngine/Resources "$root/VanaheimEngine/" -Recurse
+          Copy-Item Game/Assets "$root/Game/" -Recurse
+          Copy-Item Game/Resources "$root/Game/" -Recurse
+          Copy-Item .deps/reactphysics3d/LICENSE "$root/ReactPhysics3D-LICENSE.txt"
+          Copy-Item docs/TESTING.md "$root/"
+          Copy-Item docs/DX11-ADAPTER-PROVENANCE.md "$root/"
+          Copy-Item docs/FOUNDATION-AUDIT.md "$root/"
+          Copy-Item scripts/Launch-Vanir.cmd "$root/"
+          Copy-Item scripts/Launch-Coldwatch.cmd "$root/"
+          Set-Content "$root/BUILD-ARCH.txt" '${{ matrix.arch }}'
+          if ('${{ matrix.platform }}' -eq 'x64') {
+            Copy-Item .deps/FX11/LICENSE "$root/FX11-LICENSE.txt"
+            Copy-Item .deps/DirectXTex/LICENSE "$root/DirectXTex-LICENSE.txt"
+          }
+          Set-Content "$root/BUILD-COMMIT.txt" $env:SOURCE_COMMIT
+          Set-Content "$root/BUILD-WORKFLOW-COMMIT.txt" $env:GITHUB_SHA
+          @(
+            'Session 25 - local DX11 adapter preflight, not a physical performance benchmark.'
+            'Extract the inner ZIP into a new disposable writable folder. Open PowerShell in that folder.'
+            'Run the following PowerShell commands for a normal hardware-requesting startup:'
+            'Remove-Item Env:VANAHEIM_SMOKE -ErrorAction SilentlyContinue'
+            '$env:VANAHEIM_DX11_ADAPTER_REPORT = "1"'
+            '$dir = Join-Path (Get-Location).Path "Vanir"'
+            'try { $p = Start-Process -FilePath (Join-Path $dir "Vanir.exe") -WorkingDirectory $dir -PassThru } finally { Remove-Item Env:VANAHEIM_DX11_ADAPTER_REPORT -ErrorAction SilentlyContinue }'
+            "Look in Vanir for dx11-adapter-provenance-<PID>.json using the PID from the PowerShell command below."
+            '$p.Id'
+            'Only classification hardware with an observed non-software adapter is usable for this preflight.'
+            'Software or unknown is not hardware evidence. No perf benchmark, driver version or trace binding is claimed.'
+            'The optional model description is local. Do not send the full report publicly or send serial/device IDs.'
+            'Use a fresh disposable extraction for each independent run.'
+          ) | Set-Content -LiteralPath "$root/DX11-LOCAL-PREFLIGHT.txt"
+      - name: Seal and verify exact x64 package before smoke
+        shell: pwsh
+        run: |
+          $root = Join-Path $PWD 'dist/Vanaheim'
+          $out = New-Item -ItemType Directory -Force 'dist/Acceptance'
+          $zip = Join-Path $out.FullName 'vanir-session25-dx11-x64.zip'
+          if ((Get-Content -LiteralPath "$root/BUILD-COMMIT.txt" -Raw).Trim() -cne $env:SOURCE_COMMIT) { throw 'Incorrect staged source' }
+          if ((Get-Content -LiteralPath "$root/BUILD-ARCH.txt" -Raw).Trim() -cne 'x64') { throw 'Incorrect staged architecture' }
+          foreach ($item in 'Launch-Vanir.cmd','Vanir/Vanir.exe','Vanir/Resources','Game/Assets','VanaheimEngine/Resources','DX11-LOCAL-PREFLIGHT.txt') {
+            if (!(Test-Path -LiteralPath "$root/$item")) { throw "Required package entry missing: $item" }
+          }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::CreateFromDirectory($root, $zip)
+          $expected = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$expected  vanir-session25-dx11-x64.zip" | Set-Content -Encoding ascii -LiteralPath "$zip.sha256"
+          Write-Host "ARCHIVE_SHA256 x64 $expected"
+          Write-Host "SOURCE_COMMIT $env:SOURCE_COMMIT ; WORKFLOW_COMMIT $env:GITHUB_SHA"
+          $unpacked = Join-Path $PWD 'dist/Smoke'
+          [IO.Compression.ZipFile]::ExtractToDirectory($zip, $unpacked)
+          if ((Get-Content -LiteralPath "$unpacked/BUILD-COMMIT.txt" -Raw).Trim() -cne $env:SOURCE_COMMIT -or
+              (Get-Content -LiteralPath "$unpacked/BUILD-ARCH.txt" -Raw).Trim() -cne 'x64' -or
+              (Get-Content -LiteralPath "$unpacked/BUILD-WORKFLOW-COMMIT.txt" -Raw).Trim() -cne $env:GITHUB_SHA) {
+            throw 'Extracted metadata does not match package provenance'
+          }
+          $original = (Get-FileHash -LiteralPath "$root/Vanir/Vanir.exe").Hash
+          if ((Get-FileHash -LiteralPath "$unpacked/Vanir/Vanir.exe").Hash -ne $original) {
+            throw 'Archived executable differs from staged binary'
+          }
+      - name: Verify the selected DXGI adapter really identifies forced WARP
+        shell: pwsh
+        run: |
+          $env:VANAHEIM_SMOKE = '1'
+          $env:VANAHEIM_DX11_ADAPTER_REPORT = '1'
+          $dir = Join-Path $PWD 'dist/Smoke/Vanir'
+          $proc = Start-Process -FilePath "$dir/Vanir.exe" -WorkingDirectory $dir -PassThru
+          try {
+            if (!$proc.WaitForExit(240000)) { throw 'Editor smoke timed out' }
+            if ($proc.ExitCode -ne 0 -or (Test-Path "$dir/smoke-errors.txt")) { throw "Editor smoke failed: $($proc.ExitCode)" }
+            if (!(Test-Path "$dir/smoke-result.txt")) { throw 'Editor smoke result missing' }
+            $provenance = Get-Content -LiteralPath "$dir/dx11-adapter-provenance-$($proc.Id).json" -Raw | ConvertFrom-Json
+            if ($provenance.schema -ne 1 -or $provenance.pid -ne $proc.Id -or
+                $provenance.requested_driver -cne 'warp' -or
+                $provenance.final_driver_request -cne 'warp' -or
+                $provenance.device_created -ne $true -or $provenance.fallback_attempted -ne $false -or
+                $provenance.dxgi_adapter_observed -ne $true -or $provenance.dxgi_adapter_software -ne $true -or
+                $provenance.classification -cne 'software' -or
+                $null -ne $provenance.adapter_description -or $null -ne $provenance.driver_version) {
+              throw 'Forced WARP did not produce the expected same-process, privacy-limited software observation'
+            }
+            Write-Host 'DXGI adapter provenance verified: software (forced DX11 WARP), not physical evidence'
+          } finally {
+            if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+          }
+
+      - name: Recheck ZIP digest after extracted smoke
+        shell: pwsh
+        run: |
+          $zip = 'dist/Acceptance/vanir-session25-dx11-x64.zip'
+          $record = (Get-Content -LiteralPath "$zip.sha256" -Raw).Trim()
+          $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($record -cne "$actual  vanir-session25-dx11-x64.zip") { throw 'Archive changed after sealing' }
+      - name: Upload the verified x64 ZIP and digest
+        uses: actions/upload-artifact@v4
+        with:
+          name: vanir-session25-adapter-x64-10f4fee
+          path: dist/Acceptance/
+          if-no-files-found: error
