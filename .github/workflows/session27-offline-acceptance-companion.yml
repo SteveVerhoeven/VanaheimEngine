@@ -35,8 +35,14 @@ jobs:
           # Wait on the PowerShell process itself, then locate its one new fresh folder.
           $helper = (Get-Item './scripts/Test-VanirSession27Acceptance.ps1').FullName
           $command = '-NoProfile -File "' + $helper + '" -Package "' + $zip + '" -Launch'
-          $child = Start-Process powershell.exe -ArgumentList $command -PassThru
-          if (!$child.WaitForExit(30000) -or $child.ExitCode -ne 0) { throw 'Documented Windows PowerShell launch command failed' }
+          $childError = Join-Path $parent 'vanir-companion-native-errors.txt'
+          $child = Start-Process powershell.exe -ArgumentList $command -PassThru -RedirectStandardError $childError
+          $null = $child.Handle
+          if (!$child.WaitForExit(30000)) { throw 'Documented Windows PowerShell launch command timed out' }
+          if ($child.ExitCode -ne 0) {
+              if (Test-Path -LiteralPath $childError) { Get-Content -LiteralPath $childError -ErrorAction Continue }
+              throw "Documented Windows PowerShell launch command returned $($child.ExitCode)"
+          }
           $dirs = @(Get-ChildItem -LiteralPath $parent -Directory -Filter 'Vanir-S27-*' |
               Where-Object { $_.Name -cmatch '^Vanir-S27-[0-9a-f]{32}$' -and $_.Name -notin $before })
           if ($dirs.Count -ne 1) { throw 'No unique disposable launch folder observed' }
