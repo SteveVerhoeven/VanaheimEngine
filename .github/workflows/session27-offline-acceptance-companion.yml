@@ -34,38 +34,7 @@ jobs:
           if ($lines.Count -ne 1) { throw 'No unique disposable launch folder reported' }
           $work = [string]$lines[0] -replace '^Editor launched in disposable folder: ', ''
           $parent = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([char]92)
-          if ((Split-Path -Parent $work) -ne $parent -or (Split-Path -Leaf $work) -cnotmatch '^Vanir-S27-[0-9a-f]{32}
-        shell: pwsh
-        run: |
-          $zip = 'original-kit/vanir-session27-onboarding-review-x64.zip'
-          $name = 'synthetic-owner-note-not-for-report.json'
-          & ./scripts/Test-VanirSession27Acceptance.ps1 -Package $zip -Report $name -Rehearsal
-          $raw = Get-Content -LiteralPath $name -Raw
-          $r = $raw | ConvertFrom-Json
-          if ($r.session -ne 27 -or $r.candidate.artifact -ne 17560073271 -or $r.candidate.architecture -ne 'x64') { throw 'Wrong candidate' }
-          if ($r.observations.origin -ne 'synthetic-rehearsal' -or $r.observations.editor.inspectorHelp -ne 'pass' -or
-              $r.observations.editor.empty -ne 'fail' -or $r.observations.editor.firstPerson -ne 'unrun' -or
-              $r.observations.rendererClassReported -ne 'unrun' -or $r.observations.rendererIdentityVerifiedHere) { throw 'Incorrect rehearsal or conflated gate status' }
-          if ($r.releaseApproval -ne 'not-issued-by-this-tool' -or $raw -match 'synthetic-owner-note|RUNNER_TEMP|original-kit') { throw 'Bad report boundary' }
-          $paths = @($r.observations.editor.PSObject.Properties.Name | Sort-Object)
-          if (($paths -join ',') -ne 'changelog,empty,firstPerson,inspectorHelp,lighting,thirdPerson') { throw 'Unexpected checklist fields' }
-          $before = (Get-FileHash -LiteralPath $name).Hash
-          try { & ./scripts/Test-VanirSession27Acceptance.ps1 -Package $zip -Report $name -Rehearsal; $rejected = $false } catch { $rejected = $true }
-          if (!$rejected -or (Get-FileHash -LiteralPath $name).Hash -ne $before) { throw 'Existing local report was not preserved' }
-          Write-Host 'Synthetic rehearsal retained pass/fail/unrun independently; no identities, local paths, GPU assertion or release approval.'
-      - name: Reject a changed archive before launch or report
-        shell: pwsh
-        run: |
-          $zip = 'original-kit/vanir-session27-onboarding-review-x64.zip'
-          $changed = Join-Path $env:RUNNER_TEMP 'modified-test-copy.zip'
-          [IO.File]::WriteAllBytes($changed, [IO.File]::ReadAllBytes((Get-Item $zip).FullName) + [byte]0)
-          $failure = $null
-          try { & ./scripts/Test-VanirSession27Acceptance.ps1 -Package $changed -Report 'must-not-write.json' -Rehearsal } catch { $failure = $_ }
-          if (!$failure -or "$failure" -notmatch 'Not the original Session 27 x64 inner ZIP' -or (Test-Path 'must-not-write.json')) {
-              throw 'Wrong digest did not fail before report'
-          }
-          Write-Host 'Changed archive denied before a local report.'
-) {
+          if ((Split-Path -Parent $work) -ne $parent -or (Split-Path -Leaf $work) -cnotmatch '^Vanir-S27-[0-9a-f]{32}$') {
               throw 'Launch folder was outside the expected disposable location'
           }
           $expectedExe = [IO.Path]::GetFullPath((Join-Path $work 'Vanir/Vanir.exe'))
