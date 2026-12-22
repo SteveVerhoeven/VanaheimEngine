@@ -1,0 +1,269 @@
+name: Session 20 onboarding candidate Windows
+on:
+  push:
+    branches: ['coldwatch/session-20-onboarding-candidate']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Win32
+            arch: x86
+          - platform: x64
+            arch: x64
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build pinned x64 DX11 dependencies
+        if: matrix.platform == 'x64'
+        shell: pwsh
+        run: ./scripts/Build-Graphics.ps1
+      - name: Fetch pinned physics sources
+        shell: pwsh
+        run: ./scripts/Fetch-Physics.ps1
+      - name: Generate Visual Studio solution
+        shell: pwsh
+        run: |
+          & .\Libs\Premake\premake5.exe vs2022
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path VanaheimEngine.sln)) { throw 'Solution not generated' }
+      - name: Validate mesh lighting shader
+        shell: pwsh
+        run: |
+          $fxc = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin" -Filter fxc.exe -Recurse | Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (!$fxc) { throw 'Windows SDK shader compiler not found' }
+          & $fxc.FullName /nologo /T fx_5_0 /Fo "$env:RUNNER_TEMP\mesh-lighting.fxo" VanaheimEngine/Resources/Shaders/PosCol3D_MeshTest.fx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $fxc.FullName /nologo /T fx_5_0 /Fo "$env:RUNNER_TEMP\tone-map.fxo" VanaheimEngine/Resources/Shaders/ToneMap.fx
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Compile and verify ${{ matrix.platform }} binaries
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $msbuild = & $vswhere -latest -products '*' -requires Microsoft.Component.MSBuild -find 'MSBuild\**\Bin\MSBuild.exe' | Select-Object -First 1
+          if (!$msbuild) { throw 'MSBuild not found' }
+          $platform = '${{ matrix.platform }}'
+          $configs = @('Release')
+          if ($platform -eq 'x64') { $configs += 'Debug' }
+          foreach ($cfg in $configs) {
+            & $msbuild VanaheimEngine.sln /m /p:Configuration=$cfg /p:Platform=$platform /bl:"build-$cfg.binlog"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $exe = @(Get-ChildItem "bin/$cfg-*/Vanir/Vanir.exe")
+            if ($exe.Count -ne 1) { throw "Expected one $cfg editor" }
+            $bytes = [IO.File]::ReadAllBytes($exe[0].FullName)
+            $offset = [BitConverter]::ToInt32($bytes, 0x3c)
+            $machine = [BitConverter]::ToUInt16($bytes, $offset + 4)
+            $expected = if ($platform -eq 'x64') { 0x8664 } else { 0x14c }
+            if ($machine -ne $expected) { throw "Wrong machine type for $cfg $platform" }
+            Write-Host ("Verified {0} PE machine 0x{1:X4}" -f $cfg,$machine)
+          }
+      - name: Assemble portable Windows test package
+        shell: pwsh
+        run: |
+          $exe = Get-Item 'bin/Release-*/Vanir/Vanir.exe'
+          if (!$exe) { throw 'Vanir.exe not found' }
+          $root = Join-Path $PWD 'dist/Vanaheim'
+          New-Item -ItemType Directory -Force "$root/Vanir","$root/VanaheimEngine","$root/Game" | Out-Null
+          Copy-Item $exe.FullName "$root/Vanir/"
+          Copy-Item "$($exe.Directory.FullName)/*.dll" "$root/Vanir/" -ErrorAction SilentlyContinue
+          Copy-Item Vanir/Resources "$root/Vanir/" -Recurse
+          Copy-Item Vanir/imgui.ini "$root/Vanir/"
+          Copy-Item VanaheimEngine/Resources "$root/VanaheimEngine/" -Recurse
+          Copy-Item Game/Assets "$root/Game/" -Recurse
+          Copy-Item Game/Resources "$root/Game/" -Recurse
+          Copy-Item .deps/reactphysics3d/LICENSE "$root/ReactPhysics3D-LICENSE.txt"
+          Copy-Item docs/TESTING.md "$root/"
+          Copy-Item docs/FOUNDATION-AUDIT.md "$root/"
+          Copy-Item scripts/Launch-Vanir.cmd "$root/"
+          Copy-Item scripts/Launch-Coldwatch.cmd "$root/"
+          Set-Content "$root/BUILD-ARCH.txt" '${{ matrix.arch }}'
+          if ('${{ matrix.platform }}' -eq 'x64') {
+            Copy-Item .deps/FX11/LICENSE "$root/FX11-LICENSE.txt"
+            Copy-Item .deps/DirectXTex/LICENSE "$root/DirectXTex-LICENSE.txt"
+          }
+          Set-Content "$root/BUILD-COMMIT.txt" $env:GITHUB_SHA
+      - name: Runtime smoke on packaged editor (DX11 WARP)
+        shell: pwsh
+        run: |
+          $env:VANAHEIM_SMOKE = '1'
+          Copy-Item 'dist/Vanaheim' 'dist/Smoke' -Recurse
+          $dir = Join-Path $PWD 'dist/Smoke/Vanir'
+          $proc = Start-Process -FilePath "$dir/Vanir.exe" -WorkingDirectory $dir -PassThru
+          try {
+            # WARP is CPU-bound on hosted runners. Keep the 120s warning visible.
+            if (!$proc.WaitForExit(120000)) {
+              Write-Warning 'WARP smoke exceeded 120 seconds. Checking progress before extending.'
+              if (!(Test-Path "$dir/smoke-roundtrip.txt") -or
+                  !(Select-String -Quiet -SimpleMatch -Pattern 'reloaded=1' -Path "$dir/smoke-roundtrip.txt")) {
+                throw 'Smoke did not complete scene reload in 120 seconds'
+              }
+              if (!$proc.WaitForExit(120000)) { throw 'Editor smoke timed out after 240 seconds' }
+            }
+            if ($proc.ExitCode -ne 0) { throw "Editor smoke exit code $($proc.ExitCode)" }
+            if (!(Test-Path "$dir/smoke-result.txt")) { throw 'No runtime result' }
+            if (!(Test-Path "$dir/smoke-scene.bmp")) { throw 'No scene capture' }
+            if (!(Test-Path "$dir/smoke-editor.bmp")) { throw 'No editor capture' }
+            $before = (Get-FileHash "$dir/smoke-before.bmp" -Algorithm SHA256).Hash
+            $after = (Get-FileHash "$dir/smoke-scene.bmp" -Algorithm SHA256).Hash
+            if ($before -ne $after) { throw 'Scene round-trip changed the rendered image' }
+            Add-Content "$dir/smoke-roundtrip.txt" "identicalFrameSHA256=$after"
+            Get-Content "$dir/smoke-architecture.txt"
+            Get-Content "$dir/smoke-result.txt"
+            Get-Content "$dir/smoke-light-objects.txt" -ErrorAction Stop
+            $menus = @(Get-Content "$dir/smoke-add-object-menus.txt" -ErrorAction Stop)
+            foreach ($surface in @("toolbar","hierarchy-plus","hierarchy-context","command-palette")) {
+              if ($menus -notcontains "Add Object $surface visible=6/6 ok=1") { throw "Missing or clipped Add Object menu: $surface" }
+            }
+            foreach ($frame in @(14,132,135,138)) {
+              if ((Get-Item "$dir/smoke-add-object-$frame.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing Add Object capture $frame" }
+            }
+            $menus
+            if (!(Select-String -Quiet -SimpleMatch -Pattern 'grouped undo/redo: 1' -Path "$dir/smoke-light-objects.txt")) {
+              throw 'Light object creation regression failed'
+            }
+            $samples = @(Import-Csv "$dir/smoke-profile.txt")
+            if ($samples.Count -ne 15 -or $samples[7].mode -ne 'play') { throw 'Invalid editor profile' }
+            foreach ($n in 12..15) {
+              if ((Get-Item "$dir/smoke-v096-profile-$n.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing profiler frame $n" }
+            }
+            if (!(Test-Path "$dir/smoke-physics.txt")) { throw 'No physics smoke result' }
+            Get-Content "$dir/smoke-physics.txt"
+            if (!(Test-Path "$dir/smoke-player.txt")) { throw 'No player smoke result' }
+            Get-Content "$dir/smoke-player.txt"
+            if (!(Test-Path "$dir/smoke-floor.txt")) { throw 'No floor regression result' }
+            Get-Content "$dir/smoke-floor.txt"
+            if (!(Test-Path "$dir/smoke-interaction.txt")) { throw 'No interaction smoke result' }
+            Get-Content "$dir/smoke-interaction.txt"
+            if (!(Test-Path "$dir/smoke-health.txt")) { throw 'No health smoke result' }
+            Get-Content "$dir/smoke-health.txt"
+            if (!(Test-Path "$dir/smoke-relay.txt")) { throw 'No relay smoke result' }
+            Get-Content "$dir/smoke-relay.txt"
+            if (!(Test-Path "$dir/smoke-station.txt")) { throw 'No Coldwatch route result' }
+            Get-Content "$dir/smoke-station.txt"
+            Get-Content "$dir/smoke-qol05.txt" -ErrorAction Stop
+            if (!(Select-String -Quiet -SimpleMatch -Pattern '130 source remains usable passed' -Path "$dir/smoke-qol05.txt")) {
+              throw 'Prefab verification incomplete'
+            }
+            foreach ($frame in 122..130) {
+              if ((Get-Item "$dir/smoke-qol05-$frame.bmp" -ErrorAction Stop).Length -lt 1024) { throw "Missing prefab frame $frame" }
+            }
+            foreach ($id in 13,20) {
+              Get-Content "$dir/smoke-qol$id.txt" -ErrorAction Stop
+              $frames = @(Get-ChildItem "$dir/smoke-qol$id-*.bmp")
+              if ($frames.Count -ne $(if ($id -eq 13) {5} else {6})) { throw "Incomplete VE-QOL-$id captures" }
+            }
+            if (Test-Path "$dir/smoke-errors.txt") {
+              Get-Content "$dir/smoke-errors.txt"
+              throw 'Engine reported runtime errors'
+            }
+          } finally {
+            if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+            Remove-Item Env:VANAHEIM_SMOKE -ErrorAction SilentlyContinue
+          }
+      - name: Validate Session 17 onboarding evidence
+        shell: pwsh
+        run: |
+          $dir = 'dist/Smoke/Vanir'
+          if (!(Select-String -Quiet -SimpleMatch 'custom.character offline help visible' "$dir/smoke-session17-help.txt")) {
+            throw 'The character component help was not visible in Vanir'
+          }
+          if (!(Select-String -Quiet -SimpleMatch 'empty=1 lighting=1 reopen=1 independent=1 firstPerson=1' "$dir/smoke-session17-template.txt")) {
+            throw 'The starter creation or independence check failed'
+          }
+      - name: Verify the third-person scene and camera in Play
+        shell: pwsh
+        run: |
+          $dir = 'dist/Smoke/Vanir'
+          if (!(Select-String -Quiet -SimpleMatch 'saveReopen=1 visibleAvatar=1 move=1 follow=1 captureFrame=121' "$dir/smoke-session19-third-person.txt")) {
+            throw 'The third-person save/reopen, avatar or moving follow camera did not pass'
+          }
+          if (!(Test-Path "$dir/smoke-qol20-121.bmp")) { throw 'Missing third-person Play capture' }
+      - name: Verify the offline changelog in Vanir
+        shell: pwsh
+        run: |
+          $dir = 'dist/Smoke/Vanir'
+          foreach ($frame in @(39,40)) {
+            if (!(Select-String -Quiet -SimpleMatch "frame=$frame test=1 review=1 planned=1" "$dir/smoke-session18-changelog.txt")) {
+              throw "Not all changelog headings were visible on frame $frame"
+            }
+            $capture = "$dir/smoke-qol09-$frame.bmp"
+            if (!(Test-Path $capture)) { throw "Missing corresponding changelog capture on frame $frame" }
+            if ((Get-FileHash $capture).Hash -eq (Get-FileHash "$dir/smoke-ui07-37.bmp").Hash) {
+              throw "Changelog capture did not change from the closed-window reference on frame $frame"
+            }
+          }
+      - name: Upload Session 20 combined onboarding evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: session20-onboarding-${{ matrix.arch }}-${{ github.sha }}
+          path: |
+            dist/Smoke/Vanir/smoke-session17-help.txt
+            dist/Smoke/Vanir/smoke-session17-template.txt
+            dist/Smoke/Vanir/smoke-ui04-22.bmp
+            dist/Smoke/Vanir/smoke-ui04-23.bmp
+            dist/Smoke/Vanir/smoke-session19-third-person.txt
+            dist/Smoke/Vanir/smoke-qol20-119.bmp
+            dist/Smoke/Vanir/smoke-qol20-121.bmp
+            dist/Smoke/Vanir/smoke-session18-changelog.txt
+            dist/Smoke/Vanir/smoke-qol09-39.bmp
+            dist/Smoke/Vanir/smoke-qol09-40.bmp
+          if-no-files-found: error
+      - name: Start Coldwatch from the Windows package
+        shell: pwsh
+        run: |
+          Copy-Item 'dist/Vanaheim' 'dist/Station' -Recurse
+          $dir = Join-Path $PWD 'dist/Station/Vanir'
+          $env:VANAHEIM_SMOKE = '1'
+          $env:VANAHEIM_SMOKE_PLAY = '1'
+          $proc = Start-Process -FilePath "$dir/Vanir.exe" -ArgumentList '--coldwatch' -WorkingDirectory $dir -PassThru
+          try {
+            if (!$proc.WaitForExit(120000)) { throw 'Coldwatch startup timed out' }
+            if (Test-Path "$dir/smoke-errors.txt") {
+              Get-Content "$dir/smoke-errors.txt"
+              throw 'Coldwatch startup reported errors'
+            }
+            if ($proc.ExitCode -ne 0) { throw "Coldwatch returned $($proc.ExitCode)" }
+            Copy-Item "$dir/smoke-launch.bmp" 'dist/Smoke/Vanir/smoke-launch.bmp' -ErrorAction Stop
+            Copy-Item "$dir/smoke-play.bmp" 'dist/Smoke/Vanir/smoke-station.bmp' -ErrorAction Stop
+          } finally {
+            if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force }
+            Remove-Item Env:VANAHEIM_SMOKE,Env:VANAHEIM_SMOKE_PLAY -ErrorAction SilentlyContinue
+          }
+      - name: Test standalone game without editor (DX11 WARP)
+        if: matrix.platform == 'x64'
+        shell: pwsh
+        run: ./scripts/Test-Coldwatch.ps1
+      - name: Upload verified standalone game
+        if: matrix.platform == 'x64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: coldwatch-windows-x64-${{ github.sha }}
+          path: dist/Coldwatch/
+          if-no-files-found: error
+      - name: Upload runtime diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: runtime-diagnostics-${{ matrix.arch }}
+          path: |
+            dist/Smoke/Vanir/smoke-*.txt
+            dist/Smoke/Vanir/smoke-*.bmp
+          if-no-files-found: ignore
+      - name: Upload validated Windows package
+        uses: actions/upload-artifact@v4
+        with:
+          name: vanaheim-windows-${{ matrix.arch }}-${{ github.sha }}
+          path: dist/Vanaheim/
+          if-no-files-found: error
+      - name: Upload build diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-diagnostics-${{ matrix.arch }}
+          path: build-*.binlog
+          if-no-files-found: ignore
