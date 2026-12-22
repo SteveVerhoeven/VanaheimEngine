@@ -1,0 +1,74 @@
+name: Coldwatch one-click package
+on:
+  push:
+    branches: ['coldwatch/ve-qol-29-one-click', 'coldwatch/ve-qol-29-30-package-candidate']
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Reject invalid prerequisites without publishing
+        shell: pwsh
+        run: |
+          $pwsh = (Get-Process -Id $PID).Path
+          $out = Join-Path $env:RUNNER_TEMP 'invalid Coldwatch build'
+          $savedPath = $env:Path
+          try {
+            $env:Path = $env:SystemRoot
+            $report = & $pwsh -NoProfile -File ./scripts/Build-Coldwatch.ps1 -OutputDirectory $out 2>&1
+            $code = $LASTEXITCODE
+          } finally {
+            $env:Path = $savedPath
+          }
+          if ($code -eq 0 -or (Test-Path -LiteralPath $out) -or "$report" -notlike '*git is not on PATH*') {
+            throw "Unexpected prerequisite check result: $report (exit $code)"
+          }
+          $report | Write-Host
+          Set-Content "$env:RUNNER_TEMP/one-click-preflight.txt" "$report"
+      - name: Build the standalone package using the end-user command
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'Coldwatch One Click'
+          & ./scripts/Build-Coldwatch.cmd -OutputDirectory $out
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($file in 'Launch-Coldwatch.cmd','Coldwatch/Coldwatch.exe','Coldwatch/Coldwatch.pak','Coldwatch/assets.json','BUILD-ARCH.txt','BUILD-COMMIT.txt','BUILD-WORKTREE.txt','Roboto-LICENSE.txt') {
+            if (!(Test-Path -LiteralPath "$out/$file" -PathType Leaf)) { throw "Missing $file" }
+          }
+          if ((Get-Content "$out/BUILD-ARCH.txt") -ne 'x64' -or
+              (Get-Content "$out/BUILD-COMMIT.txt") -ne $env:GITHUB_SHA) { throw 'Incorrect package metadata' }
+          foreach ($path in 'Vanir','Game','VanaheimEngine') {
+            if (Test-Path -LiteralPath "$out/$path") { throw "Unexpected loose files: $path" }
+          }
+      - name: Launch a disposable package copy from a different working directory
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'Coldwatch One Click'
+          $copy = Join-Path $env:RUNNER_TEMP 'Coldwatch launch copy'
+          Copy-Item -LiteralPath $out -Destination $copy -Recurse
+          $runtime = Join-Path $copy 'Coldwatch'
+          $env:VANAHEIM_SMOKE = '1'
+          $proc = Start-Process -FilePath "$runtime/Coldwatch.exe" -WorkingDirectory $env:RUNNER_TEMP -PassThru
+          if (!$proc.WaitForExit(120000)) { Stop-Process -Id $proc.Id -Force; throw 'Standalone WARP launch timed out' }
+          if ($proc.ExitCode -ne 0 -or (Test-Path "$runtime/smoke-errors.txt")) { throw "Standalone WARP failed: $($proc.ExitCode)" }
+          $report = Get-Item -LiteralPath "$runtime/smoke-standalone.txt"
+          $capture = Get-Item -LiteralPath "$runtime/smoke-play.bmp"
+          if ($report.Length -lt 1 -or $capture.Length -lt 1024) { throw 'Missing runtime evidence' }
+          $evidence = New-Item -ItemType Directory "$env:RUNNER_TEMP/one-click-evidence"
+          Copy-Item "$env:RUNNER_TEMP/one-click-preflight.txt",$report.FullName,$capture.FullName,"$out/BUILD-COMMIT.txt","$out/BUILD-ARCH.txt" $evidence.FullName
+          Get-Content $report.FullName
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coldwatch-one-click-x64
+          path: ${{ runner.temp }}/Coldwatch One Click/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: coldwatch-one-click-evidence
+          path: ${{ runner.temp }}/one-click-evidence/
+          if-no-files-found: error
