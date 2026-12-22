@@ -205,9 +205,11 @@ jobs:
             Start-Sleep -Seconds 4
             $proc.Refresh()
             if ($proc.HasExited -or !$proc.Responding) { throw 'Editor shell did not remain responsive' }
-            if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(20000) -or $proc.ExitCode -ne 0) {
-              throw 'Editor did not exit normally when closing its main window'
-            }
+            if (!$proc.CloseMainWindow()) { throw 'Could not deliver the normal window-close request' }
+            if (!$proc.WaitForExit(20000)) { throw 'Editor window-close request did not finish in time' }
+            # Exact S27 Window.cpp handles WM_CLOSE with PostQuitMessage(69);
+            # normal EngineLoop propagates that wParam as the process exit code.
+            if ($proc.ExitCode -ne 69) { throw "Editor returned $($proc.ExitCode) instead of its normal close code 69" }
             $zip = 'dist/Acceptance/vanir-session27-editor-shell-x86.zip'
             $actual = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
             if ((Get-Content -LiteralPath "$zip.sha256" -Raw).Trim() -cne "$actual  vanir-session27-editor-shell-x86.zip") {
@@ -218,11 +220,11 @@ jobs:
               source = $env:SOURCE_COMMIT; workflow = $env:GITHUB_SHA; run = $env:GITHUB_RUN_ID
               architecture = 'x86'; peMachine = '0x014c'; innerZipSha256 = $actual
               launcher = 'Launch-Vanir.cmd'; unmodifiedExtractedBinary = 'verified'
-              normalResponsiveWindowAndClose = 'passed'; fullOnboarding = 'not in this kit'
+              normalResponsiveWindowAndClose = 'passed'; normalEditorCloseCode = 69; fullOnboarding = 'not in this kit'
               renderingAdapter = 'unmeasured'; physicalGpu = 'pending'; manualAcceptance = 'pending'
               standaloneGamePackage = 'not included'
             } | ConvertTo-Json | Set-Content -Encoding utf8 -LiteralPath 'dist/Acceptance/review-receipt.json'
-            Write-Host 'EXTRACTED_EDITOR_SHELL responsive-window=passed normal-close=passed archive-unchanged=passed'
+            Write-Host 'EXTRACTED_EDITOR_SHELL responsive-window=passed normal-close-code=69 archive-unchanged=passed'
           } finally {
             Get-Process -Name Vanir -ErrorAction SilentlyContinue |
               Where-Object { !$_.HasExited -and $_.Path -eq $exe } |
