@@ -1,0 +1,102 @@
+name: Session 27 click-to-run acceptance companion
+on:
+  push:
+    branches: ['coldwatch/s27-one-click-acceptance']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: vanir-session27-ISOLATED-EDITOR-REVIEW-x64-5b1c5c3
+          run-id: 51090922334
+          github-token: ${{ github.token }}
+          path: original-kit
+      - name: Seal and extract only the pinned companion files
+        shell: pwsh
+        run: |
+          $helper = 'scripts/Test-VanirSession27Acceptance.ps1'
+          if ((git rev-parse "9056f6cabc0fe846beabfeec42663feb02c2647d:${helper}") -ne (git hash-object -- $helper)) { throw 'Pinned helper changed' }
+          $staging = Join-Path $env:RUNNER_TEMP 'vanir companion staging'
+          $review = Join-Path $env:RUNNER_TEMP 'vanir companion fresh review'
+          $archive = Join-Path $env:RUNNER_TEMP 'Vanir-Session27-Acceptance-Companion.zip'
+          New-Item -ItemType Directory -Path $staging | Out-Null
+          Copy-Item -LiteralPath $helper -Destination $staging
+          Copy-Item -LiteralPath 'review/session27/Review-Vanir.cmd','review/session27/READ-FIRST.txt' -Destination $staging
+          Compress-Archive -Path "$staging/*" -DestinationPath $archive
+          Expand-Archive -LiteralPath $archive -DestinationPath $review
+          if (((Get-ChildItem -LiteralPath $review -Force | Sort-Object Name).Name -join ',') -cne 'READ-FIRST.txt,Review-Vanir.cmd,Test-VanirSession27Acceptance.ps1') { throw 'Unexpected companion file inventory' }
+          if ((Get-FileHash -LiteralPath (Join-Path $review 'Test-VanirSession27Acceptance.ps1')).Hash -ne (Get-FileHash -LiteralPath $helper).Hash) { throw 'Extracted helper changed' }
+          Copy-Item -LiteralPath 'original-kit/vanir-session27-onboarding-review-x64.zip' -Destination $review
+      - name: Launch the real editor through the freshly extracted wrapper
+        shell: pwsh
+        env:
+          VANIR_S27_COMPANION_LAUNCH_ONLY: '1'
+        run: |
+          $review = Join-Path $env:RUNNER_TEMP 'vanir companion fresh review'
+          $parent = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd([char]92)
+          $before = @(Get-ChildItem -LiteralPath $parent -Directory -Filter 'Vanir-S27-*' | ForEach-Object Name)
+          $wrapper = Join-Path $review 'Review-Vanir.cmd'
+          $child = Start-Process cmd.exe -ArgumentList ('/d /s /c ""' + $wrapper + '""') -PassThru -RedirectStandardError (Join-Path $env:RUNNER_TEMP 'wrapper launch errors.txt')
+          $null = $child.Handle
+          if (!$child.WaitForExit(30000) -or $child.ExitCode -ne 0) { throw "Wrapper launch failed: $($child.ExitCode)" }
+          $dirs = @(Get-ChildItem -LiteralPath $parent -Directory -Filter 'Vanir-S27-*' | Where-Object { $_.Name -cmatch '^Vanir-S27-[0-9a-f]{32}$' -and $_.Name -notin $before })
+          if ($dirs.Count -ne 1) { throw 'Expected one new isolated launch directory' }
+          $expectedExe = Join-Path $dirs[0].FullName 'Vanir/Vanir.exe'
+          try {
+            $until = (Get-Date).AddSeconds(60)
+            do {
+              $proc = Get-Process -Name Vanir -ErrorAction SilentlyContinue | Where-Object { !$_.HasExited -and $_.Path -eq $expectedExe } | Select-Object -First 1
+              if ($proc) {
+                $proc.Refresh()
+                if ($proc.MainWindowHandle -ne [IntPtr]::Zero -and $proc.Responding -and $proc.MainWindowTitle -match 'Vanaheim|Vaneheim|Vanir') { break }
+              }
+              $proc = $null
+              Start-Sleep -Milliseconds 250
+            } while ((Get-Date) -lt $until)
+            if (!$proc) { throw 'Extracted wrapper did not launch a responsive actual editor' }
+            $null = $proc.Handle
+            if (!$proc.CloseMainWindow() -or !$proc.WaitForExit(20000) -or $proc.ExitCode -ne 69) { throw 'Unexpected editor close result' }
+          } finally {
+            Get-Process -Name Vanir -ErrorAction SilentlyContinue | Where-Object { !$_.HasExited -and $_.Path -eq $expectedExe } | Stop-Process -Force -ErrorAction SilentlyContinue
+          }
+          if (Test-Path -LiteralPath (Join-Path $review 'session27-observations.json')) { throw 'Launch-only unexpectedly created a human report' }
+          Write-Host 'Fresh wrapper started and closed the real editor; no human report created.'
+      - name: Verify the synthetic local report and reject a changed archive
+        shell: pwsh
+        env:
+          VANIR_S27_COMPANION_REHEARSAL: '1'
+        run: |
+          $review = Join-Path $env:RUNNER_TEMP 'vanir companion fresh review'
+          $wrapper = Join-Path $review 'Review-Vanir.cmd'
+          $report = Join-Path $review 'synthetic-rehearsal.json'
+          & $wrapper
+          if ($LASTEXITCODE -ne 0) { throw 'Wrapper rehearsal failed' }
+          $raw = Get-Content -LiteralPath $report -Raw
+          $r = $raw | ConvertFrom-Json
+          if ($r.session -ne 27 -or $r.candidate.artifact -ne 17560073271 -or $r.observations.origin -ne 'synthetic-rehearsal' -or
+              $r.observations.editor.firstPerson -ne 'unrun' -or $r.observations.rendererClassReported -ne 'unrun' -or $r.observations.rendererIdentityVerifiedHere -or
+              $r.releaseApproval -ne 'not-issued-by-this-tool' -or $raw -match 'companion fresh|RUNNER_TEMP|original-kit') { throw 'Incorrect synthetic report or privacy boundary' }
+          $before = (Get-FileHash -LiteralPath $report).Hash
+          & $wrapper
+          if ($LASTEXITCODE -eq 0 -or (Get-FileHash -LiteralPath $report).Hash -ne $before) { throw 'Existing report was not preserved' }
+          Remove-Item -LiteralPath $report
+          $zip = Join-Path $review 'vanir-session27-onboarding-review-x64.zip'
+          $f = [IO.File]::Open($zip,'Append')
+          try { $f.WriteByte(0) } finally { $f.Dispose() }
+          & $wrapper
+          if ($LASTEXITCODE -eq 0 -or (Test-Path -LiteralPath $report)) { throw 'Changed package was not rejected before report' }
+          Write-Host 'Synthetic and unrun boundaries, overwrite refusal and changed package checks passed.'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vanir-Session27-Acceptance-Companion-x64
+          path: ${{ runner.temp }}/Vanir-Session27-Acceptance-Companion.zip
+          if-no-files-found: error
+          retention-days: 30

@@ -1,0 +1,20 @@
+VANIR SESSION 27 X64 - OFFLINE ACCEPTANCE COMPANION
+
+1. Download the original private x64 editor package if you do not already have it:
+   https://github.com/SteveVerhoeven/VanaheimEngine/actions/runs/51090922334/artifacts/17560073271
+2. Extract this companion into a new writable local folder. Extract the GitHub
+   wrapper around the original editor package once. Place the untouched inner
+   vanir-session27-onboarding-review-x64.zip beside Review-Vanir.cmd.
+   Do not extract or repack that inner ZIP yourself.
+3. Double-click Review-Vanir.cmd and select an option. No Git checkout or typed
+   path is needed. The companion checks the exact x64 archive before launch.
+   If your computer policy blocks this helper, stop. The companion does not
+   change policy, elevate, download anything, or upload results.
+
+Enter only checks you observed. Leave untested checks blank. Record hardware
+or software only if you confirmed it separately. The optional JSON is stored
+beside the launcher. To start another report, first move the existing report
+to a safe local folder. An existing report is never replaced.
+A report is not human independent verification, physical GPU evidence, or
+release approval. Use disposable scenes only; close Vanir before cleaning up
+the temporary directory named by the helper. No standalone game is included.
