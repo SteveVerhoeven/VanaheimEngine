@@ -94,6 +94,7 @@ jobs:
           & $wrapper
           if ($LASTEXITCODE -eq 0 -or (Test-Path -LiteralPath $report)) { throw 'Changed package was not rejected before report' }
           Write-Host 'Synthetic and unrun boundaries, overwrite refusal and changed package checks passed.'
+          exit 0 # Both expected nonzero child exits were asserted above.
       - uses: actions/upload-artifact@v4
         with:
           name: Vanir-Session27-Acceptance-Companion-x64
