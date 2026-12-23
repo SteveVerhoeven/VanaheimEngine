@@ -23,7 +23,7 @@ jobs:
         shell: pwsh
         run: |
           $helper = 'scripts/Test-VanirSession27Acceptance.ps1'
-          if ((git rev-parse "9056f6cabc0fe846beabfeec42663feb02c2647d:${helper}") -ne (git hash-object -- $helper)) { throw 'Pinned helper changed' }
+          if ((git rev-parse "HEAD:${helper}") -ne 'a4477ed76bdbd43063768e1adcc3f81e2b268c96' -or (git hash-object -- $helper) -ne 'a4477ed76bdbd43063768e1adcc3f81e2b268c96') { throw 'Pinned helper changed' }
           $staging = Join-Path $env:RUNNER_TEMP 'vanir companion staging'
           $review = Join-Path $env:RUNNER_TEMP 'vanir companion fresh review'
           $archive = Join-Path $env:RUNNER_TEMP 'Vanir-Session27-Acceptance-Companion.zip'
